@@ -4,7 +4,7 @@ version = "0.1.0"
 # tested with Python 3.13 (.venv-local); the code needs 3.10+ (X | None types)
 requires-python = ">=3.11"
 dependencies = [
-    "streamlit>=1.62.0",      # UI (st.dialog, dataframe selections, vertical_alignment)
+    "streamlit>=1.67.0",      # UI (st.tabs with key, fragments, dataframe selections)
     "pandas>=2.0",
     "numpy>=1.26",
     "scipy>=1.11",            # optimizer.py: SLSQP (the only optimisation engine)
