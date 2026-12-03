@@ -134,6 +134,39 @@ def load_estr(force: bool = False, downloader: Callable[[], pd.Series] | None = 
         return None, f"ECB not reachable ({e})"
 
 
+def cached_quotes(key: str) -> pd.Series | None:
+    """Quotes (% p.a.) of a rate series as kept in the cache; nothing is downloaded."""
+    if key == "ESTR":
+        pq = _rates_dir() / "ESTR.parquet"
+        try:
+            return pd.read_parquet(pq)["ESTR"].dropna() if pq.exists() else None
+        except Exception:                                            # noqa: BLE001
+            return None
+    df, _ = cs.load_cache(key)
+    return None if df is None or df.empty else df["Close"].dropna()
+
+
+def overview() -> pd.DataFrame:
+    """One row per currency with a rate series (AUTO_BY_CURRENCY): the series in
+    the cache, its dates and latest value, and the r_f it gives on the scale of mu."""
+    rows = []
+    for ccy, key in AUTO_BY_CURRENCY.items():
+        rs = RATE_SERIES[key]
+        q = cached_quotes(key)
+        ok = q is not None and not q.empty
+        eff = to_effective(float(q.iloc[-1]), rs.convention) if ok else None
+        rows.append({
+            "Currency": ccy, "Series": rs.name, "Source": rs.source,
+            "From": q.index[0].date() if ok else None,
+            "To": q.index[-1].date() if ok else None,
+            "Latest quote (% p.a.)": float(q.iloc[-1]) if ok else None,
+            "Effective (% p.a.)": eff * 100 if ok else None,
+            "r_f (% p.a., scale of μ)": effective_to_arithmetic(eff) * 100 if ok else None,
+            "In cache": "✓" if ok else "✗ (downloaded when needed)",
+        })
+    return pd.DataFrame(rows)
+
+
 def load_series(key: str, yahoo_loader: Callable[[str], pd.Series | None],
                 force: bool = False, ecb_downloader=None):
     """Quotes (% p.a.) of a rate series. Returns (series or None, message)."""

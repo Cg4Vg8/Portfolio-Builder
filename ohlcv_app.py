@@ -27,7 +27,8 @@ for details and formulas.
 - **Download ticker(s)** — one or more tickers from Yahoo Finance, typed or
   from a CSV list (summary of the wrong ones); last-day OHLCV, chart and history. *Import CSV* fallback for
   instruments not on Yahoo Finance (OHLCV or Close only, optional Adj Close / Dividends).
-- **Cache** — saved histories: filter, sort, update, download, delete.
+- **Cache** — saved histories: filter, sort, update, download, delete; the
+  risk-free rates (€STR for EUR, ^IRX for USD) used as r_f for the analysis currency.
 - **Markowitz optimization** — choose titles, period, currency and risk-free rate, press
   *Calculate frontier*: the long-only efficient frontier, the global minimum-variance
   portfolio and the optimal (maximum Sharpe ratio) portfolio with the capital market line;
@@ -895,6 +896,30 @@ with tab_cache:
                           key="btn_cache_clear",
                           help="Delete every history in the cache (asks for confirmation)."):
             confirm_delete_dialog(list(overview["Ticker"]))
+
+    # --- Risk-free rates (one per analysis currency) ---------------------------
+    import rates
+    st.write("### Risk-free rates")
+    st.caption("The Markowitz tab uses as r_f the rate of the **analysis currency**: €STR "
+               "(ECB) for EUR, the 13-week US Treasury bill ^IRX (Yahoo Finance) for USD — "
+               "its latest value up to the end date, converted to an annual effective rate "
+               "and then to the scale of μ. Other currencies: manual rate.")
+    show_df(rates.overview(), hide_index=True, use_container_width=True,
+            column_config={c: st.column_config.NumberColumn(c, format="%.3f")
+                           for c in ("Latest quote (% p.a.)", "Effective (% p.a.)",
+                                     "r_f (% p.a., scale of μ)")})
+    if st.button("🔄 Update rates", key="btn_update_rates",
+                 help="Download the latest €STR from the ECB and ^IRX from Yahoo Finance."):
+        _, how = rates.load_estr(force=True)
+        try:
+            get_data("^IRX", extras=True)
+            irx = "^IRX updated"
+        except Exception as e:                                       # noqa: BLE001
+            irx = f"^IRX not updated ({e})"
+        st.session_state["rates_msg"] = f"€STR {how}; {irx}."
+        st.rerun()
+    if (rates_msg := st.session_state.pop("rates_msg", None)):
+        st.success(rates_msg)
 
 # --- Tab: saved portfolios ---
 with tab_saved:

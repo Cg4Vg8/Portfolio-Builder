@@ -372,3 +372,14 @@ def test_cache_ticker_list_download_and_round_trip(app):
     from csv_import import parse_ticker_list
     tickers, invalid = parse_ticker_list(data)
     assert tickers == ["AAPL", "ENI.MI", "MSFT"] and not invalid
+
+
+def test_cache_tab_risk_free_rates(app):
+    """€STR (EUR) and ^IRX (USD) are listed in the Cache tab; Update downloads them."""
+    titles = [m.value for m in app.markdown]
+    assert "### Risk-free rates" in titles
+    app.button(key="btn_update_rates").click().run()
+    assert not app.exception
+    assert any("€STR downloaded from the ECB" in s.value for s in app.success)
+    import rates
+    assert rates.cached_quotes("ESTR") is not None
