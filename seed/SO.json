@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "The Southern Company",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Utilities",
+  "industry": "Utilities - Regulated Electric",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:51:01",
+ "last_full_download": "2026-12-03 16:51:01",
+ "full_download_reason": "new ticker",
+ "rows": 11321,
+ "from": "1981-12-31",
+ "to": "2026-12-02",
+ "last_close": 95.88999938964844,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

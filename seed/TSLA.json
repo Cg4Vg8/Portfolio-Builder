@@ -1,0 +1,29 @@
+{
+ "currency": "USD",
+ "exchange": "NMS",
+ "schema": 3,
+ "last_checked": "2026-12-03 16:51:03",
+ "last_full_download": "2026-11-28 22:06:59",
+ "full_download_reason": "forced",
+ "rows": 4133,
+ "from": "2010-06-29",
+ "to": "2026-12-02",
+ "last_close": 424.5899963378906,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "info": {
+  "name": "Tesla, Inc.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Consumer Cyclical",
+  "industry": "Auto Manufacturers",
+  "exchange": "NMS"
+ }
+}

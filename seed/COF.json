@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Capital One Financial Corporation",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Financial Services",
+  "industry": "Credit Services",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:17",
+ "last_full_download": "2026-12-03 16:50:17",
+ "full_download_reason": "new ticker",
+ "rows": 8064,
+ "from": "1994-11-16",
+ "to": "2026-12-02",
+ "last_close": 182.8800048828125,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

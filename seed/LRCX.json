@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Lam Research Corporation",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Technology",
+  "industry": "Semiconductor Equipment & Materials",
+  "exchange": "NMS"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:43",
+ "last_full_download": "2026-11-30 21:12:38",
+ "full_download_reason": "new ticker",
+ "rows": 10728,
+ "from": "1984-05-04",
+ "to": "2026-12-02",
+ "last_close": 199.11000061035156,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Buzzi S.p.A.",
+  "type": "Stock",
+  "currency": "EUR",
+  "sector": "Basic Materials",
+  "industry": "Building Materials",
+  "exchange": "MIL"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:52:13",
+ "last_full_download": "2026-12-03 16:52:13",
+ "full_download_reason": "new ticker",
+ "rows": 6357,
+ "from": "2002-01-01",
+ "to": "2026-12-02",
+ "last_close": 45.09000015258789,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

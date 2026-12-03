@@ -4,12 +4,16 @@ Shared fixtures: a fake Yahoo Finance and an empty, temporary cache.
 Nothing here touches the network or the real cache/ folder.
 """
 import logging
+import os
 
 import numpy as np
 import pandas as pd
 import pytest
 
 import cache_store as cs
+
+# the app does not copy the shipped seed/ histories into the test caches
+os.environ["OHLCV_NO_SEED"] = "1"
 
 
 def make_history(start, end, base=50.0, dividends=None):

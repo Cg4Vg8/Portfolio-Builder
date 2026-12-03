@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Siemens Energy AG",
+  "type": "Stock",
+  "currency": "EUR",
+  "sector": "Industrials",
+  "industry": "Specialty Industrial Machinery",
+  "exchange": "GER"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:51:55",
+ "last_full_download": "2026-12-03 16:51:55",
+ "full_download_reason": "new ticker",
+ "rows": 1575,
+ "from": "2020-09-29",
+ "to": "2026-12-02",
+ "last_close": 128.6199951171875,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

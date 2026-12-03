@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Danaher Corporation",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Healthcare",
+  "industry": "Diagnostics & Research",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:26",
+ "last_full_download": "2026-12-03 16:50:26",
+ "full_download_reason": "new ticker",
+ "rows": 12080,
+ "from": "1978-12-29",
+ "to": "2026-12-02",
+ "last_close": 228.67999267578125,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

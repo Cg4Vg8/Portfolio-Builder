@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "United Parcel Service, Inc.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Industrials",
+  "industry": "Integrated Freight & Logistics",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:51:07",
+ "last_full_download": "2026-12-03 16:51:07",
+ "full_download_reason": "new ticker",
+ "rows": 6806,
+ "from": "1999-11-10",
+ "to": "2026-12-02",
+ "last_close": 117.76000213623047,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

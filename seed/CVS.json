@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "CVS Health Corporation",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Healthcare",
+  "industry": "Healthcare Plans",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:21",
+ "last_full_download": "2026-12-03 16:50:21",
+ "full_download_reason": "new ticker",
+ "rows": 13560,
+ "from": "1973-02-21",
+ "to": "2026-12-02",
+ "last_close": 84.19999694824219,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

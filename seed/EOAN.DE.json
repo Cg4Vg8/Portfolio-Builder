@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "E.ON SE",
+  "type": "Stock",
+  "currency": "EUR",
+  "sector": "Utilities",
+  "industry": "Utilities - Diversified",
+  "exchange": "GER"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:51:30",
+ "last_full_download": "2026-12-03 16:51:30",
+ "full_download_reason": "new ticker",
+ "rows": 6359,
+ "from": "2002-01-01",
+ "to": "2026-12-02",
+ "last_close": 19.15999984741211,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

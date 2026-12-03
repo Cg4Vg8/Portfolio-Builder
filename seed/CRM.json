@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Salesforce, Inc.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Technology",
+  "industry": "Software - Application",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:20",
+ "last_full_download": "2026-12-03 16:50:20",
+ "full_download_reason": "new ticker",
+ "rows": 5648,
+ "from": "2004-06-23",
+ "to": "2026-12-02",
+ "last_close": 192.3699951171875,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Technoprobe S.p.A.",
+  "type": "Stock",
+  "currency": "EUR",
+  "sector": "Technology",
+  "industry": "Semiconductors",
+  "exchange": "MIL"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:52:34",
+ "last_full_download": "2026-12-03 16:52:34",
+ "full_download_reason": "new ticker",
+ "rows": 1220,
+ "from": "2022-02-15",
+ "to": "2026-12-02",
+ "last_close": 19.309999465942383,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

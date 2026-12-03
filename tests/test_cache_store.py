@@ -469,3 +469,33 @@ def test_fetch_info_falls_back_when_yahoo_refuses_ticker_info(monkeypatch):
     info = cs_.fetch_info("AAPL")
     assert info == {"name": "Apple Inc.", "type": "Stock", "sector": "Technology",
                     "industry": "Consumer Electronics", "exchange": "NMS", "currency": "USD"}
+
+
+def test_seed_cache_copies_only_missing(tmp_path, monkeypatch):
+    seed, cache = tmp_path / "seed", tmp_path / "cache"
+    (seed / "rates").mkdir(parents=True)
+    cache.mkdir()
+    for name in ("AAA.parquet", "AAA.json", "BBB.json", "rates/ESTR.parquet", "notes.txt"):
+        (seed / name).write_text("seed")
+    (cache / "BBB.json").write_text("newer")
+    monkeypatch.setattr(cs, "CACHE_DIR", cache)
+    assert cs.seed_cache(seed) == 3
+    assert (cache / "AAA.parquet").read_text() == "seed"
+    assert (cache / "rates" / "ESTR.parquet").exists()
+    assert (cache / "BBB.json").read_text() == "newer"       # kept
+    assert not (cache / "notes.txt").exists()
+    assert cs.seed_cache(seed) == 0
+    assert cs.seed_cache(tmp_path / "missing") == 0
+
+
+def test_windows_reserved_ticker_names(yahoo):
+    """CON.DE (Continental): Windows forbids files named CON.*"""
+    assert cs.file_stem("CON.DE") == "_CON.DE" and cs.file_stem("ENI.MI") == "ENI.MI"
+    assert cs.ticker_of("_CON.DE") == "CON.DE" and cs.ticker_of("_X") == "_X"
+    yahoo.data["CON.DE"] = make_history("2020-01-01", cs.expected_last_session("CON.DE"))
+    df, src = cs.get_data("CON.DE")
+    assert src == "downloaded" and not df.empty
+    assert (cs.CACHE_DIR / "_CON.DE.parquet").exists()
+    assert "CON.DE" in cs.cached_tickers()
+    cs.delete_cached_ticker("CON.DE")
+    assert "CON.DE" not in cs.cached_tickers()

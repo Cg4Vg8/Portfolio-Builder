@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Leonardo S.p.a.",
+  "type": "Stock",
+  "currency": "EUR",
+  "sector": "Industrials",
+  "industry": "Aerospace & Defense",
+  "exchange": "MIL"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:52:22",
+ "last_full_download": "2026-12-03 16:52:22",
+ "full_download_reason": "new ticker",
+ "rows": 5433,
+ "from": "2005-07-18",
+ "to": "2026-12-02",
+ "last_close": 53.56999969482422,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

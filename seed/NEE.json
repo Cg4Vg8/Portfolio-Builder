@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "NextEra Energy, Inc.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Utilities",
+  "industry": "Utilities - Regulated Electric",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:52",
+ "last_full_download": "2026-12-03 16:50:52",
+ "full_download_reason": "new ticker",
+ "rows": 13560,
+ "from": "1973-02-21",
+ "to": "2026-12-02",
+ "last_close": 87.47000122070312,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

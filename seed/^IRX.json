@@ -1,0 +1,25 @@
+{
+ "info": {
+  "name": "13 WEEK TREASURY BILL",
+  "type": "Index",
+  "currency": "USD",
+  "exchange": "CGI"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:52:42",
+ "last_full_download": "2026-11-30 16:53:59",
+ "full_download_reason": "new ticker",
+ "rows": 16715,
+ "from": "1960-01-04",
+ "to": "2026-12-02",
+ "last_close": 4.215000152587891,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

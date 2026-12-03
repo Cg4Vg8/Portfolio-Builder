@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Azimut Holding S.p.A.",
+  "type": "Stock",
+  "currency": "EUR",
+  "sector": "Financial Services",
+  "industry": "Asset Management",
+  "exchange": "MIL"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:52:04",
+ "last_full_download": "2026-12-03 16:52:04",
+ "full_download_reason": "new ticker",
+ "rows": 5701,
+ "from": "2004-07-07",
+ "to": "2026-12-02",
+ "last_close": 37.630001068115234,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

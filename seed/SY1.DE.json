@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Symrise AG",
+  "type": "Stock",
+  "currency": "EUR",
+  "sector": "Basic Materials",
+  "industry": "Specialty Chemicals",
+  "exchange": "GER"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:51:57",
+ "last_full_download": "2026-12-03 16:51:57",
+ "full_download_reason": "new ticker",
+ "rows": 5073,
+ "from": "2006-12-11",
+ "to": "2026-12-02",
+ "last_close": 98.04000091552734,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

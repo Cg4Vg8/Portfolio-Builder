@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Infineon Technologies AG",
+  "type": "Stock",
+  "currency": "EUR",
+  "sector": "Technology",
+  "industry": "Semiconductors",
+  "exchange": "GER"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:51:40",
+ "last_full_download": "2026-12-03 16:51:40",
+ "full_download_reason": "new ticker",
+ "rows": 6359,
+ "from": "2002-01-01",
+ "to": "2026-12-02",
+ "last_close": 45.72999954223633,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "The Bank of New York Mellon Corporation",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Financial Services",
+  "industry": "Banks - Diversified",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:13",
+ "last_full_download": "2026-12-03 16:50:13",
+ "full_download_reason": "new ticker",
+ "rows": 13510,
+ "from": "1973-05-03",
+ "to": "2026-12-02",
+ "last_close": 150.3699951171875,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

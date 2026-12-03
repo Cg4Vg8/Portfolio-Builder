@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Banca Generali S.p.A.",
+  "type": "Stock",
+  "currency": "EUR",
+  "sector": "Financial Services",
+  "industry": "Banks - Regional",
+  "exchange": "MIL"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:52:05",
+ "last_full_download": "2026-12-03 16:52:05",
+ "full_download_reason": "new ticker",
+ "rows": 5090,
+ "from": "2006-11-15",
+ "to": "2026-12-02",
+ "last_close": 58.650001525878906,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

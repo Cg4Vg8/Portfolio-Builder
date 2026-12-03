@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "AT&T Inc.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Communication Services",
+  "industry": "Telecom Services",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:51:02",
+ "last_full_download": "2026-12-03 16:51:02",
+ "full_download_reason": "new ticker",
+ "rows": 10842,
+ "from": "1983-11-21",
+ "to": "2026-12-02",
+ "last_close": 23.049999237060547,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

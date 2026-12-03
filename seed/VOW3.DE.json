@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Volkswagen AG",
+  "type": "Stock",
+  "currency": "EUR",
+  "sector": "Consumer Cyclical",
+  "industry": "Auto Manufacturers",
+  "exchange": "GER"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:51:58",
+ "last_full_download": "2026-12-03 16:51:58",
+ "full_download_reason": "new ticker",
+ "rows": 6359,
+ "from": "2002-01-01",
+ "to": "2026-12-02",
+ "last_close": 66.12000274658203,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

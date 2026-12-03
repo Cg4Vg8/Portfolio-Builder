@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "The Boeing Company",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Industrials",
+  "industry": "Aerospace & Defense",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:06",
+ "last_full_download": "2026-12-03 16:50:06",
+ "full_download_reason": "new ticker",
+ "rows": 16339,
+ "from": "1962-01-02",
+ "to": "2026-12-02",
+ "last_close": 172.89999389648438,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

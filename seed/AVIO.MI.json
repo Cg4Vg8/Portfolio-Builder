@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Avio S.p.A.",
+  "type": "Stock",
+  "currency": "EUR",
+  "sector": "Industrials",
+  "industry": "Aerospace & Defense",
+  "exchange": "MIL"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:52:03",
+ "last_full_download": "2026-12-03 16:52:03",
+ "full_download_reason": "new ticker",
+ "rows": 2884,
+ "from": "2015-07-31",
+ "to": "2026-12-02",
+ "last_close": 39.599998474121094,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

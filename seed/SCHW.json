@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "The Charles Schwab Corporation",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Financial Services",
+  "industry": "Capital Markets",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:59",
+ "last_full_download": "2026-12-03 16:50:59",
+ "full_download_reason": "new ticker",
+ "rows": 9874,
+ "from": "1987-09-22",
+ "to": "2026-12-02",
+ "last_close": 92.36000061035156,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

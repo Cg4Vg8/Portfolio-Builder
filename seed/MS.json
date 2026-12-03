@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Morgan Stanley",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Financial Services",
+  "industry": "Capital Markets",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:50",
+ "last_full_download": "2026-11-30 21:12:26",
+ "full_download_reason": "new ticker",
+ "rows": 8503,
+ "from": "1993-02-23",
+ "to": "2026-12-02",
+ "last_close": 174.7899932861328,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

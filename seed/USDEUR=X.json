@@ -1,0 +1,27 @@
+{
+ "currency": "EUR",
+ "exchange": "CCY",
+ "info": {
+  "name": "USD/EUR",
+  "type": "Currency",
+  "currency": "EUR",
+  "exchange": "CCY"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:52:42",
+ "last_full_download": "2026-12-02 11:35:09",
+ "full_download_reason": "split/dividend adjustment",
+ "rows": 5969,
+ "from": "2003-12-01",
+ "to": "2026-12-02",
+ "last_close": 0.9225000143051147,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

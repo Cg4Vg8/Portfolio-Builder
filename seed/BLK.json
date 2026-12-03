@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "BlackRock, Inc.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Financial Services",
+  "industry": "Asset Management",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:09",
+ "last_full_download": "2026-12-03 16:50:09",
+ "full_download_reason": "new ticker",
+ "rows": 6834,
+ "from": "1999-10-01",
+ "to": "2026-12-02",
+ "last_close": 1167.6099853515625,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

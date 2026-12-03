@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "U.S. Bancorp",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Financial Services",
+  "industry": "Banks - Regional",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:51:09",
+ "last_full_download": "2026-12-03 16:51:09",
+ "full_download_reason": "new ticker",
+ "rows": 13510,
+ "from": "1973-05-03",
+ "to": "2026-12-02",
+ "last_close": 58.4900016784668,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

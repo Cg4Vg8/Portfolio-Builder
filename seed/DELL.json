@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Dell Technologies Inc.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Technology",
+  "industry": "Computer Hardware",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:24",
+ "last_full_download": "2026-12-03 16:50:24",
+ "full_download_reason": "new ticker",
+ "rows": 2588,
+ "from": "2016-08-17",
+ "to": "2026-12-02",
+ "last_close": 357.1499938964844,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

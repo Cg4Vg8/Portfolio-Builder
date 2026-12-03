@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Meta Platforms, Inc.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Communication Services",
+  "industry": "Internet Content & Information",
+  "exchange": "NMS"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:46",
+ "last_full_download": "2026-11-30 21:11:57",
+ "full_download_reason": "new ticker",
+ "rows": 3656,
+ "from": "2012-05-18",
+ "to": "2026-12-02",
+ "last_close": 646.2999877929688,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

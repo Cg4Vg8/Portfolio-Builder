@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Advanced Micro Devices, Inc.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Technology",
+  "industry": "Semiconductors",
+  "exchange": "NMS"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:01",
+ "last_full_download": "2026-11-30 21:12:02",
+ "full_download_reason": "new ticker",
+ "rows": 11774,
+ "from": "1980-03-17",
+ "to": "2026-12-02",
+ "last_close": 457.75,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

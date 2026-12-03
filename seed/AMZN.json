@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Amazon.com, Inc.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Consumer Cyclical",
+  "industry": "Internet Retail",
+  "exchange": "NMS"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:03",
+ "last_full_download": "2026-11-30 21:11:56",
+ "full_download_reason": "new ticker",
+ "rows": 7434,
+ "from": "1997-05-15",
+ "to": "2026-12-02",
+ "last_close": 262.4700012207031,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

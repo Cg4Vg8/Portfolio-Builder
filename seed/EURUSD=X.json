@@ -1,0 +1,25 @@
+{
+ "info": {
+  "name": "EUR/USD",
+  "type": "Currency",
+  "currency": "USD",
+  "exchange": "CCY"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:52:42",
+ "last_full_download": "2026-12-02 11:34:32",
+ "full_download_reason": "Adj Close & Dividends requested",
+ "rows": 5969,
+ "from": "2003-12-01",
+ "to": "2026-12-02",
+ "last_close": 1.0858471393585205,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

@@ -1,0 +1,29 @@
+{
+ "currency": "USD",
+ "exchange": "NMS",
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:59",
+ "last_full_download": "2026-11-29 12:49:37",
+ "full_download_reason": "new ticker",
+ "rows": 453,
+ "from": "2025-02-13",
+ "to": "2026-12-02",
+ "last_close": 90.06999969482422,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "info": {
+  "name": "Sandisk Corporation",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Technology",
+  "industry": "Computer Hardware",
+  "exchange": "NMS"
+ }
+}

@@ -1,0 +1,35 @@
+{
+ "info": {
+  "name": "Altria Group, Inc.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Consumer Defensive",
+  "industry": "Tobacco",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:50",
+ "last_full_download": "2026-12-03 16:50:50",
+ "full_download_reason": "new ticker",
+ "ignored_dividends": [
+  {
+   "date": "2008-03-31",
+   "dividend": 51.06,
+   "close_before": 73.830002
+  }
+ ],
+ "adj_close_recomputed": true,
+ "rows": 16339,
+ "from": "1962-01-02",
+ "to": "2026-12-02",
+ "last_close": 77.33999633789062,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

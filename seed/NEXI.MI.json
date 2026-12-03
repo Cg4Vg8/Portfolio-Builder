@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Nexi S.p.A.",
+  "type": "Stock",
+  "currency": "EUR",
+  "sector": "Technology",
+  "industry": "Software - Infrastructure",
+  "exchange": "MIL"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:52:25",
+ "last_full_download": "2026-12-03 16:52:25",
+ "full_download_reason": "new ticker",
+ "rows": 1938,
+ "from": "2019-04-18",
+ "to": "2026-12-02",
+ "last_close": 4.579999923706055,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

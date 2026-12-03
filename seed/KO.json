@@ -1,0 +1,29 @@
+{
+ "currency": "USD",
+ "exchange": "NYQ",
+ "info": {
+  "name": "The Coca-Cola Company",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Consumer Defensive",
+  "industry": "Beverages - Non-Alcoholic",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:40",
+ "last_full_download": "2026-12-02 11:35:00",
+ "full_download_reason": "split/dividend adjustment",
+ "rows": 16339,
+ "from": "1962-01-02",
+ "to": "2026-12-02",
+ "last_close": 94.58000183105469,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

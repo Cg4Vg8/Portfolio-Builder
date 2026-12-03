@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Ferrari N.V.",
+  "type": "Stock",
+  "currency": "EUR",
+  "sector": "Consumer Cyclical",
+  "industry": "Auto Manufacturers",
+  "exchange": "MIL"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:52:16",
+ "last_full_download": "2026-12-03 16:52:16",
+ "full_download_reason": "new ticker",
+ "rows": 2776,
+ "from": "2016-01-04",
+ "to": "2026-12-02",
+ "last_close": 369.79998779296875,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

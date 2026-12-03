@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Netflix, Inc.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Communication Services",
+  "industry": "Entertainment",
+  "exchange": "NMS"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:52",
+ "last_full_download": "2026-11-30 21:12:37",
+ "full_download_reason": "new ticker",
+ "rows": 6172,
+ "from": "2002-05-23",
+ "to": "2026-12-02",
+ "last_close": 60.20000076293945,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

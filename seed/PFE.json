@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Pfizer Inc.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Healthcare",
+  "industry": "Drug Manufacturers - General",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:56",
+ "last_full_download": "2026-12-03 16:50:56",
+ "full_download_reason": "new ticker",
+ "rows": 13740,
+ "from": "1972-06-01",
+ "to": "2026-12-02",
+ "last_close": 28.610000610351562,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

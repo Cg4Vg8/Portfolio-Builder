@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "T-Mobile US, Inc.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Communication Services",
+  "industry": "Telecom Services",
+  "exchange": "NMS"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:51:03",
+ "last_full_download": "2026-12-03 16:51:03",
+ "full_download_reason": "new ticker",
+ "rows": 4938,
+ "from": "2007-04-19",
+ "to": "2026-12-02",
+ "last_close": 173.6199951171875,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

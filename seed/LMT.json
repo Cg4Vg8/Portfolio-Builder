@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Lockheed Martin Corporation",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Industrials",
+  "industry": "Aerospace & Defense",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:42",
+ "last_full_download": "2026-12-03 16:50:42",
+ "full_download_reason": "new ticker",
+ "rows": 16338,
+ "from": "1962-01-02",
+ "to": "2026-12-02",
+ "last_close": 606.6500244140625,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

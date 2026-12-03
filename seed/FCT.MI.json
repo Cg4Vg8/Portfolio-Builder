@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Fincantieri S.p.A.",
+  "type": "Stock",
+  "currency": "EUR",
+  "sector": "Industrials",
+  "industry": "Aerospace & Defense",
+  "exchange": "MIL"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:52:17",
+ "last_full_download": "2026-12-03 16:52:17",
+ "full_download_reason": "new ticker",
+ "rows": 3156,
+ "from": "2014-07-03",
+ "to": "2026-12-02",
+ "last_close": 12.305000305175781,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

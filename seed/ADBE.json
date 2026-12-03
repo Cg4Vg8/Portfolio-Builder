@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Adobe Inc.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Technology",
+  "industry": "Software - Application",
+  "exchange": "NMS"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:01",
+ "last_full_download": "2026-12-03 16:50:01",
+ "full_download_reason": "new ticker",
+ "rows": 10154,
+ "from": "1986-08-13",
+ "to": "2026-12-02",
+ "last_close": 222.80999755859375,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Comcast Corporation",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Communication Services",
+  "industry": "Telecom Services",
+  "exchange": "NMS"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:16",
+ "last_full_download": "2026-12-03 16:50:16",
+ "full_download_reason": "new ticker",
+ "rows": 11774,
+ "from": "1980-03-17",
+ "to": "2026-12-02",
+ "last_close": 25.290000915527344,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

@@ -42,6 +42,11 @@ afterwards. Euro-area tickers (.MI, .PA, .DE, ...) are requested from Yahoo from
 2002. Only missing, already closed sessions are downloaded (NYSE calendar for US
 tickers); if Yahoo re-adjusted the history (split/dividend) it is downloaded again.
 The Markowitz optimization tab uses Adj Close (total return).
+**Shipped with the app** (`seed/`): the S&P 100, DAX 40 and FTSE MIB 40
+constituents (list in `indices.py`), EURUSD=X / USDEUR=X, ^IRX and €STR. When
+the app starts they are copied into the cache where missing, so they are there
+even after a restart that empties it; *Update* in the Cache tab brings them up
+to date.
 *Force refresh* (Download ticker(s) tab, off by default) downloads the whole history
 again, ignoring the cache (except imported CSVs).
 """
@@ -61,8 +66,19 @@ from cache_store import (  # noqa: E402
     cache_overview, display_name, validate_info,
     refresh_info, set_display_name, set_user_info, ticker_currency, cached_tickers, delete_cached_ticker,
     export_csv_bytes, export_frame, get_data, has_extras, is_valid_ticker,
-    data_notes, fetch_error, load_cache, normalize_tickers, save_imported,
+    data_notes, fetch_error, load_cache, normalize_tickers, save_imported, seed_cache,
 )
+
+
+@st.cache_resource(show_spinner=False)
+def _seed_once():
+    """Once per server start: the shipped S&P 100, DAX 40 and FTSE MIB 40
+    histories go into the cache if missing (Streamlit Cloud empties it)."""
+    return seed_cache()
+
+
+if os.environ.get("OHLCV_NO_SEED") != "1":
+    _seed_once()
 
 # --- Saved analyses (analyses.py) --------------------------------------------
 from analyses import (  # noqa: E402

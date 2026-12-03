@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Lowe's Companies, Inc.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Consumer Cyclical",
+  "industry": "Home Improvement Retail",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:43",
+ "last_full_download": "2026-12-03 16:50:43",
+ "full_download_reason": "new ticker",
+ "rows": 11774,
+ "from": "1980-03-17",
+ "to": "2026-12-02",
+ "last_close": 236.47000122070312,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

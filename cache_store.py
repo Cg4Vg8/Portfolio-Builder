@@ -168,11 +168,25 @@ def expected_last_session(ticker: str, now=None) -> pd.Timestamp:
 
 
 # --- Files -----------------------------------------------------------------------
+# Windows device names: no file may be called CON.*, NUL.*, COM1.* ... (CON.DE =
+# Continental), so those tickers are stored as _CON.DE.*
+_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
+             *(f"LPT{i}" for i in range(1, 10))}
+
+
+def file_stem(ticker: str) -> str:
+    return "_" + ticker if ticker.split(".")[0].upper() in _RESERVED else ticker
+
+
+def ticker_of(stem: str) -> str:
+    return stem[1:] if stem.startswith("_") and stem[1:].split(".")[0].upper() in _RESERVED else stem
+
+
 def _paths(ticker: str):
     """(parquet, json, legacy csv). Extensions are appended, never substituted:
     Path.with_suffix() would turn 'ENI.MI' into 'ENI.csv'."""
-    return (CACHE_DIR / f"{ticker}.parquet", CACHE_DIR / f"{ticker}.json",
-            CACHE_DIR / f"{ticker}.csv")
+    s = file_stem(ticker)
+    return (CACHE_DIR / f"{s}.parquet", CACHE_DIR / f"{s}.json", CACHE_DIR / f"{s}.csv")
 
 
 def _atomic_write(path: Path, write_fn):
@@ -376,10 +390,33 @@ def delete_cached_ticker(ticker: str):
         p.unlink(missing_ok=True)
 
 
+SEED_DIR = Path(__file__).parent / "seed"
+
+
+def seed_cache(seed_dir: Path | None = None) -> int:
+    """Copy the histories shipped in seed/ (index constituents, exchange and
+    risk-free rates) into the cache where missing: a restart that empties the
+    cache (Streamlit Cloud) gets them back. Files already in the cache are kept
+    (they are as recent or more). Returns the number of files copied."""
+    import shutil
+    src = Path(seed_dir or SEED_DIR)
+    if not src.is_dir():
+        return 0
+    n = 0
+    for f in src.rglob("*"):
+        if f.is_file() and f.suffix in (".parquet", ".json"):
+            dst = Path(CACHE_DIR) / f.relative_to(src)
+            if not dst.exists():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, dst)
+                n += 1
+    return n
+
+
 def cached_tickers() -> list:
     stems = {p.stem for p in CACHE_DIR.glob("*.parquet")}
     stems |= {p.stem for p in CACHE_DIR.glob("*.csv")}       # not yet migrated
-    return sorted(stems)
+    return sorted({ticker_of(s) for s in stems})
 
 
 def export_frame(ticker: str, extended: bool = False) -> pd.DataFrame:

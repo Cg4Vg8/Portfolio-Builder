@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "Intuitive Surgical, Inc.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Healthcare",
+  "industry": "Medical Instruments & Supplies",
+  "exchange": "NMS"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:40",
+ "last_full_download": "2026-12-03 16:50:40",
+ "full_download_reason": "new ticker",
+ "rows": 6655,
+ "from": "2000-06-16",
+ "to": "2026-12-02",
+ "last_close": 420.489990234375,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}

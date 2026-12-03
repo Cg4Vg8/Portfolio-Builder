@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "JPMorgan Chase & Co.",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Financial Services",
+  "industry": "Banks - Diversified",
+  "exchange": "NYQ"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-03 16:50:40",
+ "last_full_download": "2026-11-29 15:43:20",
+ "full_download_reason": "new ticker",
+ "rows": 11774,
+ "from": "1980-03-17",
+ "to": "2026-12-02",
+ "last_close": 325.1000061035156,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ]
+}
