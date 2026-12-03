@@ -280,8 +280,7 @@ def test_no_title_above_the_risk_free_rate_means_no_optimal_portfolio():
 
 def test_risk_free_rate_from_the_cache_or_manual(yahoo):
     import rates
-    (cs.CACHE_DIR / "rates").mkdir(exist_ok=True)
-    yahoo.estr.to_frame("ESTR").to_parquet(cs.CACHE_DIR / "rates" / "ESTR.parquet")
+    rates.load_estr()                                              # ESTR in the cache
     end = yahoo.estr.index[-10]
     r, txt = fr.risk_free("EUR", end, True, 0.02)
     expect = rates.effective_to_arithmetic(rates.to_effective(yahoo.estr.loc[end],

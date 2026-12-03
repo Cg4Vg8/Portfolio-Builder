@@ -25,7 +25,6 @@ import io
 import json
 import urllib.request
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Callable
 
 import numpy as np
@@ -88,12 +87,6 @@ def daily_rate(r_eff: pd.Series | float, days) -> pd.Series | float:
 
 
 # --- data ------------------------------------------------------------------------------
-def _rates_dir() -> Path:
-    d = Path(cs.CACHE_DIR) / "rates"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
 def ecb_download(url: str = ECB_ESTR_URL, timeout: float = 20.0) -> pd.Series:
     """€STR from the ECB data portal (TIME_PERIOD, OBS_VALUE in % p.a.)."""
     req = urllib.request.Request(url, headers={"User-Agent": "portfolio-optimizer"})
@@ -105,73 +98,25 @@ def ecb_download(url: str = ECB_ESTR_URL, timeout: float = 20.0) -> pd.Series:
     return s[~s.index.duplicated(keep="last")].dropna()
 
 
-def load_estr(force: bool = False, downloader: Callable[[], pd.Series] | None = None):
-    """€STR quotes (% p.a.), cached in cache/rates/ESTR.parquet and refreshed at
-    most once a day. Returns (series or None, message)."""
-    pq, meta_p = _rates_dir() / "ESTR.parquet", _rates_dir() / "ESTR.json"
-    today = pd.Timestamp.today().normalize()
-    cached = None
-    if pq.exists():
-        try:
-            cached = pd.read_parquet(pq)["ESTR"]
-        except Exception:
-            cached = None
-    meta = json.loads(meta_p.read_text()) if meta_p.exists() else {}
-    fresh = meta.get("fetched") == today.strftime("%Y-%m-%d")
-    if cached is not None and fresh and not force:
-        return cached, "from cache"
+def load_estr(force: bool = False):
+    """€STR quotes (% p.a.), kept in the cache as the history ESTR (Close =
+    quote) and updated like the other histories. Returns (series or None, message)."""
     try:
-        s = (downloader or ecb_download)()
-        if s is None or s.empty:
-            raise ValueError("empty series")
-        s.to_frame("ESTR").to_parquet(pq)
-        meta_p.write_text(json.dumps({"fetched": today.strftime("%Y-%m-%d"),
-                                      "source": RATE_SERIES["ESTR"].source}))
-        return s, "downloaded from the ECB"
+        df, src = cs.get_data("ESTR", force=force)
     except Exception as e:                                           # noqa: BLE001
-        if cached is not None:
-            return cached, f"ECB not reachable ({e}): cached data used"
-        return None, f"ECB not reachable ({e})"
-
-
-def cached_quotes(key: str) -> pd.Series | None:
-    """Quotes (% p.a.) of a rate series as kept in the cache; nothing is downloaded."""
-    if key == "ESTR":
-        pq = _rates_dir() / "ESTR.parquet"
-        try:
-            return pd.read_parquet(pq)["ESTR"].dropna() if pq.exists() else None
-        except Exception:                                            # noqa: BLE001
-            return None
-    df, _ = cs.load_cache(key)
-    return None if df is None or df.empty else df["Close"].dropna()
-
-
-def overview() -> pd.DataFrame:
-    """One row per currency with a rate series (AUTO_BY_CURRENCY): the series in
-    the cache, its dates and latest value, and the r_f it gives on the scale of mu."""
-    rows = []
-    for ccy, key in AUTO_BY_CURRENCY.items():
-        rs = RATE_SERIES[key]
-        q = cached_quotes(key)
-        ok = q is not None and not q.empty
-        eff = to_effective(float(q.iloc[-1]), rs.convention) if ok else None
-        rows.append({
-            "Currency": ccy, "Series": rs.name, "Source": rs.source,
-            "From": q.index[0].date() if ok else None,
-            "To": q.index[-1].date() if ok else None,
-            "Latest quote (% p.a.)": float(q.iloc[-1]) if ok else None,
-            "Effective (% p.a.)": eff * 100 if ok else None,
-            "r_f (% p.a., scale of μ)": effective_to_arithmetic(eff) * 100 if ok else None,
-            "In cache": "✓" if ok else "✗ (downloaded when needed)",
-        })
-    return pd.DataFrame(rows)
+        df, src = cs.load_cache("ESTR")[0], f"ECB not reachable ({e})"
+    if df is None or df.empty:
+        kind, detail = cs.fetch_error("ESTR")
+        return None, f"ECB not reachable ({detail or kind})"
+    how = {"cache": "from the cache"}.get(src, "ECB data portal, kept in the cache")
+    return df["Close"].dropna(), how
 
 
 def load_series(key: str, yahoo_loader: Callable[[str], pd.Series | None],
-                force: bool = False, ecb_downloader=None):
+                force: bool = False):
     """Quotes (% p.a.) of a rate series. Returns (series or None, message)."""
     if key == "ESTR":
-        return load_estr(force, ecb_downloader)
+        return load_estr(force)
     s = yahoo_loader(key)
     return (s, "Yahoo Finance") if s is not None and not s.dropna().empty \
         else (None, f"{key} not available on Yahoo Finance")

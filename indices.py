@@ -36,10 +36,12 @@ FTSEMIB40 = [
 INDICES = {"S&P 100": SP100, "DAX 40": DAX40, "FTSE MIB 40": FTSEMIB40}
 # exchange rates for the analysis currency (EUR <-> USD)
 FX = ["EURUSD=X", "USDEUR=X"]
+# risk-free rates (type Risk-free): €STR from the ECB for EUR, ^IRX for USD
+RATES = ["ESTR", "^IRX"]
 
 
 def seed_tickers() -> list:
     out = []
-    for tks in list(INDICES.values()) + [FX]:
+    for tks in list(INDICES.values()) + [FX, RATES]:
         out += [t for t in tks if t not in out]
     return out

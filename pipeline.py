@@ -85,11 +85,6 @@ class CacheSource:
 
     def rate_quotes(self, key: str):
         if self.offline:
-            if key == "ESTR":
-                pq = rates._rates_dir() / "ESTR.parquet"
-                if pq.exists():
-                    return pd.read_parquet(pq)["ESTR"], "from the cache (offline)"
-                return None, "no cached €STR (offline)"
             s = self.fx(key)
             return (s, "from the cache (offline)") if s is not None else \
                 (None, f"{key} not in the cache (offline)")

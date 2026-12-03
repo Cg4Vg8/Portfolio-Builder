@@ -60,25 +60,30 @@ def test_notes_for_stale_value_and_other_currency():
     assert rates.auto_key("GBP") is None and rates.auto_key(None) is None
 
 
-def test_estr_cache_and_fallback(tmp_path, monkeypatch):
-    monkeypatch.setattr(cs, "CACHE_DIR", tmp_path)
-    calls = []
+def test_estr_is_a_cached_history_of_type_risk_free(yahoo, monkeypatch):
+    s, msg = rates.load_estr()
+    assert s is not None and "ECB" in msg
+    q = yahoo.estr[yahoo.estr.index <= cs.expected_last_session("ESTR")]
+    assert s.to_numpy() == pytest.approx(q.to_numpy())
+    assert "ESTR" in cs.cached_tickers()
+    info = cs.asset_info("ESTR")
+    assert info["type"] == "Risk-free" and info["currency"] == "EUR"
+    ov = cs.cache_overview().set_index("Ticker")
+    assert ov.loc["ESTR", "Source"] == "ECB" and ov.loc["ESTR", "Type"] == "Risk-free"
+    yahoo.data["^IRX"] = yahoo.data["AAPL"].assign(Close=4.0)
+    cs.get_data("^IRX")
+    assert cs.asset_info("^IRX")["type"] == "Risk-free"          # Yahoo says Index
+    import frontier as fr
+    assert not fr.is_title("ESTR") and not fr.is_title("^IRX")
 
-    def ok():
-        calls.append(1)
-        return _quotes()
-    s, msg = rates.load_estr(downloader=ok)
-    assert s is not None and "downloaded" in msg and len(calls) == 1
-    s, msg = rates.load_estr(downloader=ok)                             # same day: cache
-    assert msg == "from cache" and len(calls) == 1
-
-    def down():
+    def down(*a, **k):
         raise OSError("offline")
-    s, msg = rates.load_estr(force=True, downloader=down)               # cached data kept
-    assert s is not None and "cached data used" in msg
-    monkeypatch.setattr(cs, "CACHE_DIR", tmp_path / "empty")
-    s, msg = rates.load_estr(downloader=down)
-    assert s is None and "not reachable" in msg
+    monkeypatch.setattr(rates, "ecb_download", down)
+    s, msg = rates.load_estr(force=True)                                # cached data kept
+    assert s is not None
+    cs.delete_cached_ticker("ESTR")
+    s, msg = rates.load_estr()
+    assert s is None and "ECB not reachable" in msg and "offline" in msg
 
 
 def test_daily_rate_compounds_calendar_days():

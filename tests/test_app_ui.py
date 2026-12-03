@@ -362,7 +362,7 @@ def test_readme_has_a_map_of_all_tabs(app):
 def test_cache_ticker_list_download_and_round_trip(app):
     load(app, "AAPL, MSFT, ENI.MI")
     btn = next(b for b in app.get("download_button") if b.proto.label.startswith("⬇️ Ticker list"))
-    assert "(3)" in btn.proto.label
+    assert "(4)" in btn.proto.label                     # + ESTR (r_f of the Markowitz tab)
     src = Path(APP).read_text(encoding="utf-8")
     ns = {}
     exec(src[src.index("def ticker_list_csv("):src.index("def _reset_cache_filters(")], ns)
@@ -374,12 +374,13 @@ def test_cache_ticker_list_download_and_round_trip(app):
     assert tickers == ["AAPL", "ENI.MI", "MSFT"] and not invalid
 
 
-def test_cache_tab_risk_free_rates(app):
-    """€STR (EUR) and ^IRX (USD) are listed in the Cache tab; Update downloads them."""
-    titles = [m.value for m in app.markdown]
-    assert "### Risk-free rates" in titles
-    app.button(key="btn_update_rates").click().run()
-    assert not app.exception
-    assert any("€STR downloaded from the ECB" in s.value for s in app.success)
+
+def test_risk_free_rates_are_cache_histories(app):
+    """No separate rates section: ESTR is a history of the cache, type Risk-free."""
+    assert "### Risk-free rates" not in [m.value for m in app.markdown]
     import rates
-    assert rates.cached_quotes("ESTR") is not None
+    rates.load_estr()
+    app.run()
+    assert not app.exception
+    import cache_store as cs
+    assert cs.cache_overview().set_index("Ticker").loc["ESTR", "Type"] == "Risk-free"

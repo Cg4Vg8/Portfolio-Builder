@@ -109,7 +109,7 @@ class Panel:
 def is_title(ticker: str) -> bool:
     """A risky title: not an exchange rate and not an index (indices are not investable)."""
     import cache_store as cs
-    return cs.asset_info(ticker)["type"] not in ("Index", "Currency")
+    return cs.asset_info(ticker)["type"] not in ("Index", "Currency", "Risk-free")
 
 
 def cache_rate(symbol: str):
@@ -573,24 +573,20 @@ RF_SERIES = {"EUR": "ESTR", "USD": "^IRX"}
 
 
 def rate_quotes(key: str):
-    """(quotes in % p.a. or None, where they come from). The euro short-term
-    rate comes from the ECB and ^IRX from Yahoo Finance; both are kept in the
-    local cache and downloaded only when missing or out of date (the ECB at most
-    once a day), so a new installation (e.g. a cloud deploy) gets them too."""
+    """(quotes in % p.a. or None, where they come from). Both series are
+    histories of the cache, of type Risk-free: ESTR (from the ECB) and ^IRX (from
+    Yahoo Finance); missing or out-of-date values are downloaded first."""
     import cache_store as cs
-    if key == "ESTR":
-        q, how = rates.load_estr()
-        return q, how
     try:
         df, _ = cs.get_data(key)
     except Exception as e:                                           # noqa: BLE001
         df, _ = cs.load_cache(key)
         if df is None or df.empty:
-            return None, f"Yahoo Finance not reachable ({e})"
-        return df["Close"], "from the cache (Yahoo Finance not reachable)"
+            return None, f"not reachable ({e})"
+        return df["Close"], "from the cache (source not reachable)"
     if df is None or df.empty:
-        return None, "no data from Yahoo Finance"
-    return df["Close"], "Yahoo Finance, kept in the cache"
+        return None, "no data from " + ("the ECB" if key in cs.ECB_SERIES else "Yahoo Finance")
+    return df["Close"], f"{key} in the cache"
 
 
 def risk_free(base: str, end, use_series: bool, manual_eff: float):

@@ -72,6 +72,16 @@ from pandas.tseries.holiday import (
 CACHE_DIR = Path(__file__).parent / "cache"
 CACHE_DIR.mkdir(exist_ok=True)
 
+# Risk-free rate series kept in the cache like any history (Close = quote in % p.a.);
+# the Markowitz tab takes r_f from the one of the analysis currency.
+RISK_FREE_INFO = {
+    "ESTR": {"name": "€STR — euro short-term rate", "type": "Risk-free",
+             "currency": "EUR", "exchange": "ECB"},
+    "^IRX": {"name": "13-week US Treasury bill (^IRX)", "type": "Risk-free",
+             "currency": "USD"},
+}
+ECB_SERIES = {"ESTR"}            # downloaded from the ECB data portal, not Yahoo
+
 SCHEMA_VERSION = 3          # 3 = Parquet storage
 OHLCV_COLS = ["Open", "High", "Low", "Close", "Volume"]
 EXTRA_COLS = ["Adj Close", "Dividends"]                  # optional
@@ -155,8 +165,17 @@ def _exchange(ticker: str):
 def expected_last_session(ticker: str, now=None) -> pd.Timestamp:
     """
     Date of the most recent session of the ticker's exchange that has already
-    closed (weekends skipped; NYSE holidays skipped for US tickers).
+    closed (weekends skipped; NYSE holidays skipped for US tickers). €STR for a
+    day is published by the ECB the next business day, at 08:00 CET.
     """
+    if ticker in ECB_SERIES:
+        local = _utc(now).tz_convert("Europe/Berlin")
+        d = local.date() - datetime.timedelta(days=1)
+        if local.time() < datetime.time(9, 0):
+            d -= datetime.timedelta(days=1)
+        while d.weekday() >= 5:
+            d -= datetime.timedelta(days=1)
+        return pd.Timestamp(d)
     market, (tz, close_time) = _exchange(ticker)
     local = _utc(now).tz_convert(tz)
     d = local.date()
@@ -483,11 +502,38 @@ def fetch_error(ticker: str) -> tuple:
     return LAST_ERRORS.get(ticker, ("no_data", ""))
 
 
+def _ecb_download(ticker: str, start=None, now=None, extras: bool = False) -> pd.DataFrame:
+    """A rate series from the ECB as a history: Open = High = Low = Close = the
+    quote in % p.a., Volume 0 (and Adj Close = Close, no dividends)."""
+    import rates
+    cols = OHLCV_COLS + (EXTRA_COLS if extras else [])
+    try:
+        q = rates.ecb_download()
+    except Exception as e:                                           # noqa: BLE001
+        LAST_ERRORS[ticker] = ("error", f"ECB data portal not reachable ({e})")
+        return pd.DataFrame(columns=cols)
+    if start is not None:
+        q = q[q.index >= pd.Timestamp(start)]
+    q = q[q.index <= expected_last_session(ticker, now)].dropna()
+    if q.empty:
+        LAST_ERRORS[ticker] = ("no_data", "")
+        return pd.DataFrame(columns=cols)
+    LAST_ERRORS.pop(ticker, None)
+    df = pd.DataFrame({"Open": q, "High": q, "Low": q, "Close": q, "Volume": 0.0},
+                      index=pd.DatetimeIndex(q.index))
+    if extras:
+        df["Adj Close"], df["Dividends"] = q, 0.0
+    return _clean_frame(df[cols])
+
+
 def download(ticker: str, start=None, now=None, extras: bool = False) -> pd.DataFrame:
     """Download daily OHLCV (+ Adj Close and Dividends if `extras`), full
     history or from `start`. For euro-area tickers the start is never before
     2002-01-01 (see download_start). Bars of sessions not closed yet are
-    dropped. On an empty result the reason is stored in LAST_ERRORS."""
+    dropped. On an empty result the reason is stored in LAST_ERRORS.
+    ECB series (€STR) come from the ECB data portal, not from Yahoo."""
+    if ticker in ECB_SERIES:
+        return _ecb_download(ticker, start, now, extras)
     kw = dict(progress=False, auto_adjust=False, actions=extras, threads=False)
     requested = start
     start = download_start(ticker, start)
@@ -520,7 +566,7 @@ def download(ticker: str, start=None, now=None, extras: bool = False) -> pd.Data
 
 
 ASSET_TYPES = ["Stock", "ETF", "Fund", "Index", "Currency", "Crypto", "Future", "Bond",
-               "Other"]
+               "Risk-free", "Other"]
 _YAHOO_TYPES = {"EQUITY": "Stock", "ETF": "ETF", "MUTUALFUND": "Fund", "INDEX": "Index",
                 "CURRENCY": "Currency", "CRYPTOCURRENCY": "Crypto", "FUTURE": "Future",
                 "BOND": "Bond", "MONEYMARKET": "Fund"}
@@ -529,6 +575,8 @@ _YAHOO_TYPES = {"EQUITY": "Stock", "ETF": "ETF", "MUTUALFUND": "Fund", "INDEX": 
 def fetch_info(ticker: str) -> dict:
     """Name, asset type, currency, sector, industry, exchange from Yahoo
     (best effort, never raises; missing fields are left out)."""
+    if ticker in ECB_SERIES:
+        return dict(RISK_FREE_INFO[ticker])
     out = {}
     try:
         info = yf.Ticker(ticker).info or {}
@@ -709,7 +757,8 @@ def cache_overview(now=None) -> pd.DataFrame:
                 "Name": ai["name"] or "",
                 "Type": ai["type"] or "",
                 "Sector": ai["sector"] or "",
-                "Source": "CSV import" if imported else "Yahoo",
+                "Source": ("CSV import" if imported else
+                           "ECB" if tk in ECB_SERIES else "Yahoo"),
                 "Currency": ai["currency"] or "",
                 "From": pd.to_datetime(meta.get("from")),
                 "To": to,
@@ -746,7 +795,6 @@ INFO_FIELDS = ("name", "type", "currency", "sector", "industry")
 # Names shown when neither the user nor Yahoo provide one
 KNOWN_NAMES = {
     "^892400-USD-STRD": "MSCI ACWI (USD, standard)",
-    "^IRX": "13-week US T-bill yield",
     "ACWI": "iShares MSCI ACWI ETF",
 }
 
@@ -779,6 +827,8 @@ def asset_info(ticker: str, auto_only: bool = False) -> dict:
     if not auto_only and meta.get("name"):               # set_display_name of older versions
         user.setdefault("name", meta["name"])
     guess = _inferred_info(ticker)
+    if ticker in RISK_FREE_INFO:                         # a rate, whatever Yahoo calls it
+        yahoo.update(RISK_FREE_INFO[ticker])
     return {f: (user.get(f) or yahoo.get(f) or guess.get(f) or None) for f in INFO_FIELDS}
 
 

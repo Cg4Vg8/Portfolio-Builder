@@ -242,8 +242,7 @@ def test_changing_the_risk_free_rate_discards_the_result(app):
 def test_risk_free_rate_from_the_cached_series(app, yahoo):
     import cache_store as cs
     import rates
-    (cs.CACHE_DIR / "rates").mkdir(exist_ok=True)
-    yahoo.estr.to_frame("ESTR").to_parquet(cs.CACHE_DIR / "rates" / "ESTR.parquet")
+    rates.load_estr()                                              # ESTR in the cache
     calculate(ready(app))
     f = app.session_state["mk_frontier"]["frontier"]
     q = yahoo.estr[yahoo.estr.index <= pd.Timestamp(dt.date.today())]
