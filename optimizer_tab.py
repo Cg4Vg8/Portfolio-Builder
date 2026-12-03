@@ -702,6 +702,7 @@ def _results(ctx):
     if getattr(p, "certified", True) is False:
         notes.append("Optimality of this point is not certified: " + (p.message or "—") + ".")
     st.caption(" ".join(notes))
+    _var_block(res, p, capital)
     # --- save (the end of the page)
     st.subheader("Save portfolio")
     s1, s2 = st.columns([3, 1], vertical_alignment="bottom")
@@ -715,7 +716,6 @@ def _results(ctx):
                 res, p, short_name(p, on_cml, kind), capital, alloc,
                 tab, whole))
             st.success(f"Saved '{name.strip()}' ({stem}.json): see the Saved portfolios tab.")
-    _var_block(res, p, capital)
 
 
 def portfolio_daily_returns(R: pd.DataFrame, p, rf: float | None) -> pd.Series:

@@ -1025,8 +1025,8 @@ PORTFOLIO OPTIMIZER
 │   │   ├── Table: title | weight | amount | price | shares
 │   │   │   | actual amount | actual weight (titles held only, total)
 │   │   └── ⬇️ Download this table (CSV)
-│   ├── Save portfolio (name · 💾 Save) → Saved portfolios
-│   └── VaR and CVaR of the selected portfolio
+│   ├── VaR and CVaR of the selected portfolio
+│   └── Save portfolio (name · 💾 Save) → Saved portfolios
 │       ├── Historical / parametric normal · confidence · horizon (days)
 │       └── In % and in the analysis currency · loss distribution
 │
@@ -1279,13 +1279,13 @@ for a higher estimated return?
    part at $r_f$, largest first, with the total: weight, amount for the capital
    (default 10,000 in the analysis currency), end-date price, shares (whole by
    default) and the actual amounts and weights they give; download it as CSV.
-   **Save portfolio** stores it in *Saved portfolios*.
-5. **VaR and CVaR** (at the end) — of the selected portfolio, on the daily
+5. **VaR and CVaR** — of the selected portfolio, on the daily
    returns of the sample: historical simulation or parametric normal,
    confidence 90 / 95 / 99%, horizon in days (overlapping h-day returns or
    1-day × √h), in % and as an amount of the capital, with the loss
    distribution. VaR = loss not exceeded at that confidence; CVaR = average
-   loss beyond it.
+   loss beyond it. **Save portfolio** (at the end) stores the selected
+   portfolio in *Saved portfolios*.
 4. **Data and method** (collapsible) — effective period and number of common
    returns, estimated return and volatility of each title, annualised covariance
    matrix, formulas and assumptions.
