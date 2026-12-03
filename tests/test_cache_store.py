@@ -442,3 +442,30 @@ def test_file_memory_rereads_changed_files_and_returns_copies(yahoo):
     assert cs.asset_info("AAPL")["name"] == "Apple (mine)"
     cs.set_user_info("AAPL", name="Apple (mine 2)")
     assert cs.asset_info("AAPL")["name"] == "Apple (mine 2)"
+
+
+def test_fetch_info_falls_back_when_yahoo_refuses_ticker_info(monkeypatch):
+    """On servers Yahoo often refuses Ticker.info (HTTP 401 Invalid Crumb)."""
+    import cache_store as cs_
+
+    class Refused:
+        def __init__(self, t):
+            self.t = t
+
+        @property
+        def info(self):
+            raise RuntimeError("HTTP Error 401: Invalid Crumb")
+
+        def get_history_metadata(self):
+            return {"currency": "USD", "instrumentType": "EQUITY", "longName": "Apple Inc."}
+
+    class Search:
+        def __init__(self, q, **kw):
+            self.quotes = [{"symbol": q, "longname": "Apple Inc.", "quoteType": "EQUITY",
+                            "sectorDisp": "Technology", "industryDisp": "Consumer Electronics",
+                            "exchange": "NMS"}]
+    monkeypatch.setattr(cs_.yf, "Ticker", Refused)
+    monkeypatch.setattr(cs_.yf, "Search", Search)
+    info = cs_.fetch_info("AAPL")
+    assert info == {"name": "Apple Inc.", "type": "Stock", "sector": "Technology",
+                    "industry": "Consumer Electronics", "exchange": "NMS", "currency": "USD"}

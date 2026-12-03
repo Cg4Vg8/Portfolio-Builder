@@ -506,11 +506,47 @@ def fetch_info(ticker: str) -> dict:
         }
     except Exception:
         pass
+    out = {k: v for k, v in out.items() if v}
+    # Ticker.info needs a Yahoo "crumb" that servers (e.g. Streamlit Cloud) are often
+    # refused (HTTP 401): fill the gaps from the search API and the chart metadata
+    if not all(out.get(k) for k in ("name", "type", "currency")):
+        for k, v in _info_fallback(ticker).items():
+            out.setdefault(k, v)
     if not out.get("currency"):
         try:
             out["currency"] = getattr(yf.Ticker(ticker).fast_info, "currency", None)
         except Exception:
             pass
+    return {k: v for k, v in out.items() if v}
+
+
+def _info_fallback(ticker: str) -> dict:
+    """Name, type, sector, industry, exchange, currency without Ticker.info:
+    Yahoo's search API (no crumb) and the chart metadata (the source of the
+    prices). Best effort, never raises."""
+    out = {}
+    try:
+        q = next((x for x in yf.Search(ticker, max_results=5, news_count=0).quotes
+                  if str(x.get("symbol", "")).upper() == ticker.upper()), None)
+        if q:
+            qt = str(q.get("quoteType", "")).upper()
+            out = {"name": q.get("longname") or q.get("shortname"),
+                   "type": _YAHOO_TYPES.get(qt, "Other" if qt else None),
+                   "sector": q.get("sectorDisp") or q.get("sector"),
+                   "industry": q.get("industryDisp") or q.get("industry"),
+                   "exchange": q.get("exchange")}
+    except Exception:
+        pass
+    try:
+        m = yf.Ticker(ticker).get_history_metadata() or {}
+        it = str(m.get("instrumentType", "")).upper()
+        for k, v in (("name", m.get("longName") or m.get("shortName")),
+                     ("type", _YAHOO_TYPES.get(it, "Other" if it else None)),
+                     ("currency", m.get("currency")), ("exchange", m.get("exchangeName"))):
+            if v and not out.get(k):
+                out[k] = v
+    except Exception:
+        pass
     return {k: v for k, v in out.items() if v}
 
 
@@ -558,9 +594,14 @@ def get_data(ticker: str, force: bool = False, extras: bool = False, now=None):
         return df, "cache"
 
     cached = df is not None and not df.empty
-    if cached and "info" not in meta:
-        # cached before asset info was stored: fetch it once (type, sector, ...)
-        meta["info"] = fetch_info(ticker)
+    today = pd.Timestamp.today().strftime("%Y-%m-%d")
+    incomplete = "info" not in meta or not (meta["info"].get("name") and
+                                            meta["info"].get("type"))
+    if cached and incomplete and meta.get("info_checked") != today:
+        # no info yet, or an incomplete one (e.g. Yahoo refused Ticker.info on a
+        # server): try again, at most once a day; known values are kept
+        meta["info"] = {**meta.get("info", {}), **fetch_info(ticker)}
+        meta["info_checked"] = today
         _write_meta(ticker, meta)
     keep_extras = extras or (cached and has_extras(df))
 
