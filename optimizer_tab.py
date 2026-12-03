@@ -715,6 +715,61 @@ def _results(ctx):
                 res, p, short_name(p, on_cml, kind), capital, alloc,
                 tab, whole))
             st.success(f"Saved '{name.strip()}' ({stem}.json): see the Saved portfolios tab.")
+    _var_block(res, p, capital)
+
+
+def portfolio_daily_returns(R: pd.DataFrame, p, rf: float | None) -> pd.Series:
+    """Daily returns of the selected portfolio on the sample dates: titles at
+    their weights (held constant) plus the part at r_f (rf / 252 a day; negative
+    = borrowing)."""
+    w = p.weights.reindex(R.columns).fillna(0.0).to_numpy(float)
+    cash = float(getattr(p, "cash", 0.0) or 0.0)
+    return pd.Series(R.to_numpy(float) @ w + cash * (rf or 0.0) / 252.0, index=R.index)
+
+
+def _var_block(res: dict, p, capital: float):
+    """VaR and CVaR of the selected portfolio (historical or parametric normal)."""
+    import portfolio as pf
+    from charts import show, var_histogram
+    st.subheader("VaR and CVaR")
+    base = res["panel"].base
+    v1, v2, v3, v4 = st.columns([1.3, 0.8, 0.8, 1.4])
+    method = v1.radio("Method", list(pf.VAR_METHODS.values()), key="mk_var_method",
+                      help="Historical: the empirical loss quantile of the sample. Parametric "
+                           "normal: from the mean and standard deviation of the daily returns.")
+    conf = v2.selectbox("Confidence", ["90%", "95%", "99%"], index=1, key="mk_var_conf")
+    h = int(v3.number_input("Horizon (days)", min_value=1, max_value=250, value=1, step=1,
+                            key="mk_var_h"))
+    hm_lbl = v4.radio("Multi-day", list(pf.HORIZON_METHODS.values()), key="mk_var_hm",
+                      disabled=h == 1)
+    meth = next(k for k, v in pf.VAR_METHODS.items() if v == method)
+    hm = next(k for k, v in pf.HORIZON_METHODS.items() if v == hm_lbl)
+    r = portfolio_daily_returns(res["panel"].R, p, res["frontier"].rf)
+    if r.std() <= 0:
+        st.info("The selected portfolio has no risk (only the risk-free asset): VaR and CVaR "
+                "are zero.")
+        return
+    try:
+        v = pf.var_report(r, float(conf.rstrip("%")) / 100, h, meth, hm)
+    except ValueError as e:
+        st.warning(str(e))
+        return
+    lbl = "1-day" if h == 1 else f"{h}-day"
+    m = st.columns(4)
+    m[0].metric(f"VaR ({conf}, {lbl})", f"{v.var:.2%}")
+    m[1].metric(f"CVaR ({conf}, {lbl})", f"{v.cvar:.2%}")
+    m[2].metric(f"VaR amount ({base})", f"{v.var * capital:,.2f}")
+    m[3].metric(f"CVaR amount ({base})", f"{v.cvar * capital:,.2f}")
+    for n in v.notes:
+        st.warning(n)
+    show(var_histogram(v.returns, v.threshold, lbl))
+    st.caption(f"{method} on {v.n_obs} {lbl} returns"
+               + (f" (≈{v.n_independent} non-overlapping)" if h > 1 and hm == "overlapping"
+                  else "")
+               + f" of the sample, for a capital of {capital:,.2f} {base}. VaR = loss not "
+                 f"exceeded with {conf} confidence; CVaR = average loss beyond it. Weights "
+                 "held constant (rebalanced daily), part at r_f earning r_f / 252 a day; "
+                 "returns not demeaned. Red: the loss tail averaged by the CVaR.")
 
 
 # --- 4. data and method -----------------------------------------------------------------------------

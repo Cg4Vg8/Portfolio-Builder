@@ -391,3 +391,30 @@ def test_selected_table_amounts_shares_csv_and_save(app, tmp_path):
     assert selected(app).alpha == pytest.approx(saved["alpha"], abs=1e-12)  # same point
     assert metric(app, "Estimated annual return") == f"{saved['expected_return']:.2%}"
     assert any("saved point is selected again" in i.value for i in app.info)
+
+
+def test_var_and_cvar_of_the_selected_portfolio(app):
+    import numpy as np
+    import optimizer_tab as ot
+    import portfolio as pf_
+    calculate(ready(app))
+    res = app.session_state["mk_frontier"]
+    p = selected(app)
+    r = ot.portfolio_daily_returns(res["panel"].R, p, res["frontier"].rf)
+    assert np.allclose(r, res["panel"].R.to_numpy() @ p.weights.to_numpy())   # max Sharpe
+    v = pf_.var_report(r, 0.95, 1, "historical")
+    assert metric(app, "VaR (95%, 1-day)") == f"{v.var:.2%}"
+    assert metric(app, "CVaR (95%, 1-day)") == f"{v.cvar:.2%}"
+    assert metric(app, "VaR amount (EUR)") == f"{v.var * 10_000:,.2f}"
+    assert v.cvar >= v.var > 0
+    typed(app, "mk_vol_num", round(p.vol * 50, 4))                       # half on the CML
+    q = selected(app)
+    assert q.alpha == pytest.approx(0.5, abs=1e-4)
+    r2 = ot.portfolio_daily_returns(res["panel"].R, q, res["frontier"].rf)
+    v2 = pf_.var_report(r2, 0.95, 1, "historical")
+    assert metric(app, "VaR (95%, 1-day)") == f"{v2.var:.2%}" and v2.var < v.var
+    app.selectbox(key="mk_var_conf").set_value("99%").run()
+    app.number_input(key="mk_var_h").set_value(10).run()
+    assert any(m.label == "VaR (99%, 10-day)" for m in app.metric)
+    typed(app, "mk_vol_num", 0.0)                                            # only r_f
+    assert any("no risk" in i.value for i in app.info)
