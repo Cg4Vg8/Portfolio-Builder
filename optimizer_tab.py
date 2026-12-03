@@ -1,0 +1,786 @@
+"""
+Markowitz optimization tab (presentation only).
+
+Question: given these titles, which portfolio has the lowest risk, how much
+more risk must be accepted for a higher estimated return, and - with the
+risk-free rate - which portfolio is optimal (maximum Sharpe ratio)?
+
+One page, four blocks: Data · Efficient frontier · Selected portfolio ·
+Data and method (collapsible). Returns and calculations live in frontier.py
+(no Streamlit); this module only reads the inputs, calls it once per
+"Calculate frontier" and shows the stored result. Moving the target only
+picks a precomputed point (the results block is a fragment: nothing is
+recomputed). Changing titles, period, currency or risk-free rate discards
+the result.
+"""
+from __future__ import annotations
+
+import datetime
+
+import numpy as np
+import pandas as pd
+import streamlit as st
+
+import frontier as fr
+from cache_store import cached_tickers, display_name
+
+TAB_TITLE = "Markowitz optimization"
+DEFAULT_YEARS = 5
+BASE_CURRENCIES = ["EUR", "USD", "GBP", "CHF", "JPY"]
+RF_SOURCES = ["Rate series in the cache", "Manual"]
+GMV_KIND, MS_KIND, SEL_KIND, RF_KIND = ("Global minimum variance", "Max Sharpe (optimal)",
+                                        "Selected portfolio", "Risk-free rate")
+KINDS = ["Title", "Efficient frontier", "Capital market line", RF_KIND, GMV_KIND, MS_KIND,
+         SEL_KIND]
+COLORS = ["#8a8f98", "#1f5fbf", "#2a9d8f", "#264653", "#d1495b", "#7b2cbf", "#f2a541"]
+SHAPES = {RF_KIND: "circle", GMV_KIND: "diamond", MS_KIND: "triangle-up", SEL_KIND: "square"}
+
+
+def assumptions(base: str) -> str:
+    return (f"Long-only, fully invested portfolio of the chosen titles (Σw = 1, w ≥ 0) · "
+            f"Adjusted Close prices from the local cache, converted to {base} · expected "
+            "returns and covariances estimated from daily returns on the dates common to all "
+            "titles, annualised ×252 · optimal portfolio = maximum Sharpe ratio for the "
+            "risk-free rate below.")
+
+
+def label(t: str) -> str:
+    return display_name(t) or t
+
+
+# --- saved settings (Saved portfolios tab) -> inputs --------------------------------------------
+def _apply_pending_load(titles: list):
+    """Titles, period, currency and risk-free choice of a saved analysis, set by
+    the Saved tab before a rerun, are written into the inputs before they exist."""
+    load = st.session_state.pop("_mk_load", None)
+    if not load:
+        return
+    s = load.get("settings", {}) or {}
+    saved = list(s.get("mk_assets") or [])
+    st.session_state["mk_assets"] = [t for t in saved if t in titles]
+    for k in ("mk_start", "mk_end"):
+        if s.get(k):
+            st.session_state[k] = pd.Timestamp(s[k]).date()
+    if s.get("mk_base") in BASE_CURRENCIES:
+        st.session_state["mk_base"] = s["mk_base"]
+    if s.get("mk_rf_src"):                   # older versions: Automatic / Rate series / Manual input
+        st.session_state["mk_rf_src"] = ("Manual" if s["mk_rf_src"] in ("Manual input", "Manual")
+                                         else RF_SOURCES[0])
+    if isinstance(s.get("mk_rf"), (int, float)):
+        st.session_state["mk_rf"] = float(s["mk_rf"])
+    st.session_state["mk_loaded"] = {"name": load.get("name", ""),
+                                     "point": bool(load.get("target")),
+                                     "missing": [t for t in saved if t not in titles]}
+    st.session_state["_mk_autocalc"] = load.get("target") or {}
+
+
+# --- 1. data -----------------------------------------------------------------------------------
+def _data_block(titles: list):
+    """Inputs, the button and (next to them) the reason of a failed calculation."""
+    st.subheader("Data")
+    today = datetime.date.today()
+    default_start = (pd.Timestamp(today) - pd.DateOffset(years=DEFAULT_YEARS)).date()
+    if "mk_assets" not in st.session_state:          # default: titles covering the period
+        st.session_state["mk_assets"] = fr.eligible_assets(titles, default_start, today)[0]
+    else:                                             # titles deleted from the cache
+        st.session_state["mk_assets"] = [t for t in st.session_state["mk_assets"]
+                                         if t in titles]
+    with st.container(border=True):
+        selected = st.multiselect(
+            "Titles from the cache", titles, key="mk_assets",
+            placeholder="Choose at least two titles",
+            help="Titles in the local cache. Exchange rates and indices are not titles and "
+                 "are not listed. By default: the titles whose history covers the default "
+                 "period.")
+        c1, c2, c3 = st.columns([1, 1, 1.2])
+        start = c1.date_input("Start date", value=default_start, key="mk_start",
+                              format="YYYY-MM-DD", min_value=datetime.date(1970, 1, 1),
+                              max_value=today)
+        end = c2.date_input("End date", value=today, key="mk_end", format="YYYY-MM-DD",
+                            min_value=datetime.date(1970, 1, 1), max_value=today)
+        base = c3.selectbox("Analysis currency", BASE_CURRENCIES, key="mk_base",
+                            help="Prices in other currencies are converted with the exchange "
+                                 "rates in the cache (latest past rate, at most 7 days old), "
+                                 "so returns include the currency effect.")
+        r1, r2 = st.columns([2, 1.2])
+        src = r1.radio("Risk-free rate", RF_SOURCES, key="mk_rf_src", horizontal=True,
+                       help="Rate series: EUR → €STR (ECB), USD → ^IRX (13-week T-bill), the "
+                            "latest value in the cache on or before the end date. Other "
+                            "currencies, or a series not in the cache: the manual rate.")
+        manual = r2.number_input("Manual rate (% p.a., effective)", value=2.0, step=0.25,
+                                 format="%.2f", key="mk_rf", disabled=src != "Manual")
+        rf, rf_txt = fr.risk_free(base, end, src == RF_SOURCES[0], manual / 100.0)
+        st.caption(rf_txt)
+        st.caption(assumptions(base))
+        sig = (tuple(sorted(selected)), str(start), str(end), base, rf.source,
+               round(rf.rate, 12))
+        # a result or an error of other inputs is discarded
+        res = st.session_state.get("mk_frontier")
+        changed = res is not None and res["sig"] != sig
+        if changed:
+            for k in ("mk_frontier", "mk_sel"):
+                st.session_state.pop(k, None)
+        err = st.session_state.get("mk_error")
+        if err is not None and err["sig"] != sig:
+            st.session_state.pop("mk_error", None)
+        loaded = st.session_state.get("mk_loaded")
+        if loaded:
+            st.info(f"Titles, period, currency and risk-free choice loaded from the saved "
+                    f"analysis '{loaded['name']}'"
+                    + (f" (not in the cache: {', '.join(loaded['missing'])})"
+                       if loaded["missing"] else "")
+                    + "; the frontier is recalculated on the current data"
+                    + (" and the saved point is selected again." if loaded.get("point")
+                       else ". Its objective and constraints are not used here."))
+        auto = st.session_state.pop("_mk_autocalc", None)       # just loaded: compute now
+        if st.button("Calculate frontier", type="primary", key="btn_frontier",
+                     disabled=len(selected) < 2):
+            st.session_state.pop("mk_loaded", None)
+            _calculate(list(selected), start, end, base, rf, rf_txt, sig)
+        elif auto is not None and len(selected) >= 2:
+            _calculate(list(selected), start, end, base, rf, rf_txt, sig)
+            if auto and "mk_frontier" in st.session_state:
+                st.session_state["_mk_pick"] = auto                 # restore the saved point
+        if len(selected) < 2:
+            st.caption("Choose at least two titles.")
+        err = st.session_state.get("mk_error")
+        if err is not None:
+            st.error("**Frontier not calculated.** " + err["message"])
+            for t, why in err["problems"].items():
+                st.markdown(f"- **{t}** — {why}")
+        elif changed:
+            st.info("Titles, period, currency or risk-free rate changed: the previous frontier "
+                    "was discarded. Press **Calculate frontier**.")
+
+
+def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple):
+    """Returns panel, estimates, frontier and max-Sharpe portfolio in one step;
+    the result (or the reason of the failure) is kept for these inputs."""
+    for k in ("mk_frontier", "mk_error", "mk_sel"):
+        st.session_state.pop(k, None)
+    try:
+        if start >= end:
+            raise fr.DataError("The start date must be before the end date.")
+        with st.spinner("Estimating μ and Σ and computing the frontier..."):
+            panel = fr.build_panel(tickers, start, end, base)
+            mu, sigma = fr.estimate(panel.R)
+            front = fr.compute_frontier(mu, sigma, rf=rf.rate)
+            prices = fr.end_prices(panel.titles, panel.prices.index[-1], base)
+        st.session_state["mk_frontier"] = {
+            "sig": sig, "panel": panel, "frontier": front, "rf": rf, "rf_txt": rf_txt,
+            "names": {t: label(t) for t in panel.titles}, "prices": prices,
+            "inputs": {"mk_assets": list(tickers), "mk_start": str(start),
+                       "mk_end": str(end), "mk_base": base,
+                       "mk_rf_src": st.session_state.get("mk_rf_src"),
+                       "mk_rf": float(st.session_state.get("mk_rf", 2.0))}}
+    except fr.DataError as e:                       # the problems are listed per title
+        st.session_state["mk_error"] = {"sig": sig, "message": e.message,
+                                        "problems": e.problems}
+    except fr.FrontierError as e:
+        st.session_state["mk_error"] = {"sig": sig, "message": str(e), "problems": {}}
+
+
+# --- 2-3. frontier and selected portfolio ---------------------------------------------------------
+def chart_frames(front: fr.Frontier, k: int, names: dict, sel=None) -> tuple:
+    """(titles, efficient branch, markers, capital market line) for the chart.
+    sel: the selected portfolio on the capital market line (a CMLPoint); without
+    it, k is the index of the selected point among the computed frontier points.
+    Values are decimals; the branch is split where a point failed."""
+    vol = np.sqrt(np.diag(front.sigma.to_numpy(float)))
+    titles = pd.DataFrame({"Title": list(front.mu.index),
+                           "Name": [names.get(t, t) for t in front.mu.index],
+                           "Volatility": vol, "Return": front.mu.to_numpy(float),
+                           "Kind": "Title"})
+    rows, seg = [], 0
+    for p in front.points:
+        if not p.ok:
+            seg += 1                                  # never join across a failed point
+            continue
+        rows.append({"Volatility": p.vol, "Return": p.ret, "Target": p.target,
+                     "Segment": seg, "Kind": "Efficient frontier"})
+    line = pd.DataFrame(rows, columns=["Volatility", "Return", "Target", "Segment", "Kind"])
+    pts, ti = front.ok_points, front.tangency_index
+    if sel is not None and hasattr(sel, "alpha"):    # selection on the capital market line
+        kind = ("rf" if abs(sel.alpha) <= 1e-9 else
+                ("ms" if abs(sel.alpha - 1) <= 1e-9 else "other"))
+        xy = (sel.vol, sel.ret)
+    elif sel is not None:                            # any point of the frontier
+        kind = ("ms" if ti is not None and abs(sel.ret - pts[ti].ret) <= 1e-9 else
+                ("gmv" if abs(sel.ret - pts[0].ret) <= 1e-9 else "other"))
+        xy = (sel.vol, sel.ret)
+    else:
+        kind = "ms" if k == ti else ("gmv" if k == 0 else "other")
+        xy = (pts[k].vol, pts[k].ret)
+    tag = " (selected)"
+    marks = []
+    if front.rf is not None:
+        marks.append({"Label": "Risk-free rate" + (tag if kind == "rf" else ""),
+                      "Kind": RF_KIND, "Volatility": 0.0, "Return": front.rf})
+    gmv = pts[0]
+    marks.append({"Label": GMV_KIND + (" = max Sharpe" if ti == 0 else "")
+                  + (tag if kind == "gmv" or (ti == 0 and kind == "ms") else ""),
+                  "Kind": MS_KIND if ti == 0 else GMV_KIND, "Volatility": gmv.vol,
+                  "Return": gmv.ret})
+    if ti not in (None, 0):
+        t = pts[ti]
+        marks.append({"Label": "Max Sharpe (optimal)" + (tag if kind == "ms" else ""),
+                      "Kind": MS_KIND, "Volatility": t.vol, "Return": t.ret})
+    if kind == "other":
+        marks.append({"Label": "Selected portfolio", "Kind": SEL_KIND,
+                      "Volatility": xy[0], "Return": xy[1]})
+    cml = pd.DataFrame(columns=["Volatility", "Return", "Kind"])
+    if ti is not None and pts[ti].vol > 1e-12 and pts[ti].ret > front.rf:
+        t = pts[ti]
+        sr = t.sharpe(front.rf)
+        a_max = max(1.0, (float(front.mu.max()) - front.rf) / (t.ret - front.rf))
+        x_end = t.vol * a_max
+        cml = pd.DataFrame({"Volatility": [0.0, t.vol, x_end],
+                            "Return": [front.rf, t.ret, front.rf + sr * x_end],
+                            "Kind": "Capital market line"})
+    return titles, line, pd.DataFrame(marks), cml
+
+
+def chart_extent(front: fr.Frontier, names: dict) -> tuple:
+    """Full axis ranges (decimals): volatility from 0, return covering every
+    title, the frontier, r_f and the capital market line."""
+    titles, line, marks, cml = chart_frames(front, 0, names)
+    xs = [titles["Volatility"], line["Volatility"], cml["Volatility"]]
+    ys = [titles["Return"], line["Return"], cml["Return"], marks["Return"]]
+    x_hi = max(float(pd.concat(xs).max()), 0.01)
+    y_lo, y_hi = float(pd.concat(ys).min()), float(pd.concat(ys).max())
+    pad = 0.05 * max(y_hi - y_lo, 0.01)
+    return (0.0, x_hi * 1.05), (y_lo - pad, y_hi + pad)
+
+
+def frontier_chart(front: fr.Frontier, k: int, names: dict, sel=None, x_dom=None, y_dom=None):
+    """x_dom / y_dom: zoomed axis ranges (decimals); marks outside are clipped."""
+    import altair as alt
+    from charts import _white
+    titles, line, marks, cml = chart_frames(front, k, names, sel)
+    color = alt.Color("Kind:N", scale=alt.Scale(domain=KINDS, range=COLORS),
+                      legend=alt.Legend(title=None, orient="bottom", columns=4))
+    xs = (alt.Scale(domain=list(x_dom), nice=False) if x_dom
+          else alt.Scale(zero=True, nice=True))
+    ys = alt.Scale(domain=list(y_dom), nice=False) if y_dom else alt.Scale(zero=False, nice=True)
+    x = alt.X("Volatility:Q", title="Estimated annual volatility",
+              axis=alt.Axis(format=".0%"), scale=xs)
+    y = alt.Y("Return:Q", title="Estimated annual return", axis=alt.Axis(format=".0%"),
+              scale=ys)
+    pct = {"format": ".2%"}
+    tip = [alt.Tooltip("Return:Q", title="Estimated return", **pct),
+           alt.Tooltip("Volatility:Q", title="Volatility", **pct)]
+    layers = [
+        alt.Chart(titles).mark_circle(size=70, opacity=0.8, clip=True).encode(
+            x=x, y=y, color=color, tooltip=["Title:N", "Name:N", *tip]),
+        alt.Chart(line).mark_line(strokeWidth=2.5, clip=True).encode(
+            x=x, y=y, color=color, detail="Segment:N", order="Target:Q"),
+        alt.Chart(line).mark_circle(size=22, clip=True).encode(x=x, y=y, color=color, tooltip=tip),
+    ]
+    if not cml.empty:
+        layers.append(alt.Chart(cml).mark_line(strokeWidth=2, strokeDash=[6, 4], clip=True).encode(
+            x=x, y=y, color=color))
+    layers += [
+        alt.Chart(marks).mark_point(filled=True, size=260, opacity=1, clip=True).encode(
+            x=x, y=y, color=color,
+            shape=alt.Shape("Kind:N", legend=None, scale=alt.Scale(
+                domain=list(SHAPES), range=list(SHAPES.values()))),
+            tooltip=["Label:N", *tip]),
+        alt.Chart(marks).mark_text(align="left", dx=12, dy=-10, fontSize=12,
+                                   fontWeight="bold", clip=True).encode(
+            x=x, y=y, text="Label:N", color=color),
+    ]
+    return _white(alt.layer(*layers).properties(height=480))
+
+
+CASH_LEND, CASH_BORROW = "Risk-free asset (lent at r_f)", "Borrowing at r_f"
+CASH_LEFT = "Cash left over (whole shares)"
+ZERO_W = 1e-12                       # weights at or below this are not held
+
+
+def _title(x: str, names: dict) -> str:
+    return f"{x} — {names.get(x, x)}" if names.get(x, x) != x else x
+
+
+def weights_table(p, names: dict, capital: float | None = None, prices=None,
+                  whole: bool = True, base: str = "") -> tuple:
+    """(table, allocation or None, note). Title | Weight (titles held only, largest
+    first) | the risk-free part on the capital market line (negative = borrowing)
+    | Total; with a capital also the amounts and, from the end-date prices, the
+    share quantities and the actual amounts and weights. Full-precision values:
+    only the display rounds them."""
+    import allocation as al
+    held = p.weights[p.weights > ZERO_W]
+    cash = float(getattr(p, "cash", 0.0) or 0.0)
+    rows = [{"Title": _title(x, names), "Ticker": x, "Weight": float(v)} for x, v in held.items()]
+    if abs(cash) > ZERO_W:
+        rows.append({"Title": CASH_LEND if cash > 0 else CASH_BORROW, "Ticker": "",
+                     "Weight": cash})
+    t = pd.DataFrame(rows, columns=["Title", "Ticker", "Weight"])
+    alloc, note = None, ""
+    if capital is not None:
+        cur = f" ({base})" if base else ""
+        t[f"Amount{cur}"] = t["Weight"] * capital
+        if prices is not None:
+            px = prices.table["Price"] if not prices.table.empty else pd.Series(dtype=float)
+            try:
+                alloc = al.allocate(held / held.sum(), px, capital, cash, 0.0,
+                                    "whole" if whole else "fractional")
+            except ValueError as e:
+                note = f"Share quantities not computed: {e}."
+        if alloc is not None:
+            tab = alloc.table
+            t[f"Price{cur}"] = t["Ticker"].map(tab["Price"])
+            t["Shares"] = t["Ticker"].map(tab["Shares"])
+            t[f"Actual amount{cur}"] = t["Ticker"].map(tab["Invested"])
+            left = float(alloc.remaining_cash)
+            is_cash = t["Ticker"] == ""
+            if is_cash.any():
+                t.loc[is_cash, f"Actual amount{cur}"] = left
+            elif abs(left) > 1e-9:
+                t = pd.concat([t, pd.DataFrame([{"Title": CASH_LEFT, "Ticker": "",
+                                                 "Weight": 0.0, f"Amount{cur}": 0.0,
+                                                 f"Actual amount{cur}": left}])],
+                              ignore_index=True)
+            t["Actual weight"] = t[f"Actual amount{cur}"] / capital
+    t = t.sort_values("Weight", ascending=False, kind="mergesort").reset_index(drop=True)
+    total = {"Title": "Total", "Ticker": "", "Weight": float(t["Weight"].sum())}
+    for c in t.columns:
+        if c.startswith(("Amount", "Actual amount", "Actual weight")):
+            total[c] = float(t[c].sum())
+    t = pd.concat([t, pd.DataFrame([total])], ignore_index=True)
+    return t.drop(columns="Ticker"), alloc, note
+
+
+def table_config(tab: pd.DataFrame, whole: bool = True) -> dict:
+    """Column formats of the selected-portfolio table (also used by the Saved tab)."""
+    cfg = {c: st.column_config.NumberColumn(format="%.2f")
+           for c in tab.columns if c.startswith(("Amount", "Actual amount", "Price"))}
+    cfg["Weight"] = st.column_config.NumberColumn(format="percent")
+    if "Actual weight" in tab:
+        cfg["Actual weight"] = st.column_config.NumberColumn(format="percent")
+    if "Shares" in tab:
+        cfg["Shares"] = st.column_config.NumberColumn(format="%d" if whole else "%.4f")
+    return cfg
+
+
+def saved_table(data: dict) -> pd.DataFrame:
+    """The table of a saved portfolio, as shown when it was saved. Portfolios
+    saved before the table was stored are rebuilt from their allocation; older
+    analyses show their weights only."""
+    if data.get("table"):
+        return pd.DataFrame(data["table"])
+    w = {k: float(v) for k, v in (data.get("combined_weights") or data.get("weights")
+                                  or {}).items()}
+    cash = sum(v for k, v in w.items() if k in ("Cash", "Cash (r_f)"))
+    held = {k: v for k, v in w.items() if k not in ("Cash", "Cash (r_f)") and v > ZERO_W}
+    a = data.get("allocation") or {}
+    cur = f" ({data['base_currency']})" if data.get("base_currency") else ""
+    rows = []
+    for t, v in held.items():
+        r = {"Title": _title(t, {t: label(t)}), "Weight": v}
+        if a:
+            cap, val = float(a["capital"]), float(a.get("value", a["capital"]))
+            n = float(a.get("shares", {}).get(t, 0.0))
+            act = float(a.get("actual_weights", {}).get(t, 0.0)) * val
+            r.update({f"Amount{cur}": v * cap, f"Price{cur}": act / n if n else np.nan,
+                      "Shares": n, f"Actual amount{cur}": act, "Actual weight": act / cap})
+        rows.append(r)
+    if a:
+        cap, left = float(a["capital"]), float(a.get("remaining_cash", 0.0))
+        if abs(cash) > ZERO_W or abs(left) > 1e-9:
+            name = (CASH_LEND if cash > 0 else CASH_BORROW) if abs(cash) > ZERO_W else CASH_LEFT
+            rows.append({"Title": name, "Weight": cash, f"Amount{cur}": cash * cap,
+                         f"Actual amount{cur}": left, "Actual weight": left / cap})
+    elif abs(cash) > ZERO_W:
+        rows.append({"Title": CASH_LEND if cash > 0 else CASH_BORROW, "Weight": cash})
+    t = pd.DataFrame(rows)
+    if t.empty:
+        return pd.DataFrame(columns=["Title", "Weight"])
+    t = t.sort_values("Weight", ascending=False, kind="mergesort").reset_index(drop=True)
+    total = {"Title": "Total", "Weight": float(t["Weight"].sum())}
+    for c in t.columns:
+        if c.startswith(("Amount", "Actual amount", "Actual weight")):
+            total[c] = float(t[c].sum())
+    return pd.concat([t, pd.DataFrame([total])], ignore_index=True)
+
+
+def short_name(p, on_cml: bool, kind: str) -> str:
+    """Short name of the selected point (the Objective of a saved portfolio)."""
+    if kind == "ms":
+        return "Max Sharpe"
+    if on_cml:
+        return "Risk-free only" if kind == "rf" else f"CML α = {p.alpha:.2%}"
+    return "Min variance" if kind == "gmv" else f"Frontier {p.ret:.2%}"
+
+
+def saved_report(res: dict, p, sel_kind: str, capital: float, alloc,
+                 table: pd.DataFrame | None = None, whole: bool = True) -> dict:
+    """The selected portfolio as a saved analysis (read by the Saved tab)."""
+    panel, front = res["panel"], res["frontier"]
+    rf = front.rf
+    held = p.weights[p.weights > ZERO_W]
+    cash = float(getattr(p, "cash", 0.0) or 0.0)
+    sr = p.sharpe(rf) if rf is not None else float("nan")
+    rep = {
+        "kind": "frontier", "calc_version": "frontier-1",
+        "alpha": float(p.alpha) if hasattr(p, "alpha") else None,
+        "data_fingerprint": fr.fingerprint(panel.R),
+        "objective": sel_kind,
+        "weights": {k: float(v) for k, v in (held / held.sum()).items()},
+        "combined_weights": {**{k: float(v) for k, v in held.items()},
+                             **({"Cash (r_f)": cash} if abs(cash) > ZERO_W else {})},
+        "cash_share": cash,
+        "expected_return": float(p.ret), "volatility": float(p.vol),
+        "sharpe": float(sr) if np.isfinite(sr) else None,
+        "risk_free_rate": rf, "risk_free": res["rf_txt"],
+        "price_column": "Adj Close", "base_currency": panel.base,
+        "effective_period": [str(panel.prices.index[0].date()),
+                             str(panel.prices.index[-1].date())],
+        "observations": panel.T,
+        "constraints": ["Long-only, fully invested risky portfolio: Σw = 1, w ≥ 0.",
+                        "Rest of the capital at r_f (negative = borrowing)."
+                        if abs(cash) > ZERO_W else "No position at r_f."],
+        "estimation": "μ = 252 × mean, Σ = 252 × sample covariance (T − 1) of daily "
+                      "Adjusted Close returns on common dates",
+        "settings": dict(res["inputs"]),
+    }
+    if table is not None:                             # the table exactly as shown
+        rep["table"] = pd.DataFrame(table).astype(object).where(pd.notna(table), None) \
+            .to_dict(orient="records")
+        rep["whole_shares"] = bool(whole)
+    if alloc is not None:
+        tab = alloc.table
+        rep["allocation"] = {"mode": alloc.mode, "capital": capital,
+                             "invested": float(alloc.invested), "costs": 0.0,
+                             "remaining_cash": float(alloc.remaining_cash),
+                             "value": float(alloc.value),
+                             "shares": {k: float(v) for k, v in tab["Shares"].items() if v},
+                             "actual_weights": {k: float(v) for k, v in
+                                                tab["Actual weight"].items() if v},
+                             "cash_weight": float(alloc.cash_weight)}
+    return rep
+
+
+TOL_KIND = 1e-9                      # alpha / return closer than this: the named point
+SEL_KEYS = ("mk_ret_bar", "mk_ret_num", "mk_vol_bar", "mk_vol_num")
+
+
+def _space(front: fr.Frontier) -> dict:
+    """Where the selected portfolio moves: the capital market line (x = alpha)
+    or, without a max-Sharpe portfolio, the efficient frontier (x = return)."""
+    b = fr.cml_bounds(front)
+    if b is not None:
+        a_max, sv, sm = b
+        rf = front.rf
+        return {"cml": True, "ret": (rf, rf + a_max * (sm - rf)), "vol": (0.0, a_max * sv),
+                "x0": 1.0}
+    pts = front.ok_points
+    ti = front.tangency_index
+    return {"cml": False, "ret": (pts[0].ret, pts[-1].ret), "vol": (pts[0].vol, pts[-1].vol),
+            "x0": pts[ti].ret if ti is not None else pts[0].ret}
+
+
+def _point(front: fr.Frontier, sp: dict, x: float):
+    """The selected portfolio for the canonical x (alpha on the CML, return on the
+    frontier); frontier points are solved once and kept for the session."""
+    if sp["cml"]:
+        return fr.cml_point(front, x)
+    memo = st.session_state.setdefault("_mk_pt_memo", {})
+    key = (id(front), round(float(x), 15))
+    if key not in memo:
+        memo.clear()
+        memo[key] = fr.frontier_point(front, x)
+    return memo[key]
+
+
+def _x_from(front: fr.Frontier, sp: dict, field: str, pct: float) -> float:
+    """Canonical x for a typed / dragged target (field 'ret' or 'vol', in %)."""
+    v = float(pct) / 100.0
+    lo, hi = sp[field]
+    v = min(max(v, lo), hi)
+    if sp["cml"]:
+        a_max, sv, sm = fr.cml_bounds(front)
+        a = (v - front.rf) / (sm - front.rf) if field == "ret" else v / sv
+        return min(max(a, 0.0), a_max)
+    return v if field == "ret" else fr.frontier_point_for_vol(front, v).ret
+
+
+def _show(p):
+    """Put the four target widgets on the point p (bars: 2 decimals, inputs: 4)."""
+    st.session_state["mk_ret_bar"] = round(p.ret * 100, 2)
+    st.session_state["mk_vol_bar"] = round(p.vol * 100, 2)
+    st.session_state["mk_ret_num"] = round(p.ret * 100, 6)
+    st.session_state["mk_vol_num"] = round(p.vol * 100, 6)
+
+
+def _on_target(key: str):
+    """on_change of a bar or an input: the other three follow."""
+    res = st.session_state.get("mk_frontier")
+    if res is None:
+        return
+    front = res["frontier"]
+    sp = _space(front)
+    field = "ret" if key.startswith("mk_ret") else "vol"
+    x = _x_from(front, sp, field, st.session_state[key])
+    st.session_state["mk_sel"] = {"tag": id(front), "x": x}
+    _show(_point(front, sp, x))
+
+
+def _to_optimal():
+    res = st.session_state.get("mk_frontier")
+    if res is not None:
+        front = res["frontier"]
+        sp = _space(front)
+        st.session_state["mk_sel"] = {"tag": id(front), "x": sp["x0"]}
+        _show(_point(front, sp, sp["x0"]))
+
+
+def _kind(front: fr.Frontier, sp: dict, p) -> str:
+    if sp["cml"]:
+        return "rf" if abs(p.alpha) <= TOL_KIND else ("ms" if abs(p.alpha - 1) <= TOL_KIND
+                                                      else "other")
+    ti = front.tangency_index
+    if ti is not None and abs(p.ret - front.ok_points[ti].ret) <= TOL_KIND:
+        return "ms"
+    return "gmv" if abs(p.ret - front.gmv.ret) <= TOL_KIND else "other"
+
+
+@st.fragment
+def _results(ctx):
+    """Efficient frontier + selected portfolio. The bars and the typed targets
+    rerun only this block: on the capital market line the point is exact
+    (alpha from the target), on the frontier it is solved for the exact target."""
+    res = st.session_state.get("mk_frontier")
+    if res is None:
+        return
+    front, names, rf = res["frontier"], res["names"], res["frontier"].rf
+    sp = _space(front)
+    on_cml = sp["cml"]
+    st.subheader("Efficient frontier")
+    chart_area = st.container()
+    sel = st.session_state.get("mk_sel")
+    pick = st.session_state.pop("_mk_pick", None)      # a loaded portfolio: its point again
+    if sel is None or sel["tag"] != id(front) or pick:
+        x = sp["x0"]
+        if pick:
+            if on_cml and pick.get("alpha") is not None:
+                x = min(max(float(pick["alpha"]), 0.0), fr.cml_bounds(front)[0])
+            elif pick.get("ret") is not None:
+                x = _x_from(front, sp, "ret", float(pick["ret"]) * 100)
+        sel = {"tag": id(front), "x": x}
+        st.session_state["mk_sel"] = sel
+        _show(_point(front, sp, x))
+    p = _point(front, sp, sel["x"])
+    where = ("on the capital market line, from r_f (no risk) through the max-Sharpe "
+             "portfolio to the highest estimated return of the titles (borrowing at r_f)"
+             if on_cml else "on the efficient frontier")
+    if len(front.ok_points) > 1:
+        (r0, r1), (v0, v1) = sp["ret"], sp["vol"]
+        fl = lambda v: np.floor(v * 1e4) / 100                         # noqa: E731
+        ce = lambda v: np.ceil(v * 1e4) / 100                          # noqa: E731
+        b1, b2 = st.columns([4, 1.3], vertical_alignment="bottom")
+        b1.slider("Target annual return (estimated, %)", float(fl(r0)), float(ce(r1)),
+                  step=0.01, key="mk_ret_bar", on_change=_on_target, args=("mk_ret_bar",),
+                  help=f"The selected portfolio moves {where}. Moves the volatility too.")
+        b2.number_input("Type it (%)", min_value=r0 * 100, max_value=r1 * 100, step=0.01,
+                        format="%.4f", key="mk_ret_num", on_change=_on_target,
+                        args=("mk_ret_num",), help="Exact target annual return, in %.")
+        b3, b4 = st.columns([4, 1.3], vertical_alignment="bottom")
+        b3.slider("Target annual volatility (estimated, %)", float(fl(v0)), float(ce(v1)),
+                  step=0.01, key="mk_vol_bar", on_change=_on_target, args=("mk_vol_bar",),
+                  help=f"The same portfolios chosen by their estimated volatility ({where}). "
+                       "Moves the return too.")
+        b4.number_input("Type it (%) ", min_value=v0 * 100, max_value=v1 * 100, step=0.01,
+                        format="%.4f", key="mk_vol_num", on_change=_on_target,
+                        args=("mk_vol_num",), help="Exact target annual volatility, in %.")
+        st.button("↺ Optimal portfolio (max Sharpe)" if front.tangency is not None
+                  else "↺ Global minimum variance", key="btn_to_optimal", on_click=_to_optimal)
+    else:
+        st.info(front.single_note)
+    kind = _kind(front, sp, p)
+    with chart_area:
+        (x0, x1), (y0, y1) = chart_extent(front, names)
+        tag = id(front)                              # new result: zoom back to the full chart
+        z1, z2 = st.columns(2)
+        zx = z1.slider("Zoom: estimated annual volatility (%)", 0.0, round(x1 * 100, 1),
+                       (0.0, round(x1 * 100, 1)), step=0.1, key=f"mk_zoom_x_{tag}",
+                       help="Range of the x axis; drag both ends to zoom in. Volatility "
+                            "never goes below 0.")
+        zy = z2.slider("Zoom: estimated annual return (%)", round(y0 * 100, 1),
+                       round(y1 * 100, 1), (round(y0 * 100, 1), round(y1 * 100, 1)),
+                       step=0.1, key=f"mk_zoom_y_{tag}", help="Range of the y axis.")
+        st.altair_chart(frontier_chart(front, 0, names, p, x_dom=(zx[0] / 100, zx[1] / 100),
+                                       y_dom=(zy[0] / 100, zy[1] / 100)),
+                        use_container_width=True, theme=None)
+        flat = fr.near_riskless(front.mu, front.sigma)
+        if flat:
+            st.info("Almost riskless title(s): " + ", ".join(
+                f"**{t}** (estimated return {r:.2%}, volatility {v:.2%})" for t, r, v in flat)
+                + ". Mixing it with the risky titles moves almost along a straight line, so the "
+                  "low end of the frontier looks like a line rather than a curve (it behaves "
+                  "like a risk-free asset). Deselect it to see the frontier of the risky "
+                  "titles only.")
+        st.caption("Hover over a dot for the title. Solid line: efficient branch of the "
+                   "long-only frontier of the titles (minimum estimated volatility for each "
+                   "estimated return from the global minimum-variance portfolio up; r_f plays "
+                   "no part in it). Dashed line: capital market line from r_f through the "
+                   "max-Sharpe portfolio; the selected portfolio moves along it.")
+        if front.tangency_note:
+            st.warning("No optimal (max-Sharpe) portfolio, so no capital market line: "
+                       + front.tangency_note + ". The targets move along the efficient frontier.")
+        if front.failed:
+            st.warning(f"{len(front.failed)} of {len(front.points)} frontier points could not "
+                       "be computed; they are not drawn and the line is interrupted there: "
+                       + "; ".join(f"target {q.target:.2%} ({q.message})" for q in front.failed)
+                       + ".")
+    st.subheader("Selected portfolio")
+    if on_cml:
+        a = p.alpha
+        if kind == "rf":
+            what = f"Only the risk-free asset: estimated return r_f = {rf:.2%}, no risk."
+        elif kind == "ms":
+            what = ("Optimal portfolio: the maximum Sharpe ratio for r_f = "
+                    f"{rf:.2%} (where the capital market line touches the frontier), "
+                    "fully invested in the titles.")
+        elif a < 1:
+            what = (f"On the capital market line: {a:.2%} in the max-Sharpe portfolio and "
+                    f"{1 - a:.2%} lent at r_f = {rf:.2%}.")
+        else:
+            what = (f"On the capital market line: {a:.2%} in the max-Sharpe portfolio, "
+                    f"financed by borrowing {a - 1:.2%} of the capital at r_f = {rf:.2%} "
+                    "(leverage).")
+    else:
+        what = {"ms": "Optimal portfolio: the maximum Sharpe ratio.",
+                "gmv": "Global minimum-variance portfolio."}.get(
+            kind, f"Minimum-variance portfolio with an estimated annual return of {p.ret:.4%}.")
+    st.caption(what)
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Estimated annual return", f"{p.ret:.2%}")
+    c2.metric("Estimated annual volatility", f"{p.vol:.2%}",
+              help=f"Estimated annual variance σ² = {p.vol ** 2:.6f}.")
+    sr = p.sharpe(rf) if rf is not None else float("nan")
+    c3.metric("Sharpe ratio", f"{sr:.2f}" if np.isfinite(sr) else "—",
+              help=f"(μp − r_f) / σp with r_f = {rf:.2%} p.a." if rf is not None else None)
+    base = res["panel"].base
+    a1, a2 = st.columns([1, 1])
+    capital = a1.number_input(f"Capital ({base})", min_value=1.0, value=10_000.0,
+                              step=1_000.0, key="mk_capital",
+                              help="Amount to invest, in the analysis currency.")
+    whole = a2.toggle("Whole shares", value=True, key="mk_whole",
+                      help="On: whole shares (greedy heuristic: floor of each target, then "
+                           "one share at a time where the gap is largest while cash allows). "
+                           "Off: fractional shares, actual = target.")
+    tab, alloc, alloc_note = weights_table(p, names, capital, res.get("prices"), whole, base)
+    cur = f" ({base})"
+    ctx.show_df(tab, hide_index=True, use_container_width=True,
+                column_config=table_config(tab, whole))
+    st.download_button("⬇️ Download this table (CSV)", tab.to_csv(index=False).encode("utf-8"),
+                       file_name="selected_portfolio.csv", mime="text/csv",
+                       key="mk_dl_selected")
+    notes = ["Titles with zero weight are not listed. Weights rounded to 0.01% for display "
+             "only; return, volatility, Sharpe ratio and the chart use the full-precision "
+             "weights."]
+    ep = res.get("prices")
+    if alloc is not None:
+        d = ep.table["Date"].max() if ep is not None and not ep.table.empty else None
+        notes.append(f"Shares at the Close of the last date ≤ the end of the sample"
+                     + (f" ({pd.Timestamp(d).date()})" if d is not None else "")
+                     + f", converted to {base}; no transaction costs. Actual weight = actual "
+                       "amount / capital.")
+    elif alloc_note:
+        notes.append(alloc_note)
+    if ep is not None and ep.missing:
+        notes.append("No end-date price for " + "; ".join(f"{t} ({r})"
+                                                         for t, r in ep.missing.items()) + ".")
+    if on_cml:
+        notes.append("Every portfolio on the capital market line holds the titles in the same "
+                     "proportions as the max-Sharpe portfolio, so its Sharpe ratio is the same.")
+    if getattr(p, "unique", None) is False:
+        notes.append("Other weights give the same variance (see Data and method): these "
+                     "weights are one of several solutions.")
+    if getattr(p, "certified", True) is False:
+        notes.append("Optimality of this point is not certified: " + (p.message or "—") + ".")
+    st.caption(" ".join(notes))
+    # --- save (the end of the page)
+    st.subheader("Save portfolio")
+    s1, s2 = st.columns([3, 1], vertical_alignment="bottom")
+    name = s1.text_input("Portfolio name", key="mk_save_name", placeholder="e.g. max_sharpe_5y")
+    if s2.button("💾 Save portfolio", key="btn_save_portfolio", use_container_width=True):
+        import analyses
+        if not name.strip():
+            st.warning("Enter a name first.")
+        else:
+            stem = analyses.save_allocation(name.strip(), saved_report(
+                res, p, short_name(p, on_cml, kind), capital, alloc,
+                tab, whole))
+            st.success(f"Saved '{name.strip()}' ({stem}.json): see the Saved portfolios tab.")
+
+
+# --- 4. data and method -----------------------------------------------------------------------------
+def _method(res: dict, ctx):
+    panel, front, names = res["panel"], res["frontier"], res["names"]
+    with st.expander("Data and method", expanded=False):
+        R = panel.R
+        req0, req1 = panel.requested
+        st.markdown(f"**Period.** Requested {req0.date()} → {req1.date()}. Effective: prices "
+                    f"{panel.prices.index[0].date()} → {panel.prices.index[-1].date()} "
+                    f"({len(panel.prices):,} dates common to all {len(panel.titles)} titles), "
+                    f"giving **T = {panel.T:,} daily returns** "
+                    f"({R.index[0].date()} → {R.index[-1].date()}).")
+        for n in panel.notes:
+            st.caption(n)
+        st.markdown(f"**Risk-free rate.** {res['rf_txt']} Quotes are converted to an annual "
+                    "effective rate and then to the scale of μ (arithmetic, ×252): "
+                    "r_f = ((1 + r_eff)^(1/252) − 1) × 252.")
+        vol = np.sqrt(np.diag(front.sigma.to_numpy(float)))
+        per = pd.DataFrame({
+            "Title": panel.titles, "Name": [names.get(t, t) for t in panel.titles],
+            "Currency": [panel.fx.loc[t, "Currency"] for t in panel.titles],
+            "FX rate": [panel.fx.loc[t, "FX rate"] or "—" for t in panel.titles],
+            "Estimated annual return": front.mu.to_numpy(float),
+            "Estimated annual volatility": vol,
+            "Sharpe ratio": (front.mu.to_numpy(float) - front.rf) / np.where(vol > 0, vol,
+                                                                             np.nan)})
+        st.write("**Estimated return and volatility per title**")
+        ctx.show_df(per, hide_index=True, use_container_width=True, column_config={
+            **{c: st.column_config.NumberColumn(format="percent")
+               for c in ("Estimated annual return", "Estimated annual volatility")},
+            "Sharpe ratio": st.column_config.NumberColumn(format="%.2f")})
+        st.write("**Annualised covariance matrix Σ**")
+        ctx.show_df(front.sigma, use_container_width=True, column_config={
+            c: st.column_config.NumberColumn(format="%.6f") for c in front.sigma.columns})
+        st.caption("Decimals per year (return²); the diagonal holds the estimated annual "
+                   "variances σᵢ², whose square roots are the volatilities above.")
+        for n in front.notes:
+            st.warning(n)
+        n_ok, n_cert = len(front.ok_points), sum(p.certified for p in front.ok_points)
+        st.markdown(
+            "The expected return of each title is **estimated** from the historical "
+            "(arithmetic) mean of its daily returns: an estimate from the past, not a forecast. "
+            f"This result: {len(front.points)} frontier points (max-Sharpe portfolio included), "
+            f"{n_ok} computed, {n_cert} with the optimality (KKT) conditions verified. "
+            "**Formulas and assumptions** are in the README tab "
+            "(*Markowitz optimization — how it works*).")
+
+
+# --- the tab -----------------------------------------------------------------------------------------
+def render(ctx):
+    """ctx: show_df (and, unused here, edit_df, fail_reason, show_euro_note, force)."""
+    st.write(f"### 📊 {TAB_TITLE}")
+    st.caption("Which portfolio of these titles has the lowest estimated risk, how much more "
+               "risk buys a higher estimated return, and which one is optimal for the "
+               "risk-free rate (maximum Sharpe ratio)? Formulas in *Data and method* below "
+               "and in the README tab.")
+    options = cached_tickers()
+    titles = [t for t in options if fr.is_title(t)]
+    if len(titles) < 2:
+        st.info("At least two titles are needed in the cache: download them in the "
+                "*Download ticker(s)* tab first.")
+        return
+    _apply_pending_load(titles)
+    _data_block(titles)
+    res = st.session_state.get("mk_frontier")
+    if res is None:
+        return
+    _method(res, ctx)
+    _results(ctx)

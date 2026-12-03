@@ -1,0 +1,393 @@
+"""
+UI tests of the Markowitz optimization tab, headless (streamlit.testing)
+against the fake Yahoo of conftest.py: no network. Synthetic data.
+"""
+import datetime as dt
+import json
+from pathlib import Path
+
+import pandas as pd
+import pytest
+from streamlit.testing.v1 import AppTest
+
+import frontier as fr
+
+APP = str(Path(__file__).resolve().parents[1] / "ohlcv_app.py")
+
+
+@pytest.fixture
+def app(yahoo, tmp_path, monkeypatch):
+    monkeypatch.setenv("OHLCV_PORTFOLIOS_DIR", str(tmp_path / "portfolios"))
+    at = AppTest.from_file(APP, default_timeout=300)
+    at.run()
+    assert not at.exception
+    return at
+
+
+def load(at, tickers):
+    at.text_area(key="multi_text").set_value(tickers)
+    at.button(key="btn_single").click().run()
+    assert not at.exception
+    return at
+
+
+def ready(at, titles=("AAPL", "MSFT", "ENI.MI"), fx=True):
+    load(at, ", ".join(titles) + (", USDEUR=X" if fx else ""))
+    at.multiselect(key="mk_assets").set_value(list(titles)).run()
+    assert not at.exception
+    return at
+
+
+def calculate(at):
+    at.button(key="btn_frontier").click().run()
+    assert not at.exception, at.exception
+    return at
+
+
+def metric(at, label):
+    return next(m.value for m in at.metric if m.label == label)
+
+
+def table(at, column):
+    return next(d.value for d in at.dataframe if column in d.value.columns)
+
+
+def frontier_chart_data(at) -> dict:
+    """The frontier chart: its spec and its datasets decoded from Arrow."""
+    import pyarrow as pa
+    c = next(c for c in at.get("vega_lite_chart")
+             if "Estimated annual volatility" in c.proto.spec)
+    frames = [pa.ipc.open_stream(bytes(d.data.data)).read_pandas() for d in c.proto.datasets]
+    return {"spec": json.loads(c.proto.spec), "frames": frames}
+
+
+def chart_markers(at) -> list:
+    """Labels of the GMV / selected markers drawn in the frontier chart."""
+    data = frontier_chart_data(at)
+    out = []
+    for f in data["frames"]:
+        if "Label" in f.columns:
+            out = list(f["Label"])
+    return out
+
+
+def typed(at, key, pct):
+    """Type an exact target (in %) into one of the two number inputs."""
+    at.number_input(key=key).set_value(pct).run()
+    assert not at.exception, at.exception
+    return at
+
+
+def selected(at):
+    """The selected portfolio as the page computes it."""
+    import optimizer_tab as ot
+    f = at.session_state["mk_frontier"]["frontier"]
+    return ot._point(f, ot._space(f), at.session_state["mk_sel"]["x"])
+
+
+def check_point(at, p):
+    """Metrics, weights table and chart all show the point p (full-precision weights)."""
+    rf = at.session_state["mk_frontier"]["frontier"].rf
+    assert metric(at, "Estimated annual return") == f"{p.ret:.2%}"
+    assert metric(at, "Estimated annual volatility") == f"{p.vol:.2%}"
+    sr = p.sharpe(rf)
+    assert metric(at, "Sharpe ratio") == (f"{sr:.2f}" if sr == sr else "—")
+    t = table(at, "Weight")
+    t = t[t["Title"] != "Cash left over (whole shares)"]
+    w = [v for v in p.weights.to_numpy() if v > 1e-12]                 # zero weights dropped
+    cash = getattr(p, "cash", 0.0)
+    if cash:
+        w.append(cash)                                  # the risk-free part (CML)
+    assert sorted(t["Weight"].iloc[:-1]) == sorted(w)                    # same numbers
+    assert list(t["Weight"].iloc[:-1]) == sorted(t["Weight"].iloc[:-1], reverse=True)
+    assert t["Title"].iloc[-1] == "Total" and t["Weight"].iloc[-1] == pytest.approx(1.0)
+
+
+# --- before the calculation -------------------------------------------------------------------
+def test_before_calculation_only_inputs_assumptions_and_button(app):
+    ready(app)
+    assert app.selectbox(key="mk_base").value == "EUR"
+    assert app.date_input(key="mk_end").value == dt.date.today()
+    assert "USDEUR=X" not in app.multiselect(key="mk_assets").options     # not a title
+    cap = " ".join(c.value for c in app.caption)
+    assert "Long-only, fully invested" in cap and "converted to EUR" in cap
+    assert app.radio(key="mk_rf_src").value == "Rate series in the cache"
+    assert "not in the cache: the manual rate 2.00% is used" in cap      # no €STR cached
+    assert app.button(key="btn_frontier")
+    with pytest.raises(KeyError):
+        app.number_input(key="mk_ret_num")
+    assert not any(m.label == "Estimated annual return" for m in app.metric)
+    assert not any(e.label == "Data and method" for e in app.expander)
+
+
+# --- after the calculation --------------------------------------------------------------------
+def test_calculation_selects_the_optimal_max_sharpe_portfolio(app):
+    calculate(ready(app))
+    res = app.session_state["mk_frontier"]
+    f = res["frontier"]
+    assert len(f.ok_points) > 1 and not f.failed
+    ti = f.tangency_index
+    assert ti not in (None, 0) and f.ok_points[ti] is f.tangency
+    p = selected(app)
+    assert p.alpha == 1.0 and (p.weights == f.tangency.weights).all() and p.cash == 0
+    assert app.number_input(key="mk_ret_num").value == pytest.approx(f.tangency.ret * 100,
+                                                                      abs=1e-6)
+    assert app.slider(key="mk_vol_bar").value == pytest.approx(round(f.tangency.vol * 100, 2))
+    check_point(app, p)
+    best = max(q.sharpe(f.rf) for q in f.ok_points)
+    assert f.tangency.sharpe(f.rf) >= best - 1e-12
+    assert chart_markers(app) == ["Risk-free rate", "Global minimum variance",
+                                  "Max Sharpe (optimal) (selected)"]
+    assert any("Optimal portfolio: the maximum Sharpe ratio" in c.value for c in app.caption)
+    typed(app, "mk_vol_num", 0.0)                                         # only r_f
+    p = selected(app)
+    check_point(app, p)
+    assert p.ret == pytest.approx(f.rf) and p.vol == 0 and p.cash == pytest.approx(1)
+    assert chart_markers(app) == ["Risk-free rate (selected)", "Global minimum variance",
+                                  "Max Sharpe (optimal)"]
+    assert metric(app, "Sharpe ratio") == "—"
+    app.button(key="btn_to_optimal").click().run()                        # back to max Sharpe
+    assert selected(app).alpha == 1.0
+    spec = json.dumps(frontier_chart_data(app)["spec"])
+    assert "Estimated annual return" in spec and '"format": ".0%"' in spec
+    md = " ".join(m.value for m in app.markdown)
+    assert f"T = {res['panel'].T:,} daily returns" in md
+    assert any(e.label == "Data and method" for e in app.expander)
+
+
+def test_typed_targets_are_exact_on_the_capital_market_line(app):
+    calculate(ready(app))
+    f = app.session_state["mk_frontier"]["frontier"]
+    t, rf = f.tangency, f.rf
+    sr = t.sharpe(rf)
+    target = round((rf + 0.37 * (t.ret - rf)) * 100, 4)                  # a lending point
+    typed(app, "mk_ret_num", target)
+    p = selected(app)
+    assert p.ret * 100 == pytest.approx(target, abs=1e-9)                # exactly the target
+    assert 0 < p.alpha < 1 and p.ret == pytest.approx(rf + sr * p.vol, abs=1e-12)
+    assert app.number_input(key="mk_vol_num").value == pytest.approx(p.vol * 100, abs=1e-6)
+    assert app.slider(key="mk_ret_bar").value == pytest.approx(round(target, 2))
+    check_point(app, p)
+    rows = table(app, "Weight")["Title"].tolist()
+    assert "Risk-free asset (lent at r_f)" in rows
+    assert any("lent at r_f" in c.value for c in app.caption)
+    a_max = fr.cml_bounds(f)[0]
+    assert a_max > 1
+    vol = round(t.vol * (1 + a_max) / 2 * 100, 4)                        # a borrowing point
+    typed(app, "mk_vol_num", vol)
+    p = selected(app)
+    assert p.vol * 100 == pytest.approx(vol, abs=1e-9) and p.alpha > 1
+    assert app.number_input(key="mk_ret_num").value == pytest.approx(p.ret * 100, abs=1e-6)
+    assert "Borrowing at r_f" in table(app, "Weight")["Title"].tolist()
+    assert (p.weights / p.alpha - t.weights).abs().max() < 1e-12        # same mix of titles
+    assert metric(app, "Sharpe ratio") == f"{sr:.2f}"
+    assert chart_markers(app) == ["Risk-free rate", "Global minimum variance",
+                                  "Max Sharpe (optimal)", "Selected portfolio"]
+    marks = next(m for m in frontier_chart_data(app)["frames"] if "Label" in m.columns)
+    assert marks["Volatility"].iloc[-1] == p.vol and marks["Return"].iloc[-1] == p.ret
+    bar = round((rf + 0.5 * (t.ret - rf)) * 100, 2)
+    app.slider(key="mk_ret_bar").set_value(bar).run()                    # dragging the bar
+    assert app.number_input(key="mk_ret_num").value == pytest.approx(bar, abs=1e-6)
+    assert selected(app).ret == pytest.approx(bar / 100, abs=1e-12)
+
+
+def test_typed_targets_on_the_frontier_without_a_risk_free_portfolio(app):
+    ready(app)
+    app.radio(key="mk_rf_src").set_value("Manual").run()
+    app.number_input(key="mk_rf").set_value(99.0).run()                  # no title beats r_f
+    calculate(app)
+    f = app.session_state["mk_frontier"]["frontier"]
+    assert f.tangency is None
+    assert any("No optimal (max-Sharpe) portfolio" in w.value for w in app.warning)
+    p = selected(app)
+    assert p.ret == pytest.approx(f.gmv.ret)                              # starts at the GMV
+    mid = round((f.gmv.ret + f.ok_points[-1].ret) / 2 * 100, 4)
+    typed(app, "mk_ret_num", mid)
+    p = selected(app)
+    assert p.ret * 100 == pytest.approx(mid, abs=1e-7)                    # solved for it
+    vol = round((f.gmv.vol + (f.ok_points[-1].vol - f.gmv.vol) / 3) * 100, 4)
+    typed(app, "mk_vol_num", vol)
+    p = selected(app)
+    assert p.vol * 100 == pytest.approx(vol, abs=1e-6)
+    check_point(app, p)
+
+
+def test_zoom_changes_the_axes_only(app):
+    calculate(ready(app))
+    zx = next(s_ for s_ in app.slider if s_.key.startswith("mk_zoom_x_"))
+    assert zx.value[0] == 0.0 and zx.min == 0.0                          # σ never below 0
+    hi = zx.value[1]
+    zx.set_value((1.0, round(hi / 2, 1))).run()
+    assert not app.exception
+    doms = json.dumps(frontier_chart_data(app)["spec"])
+    assert f'"domain": [0.01, {round(hi / 2, 1) / 100}]' in doms               # zoomed x axis
+    assert '"clip": true' in doms                                              # marks clipped
+    assert "mk_frontier" in app.session_state
+
+
+def test_changing_the_risk_free_rate_discards_the_result(app):
+    calculate(ready(app))
+    app.radio(key="mk_rf_src").set_value("Manual").run()          # same 2% manual rate
+    assert "mk_frontier" not in app.session_state or \
+        app.session_state["mk_frontier"]["frontier"].rf is not None
+    calculate(app)
+    rf0 = app.session_state["mk_frontier"]["frontier"].rf
+    app.number_input(key="mk_rf").set_value(1.0).run()
+    assert "mk_frontier" not in app.session_state
+    assert any("risk-free rate changed" in i.value for i in app.info)
+    calculate(app)
+    assert app.session_state["mk_frontier"]["frontier"].rf < rf0
+
+
+def test_risk_free_rate_from_the_cached_series(app, yahoo):
+    import cache_store as cs
+    import rates
+    (cs.CACHE_DIR / "rates").mkdir(exist_ok=True)
+    yahoo.estr.to_frame("ESTR").to_parquet(cs.CACHE_DIR / "rates" / "ESTR.parquet")
+    calculate(ready(app))
+    f = app.session_state["mk_frontier"]["frontier"]
+    q = yahoo.estr[yahoo.estr.index <= pd.Timestamp(dt.date.today())]
+    expect = rates.effective_to_arithmetic(rates.to_effective(q.iloc[-1], "overnight_act360"))
+    assert f.rf == pytest.approx(expect)
+    cap = " ".join(c.value for c in app.caption)
+    assert "€STR, latest value in the cache up to the end date" in cap
+
+
+def test_changing_titles_period_or_currency_discards_the_result(app):
+    calculate(ready(app))
+    app.multiselect(key="mk_assets").set_value(["AAPL", "MSFT"]).run()
+    assert "mk_frontier" not in app.session_state
+    with pytest.raises(KeyError):
+        app.number_input(key="mk_ret_num")
+    assert any("previous frontier was discarded" in i.value for i in app.info)
+    calculate(app)
+    assert app.session_state["mk_frontier"]["frontier"].mu.index.tolist() == ["AAPL", "MSFT"]
+    app.selectbox(key="mk_base").set_value("USD").run()
+    assert "mk_frontier" not in app.session_state
+    calculate(app)
+    app.date_input(key="mk_start").set_value(dt.date.today() - dt.timedelta(days=800)).run()
+    assert "mk_frontier" not in app.session_state
+
+
+def test_a_failed_calculation_shows_the_reason_next_to_the_inputs(app):
+    ready(app, titles=("AAPL", "MSFT"), fx=False)              # no USD→EUR rate cached
+    calculate(app)
+    assert "mk_frontier" not in app.session_state
+    assert any("Frontier not calculated" in e.value for e in app.error)
+    md = " ".join(m.value for m in app.markdown)
+    assert "**AAPL** — prices in USD" in md and "USDEUR=X" in md and "**MSFT**" in md
+    app.selectbox(key="mk_base").set_value("USD").run()       # other inputs: error gone
+    assert not any("Frontier not calculated" in e.value for e in app.error)
+    calculate(app)
+    assert "mk_frontier" in app.session_state
+    app.date_input(key="mk_start").set_value(dt.date.today()).run()
+    calculate(app)
+    assert any("start date must be before the end date" in e.value for e in app.error)
+
+
+def test_every_table_is_autofitted(app):
+    calculate(ready(app))
+    for d in app.dataframe:
+        cfg = json.loads(d.proto.columns or "{}")
+        for c in map(str, d.value.columns):
+            key = next((k for k in cfg if k == c or k.endswith(c)), None)
+            assert key is not None and "width" in cfg[key], (c, list(cfg))
+
+
+# --- saved analyses stay readable ---------------------------------------------------------------
+def test_saved_analyses_load_titles_and_period(app, tmp_path):
+    load(app, "AAPL, MSFT, USDEUR=X")
+    folder = tmp_path / "portfolios"
+    folder.mkdir(exist_ok=True)
+    (folder / "old_run.json").write_text(json.dumps({
+        "weights": {"AAPL": 0.6, "MSFT": 0.4}, "objective": "Max Sharpe ratio",
+        "name": "old run", "saved_at": "2026-11-20 10:00:00",
+        "settings": {"mk_assets": ["AAPL", "MSFT", "GONE"], "mk_start": "2023-01-02",
+                     "mk_end": "2025-06-30", "mk_base": "USD", "mk_obj": "Max Sharpe ratio"}}))
+    (folder / "try_1.json").write_text(json.dumps({                    # the oldest format
+        "weights": {"ENI.MI": 0.2, "KO": 0.8}, "expected_return": 0.32, "volatility": 0.16,
+        "sharpe": 1.7, "objective": "Max Sharpe ratio", "risk_free_rate": 0.04,
+        "name": "try_1", "saved_at": "2026-11-29 21:43:33"}))
+    app.run()
+    labels = [e.label for e in app.expander]
+    assert any("try_1" in lb for lb in labels) and any("old run" in lb for lb in labels)
+    assert app.button(key="load_try_1").disabled
+    assert any("Offline replay not possible" in c.value for c in app.caption)
+    app.button(key="load_old_run").click().run()
+    assert not app.exception
+    assert app.multiselect(key="mk_assets").value == ["AAPL", "MSFT"]
+    assert app.date_input(key="mk_start").value == dt.date(2023, 1, 2)
+    assert app.selectbox(key="mk_base").value == "USD"
+    assert any("old run" in i.value and "GONE" in i.value for i in app.info)
+    calculate(app)
+    p = app.session_state["mk_frontier"]["panel"]
+    assert p.R.index[0] >= fr.pd.Timestamp("2023-01-02") and p.base == "USD"
+
+
+def test_almost_riskless_title_is_explained():
+    import numpy as np
+    mu = pd.Series([0.02, 0.08, 0.12], index=["CASH", "A", "B"])
+    sigma = pd.DataFrame(np.diag([0.004 ** 2, 0.04, 0.09]), index=mu.index, columns=mu.index)
+    assert [t for t, _, _ in fr.near_riskless(mu, sigma)] == ["CASH"]
+
+
+def test_selected_table_amounts_shares_csv_and_save(app, tmp_path):
+    import numpy as np
+    calculate(ready(app))
+    res = app.session_state["mk_frontier"]
+    f = res["frontier"]
+    t = table(app, "Weight")
+    body = t.iloc[:-1]
+    assert (body["Weight"] > 0).all() or (body["Title"] == "Cash left over (whole shares)").any()
+    held = f.tangency.weights[f.tangency.weights > 1e-12]
+    assert len(body[body["Title"] != "Cash left over (whole shares)"]) == len(held)
+    assert app.number_input(key="mk_capital").value == 10_000.0
+    amt, act = "Amount (EUR)", "Actual amount (EUR)"
+    assert np.allclose(body[amt], body["Weight"] * 10_000)                  # target amounts
+    shares = body["Shares"].dropna()
+    assert (shares == np.floor(shares)).all()                                # whole shares
+    px = body["Price (EUR)"].dropna()
+    assert np.allclose(body.loc[px.index, act], shares * px)
+    total = t.iloc[-1]
+    assert total["Title"] == "Total" and total[amt] == pytest.approx(10_000)
+    assert total[act] == pytest.approx(10_000) and total["Actual weight"] == pytest.approx(1.0)
+    dl = [d for d in app.get("download_button") if "Download this table" in str(d.proto)]
+    assert dl                                                                # CSV button
+    # fractional shares on a lending point: actual = target
+    app.toggle(key="mk_whole").set_value(False).run()
+    typed(app, "mk_vol_num", round(f.tangency.vol * 0.25 * 100, 4))     # a lending point
+    t = table(app, "Weight").iloc[:-1]
+    assert "Risk-free asset (lent at r_f)" in t["Title"].tolist()
+    assert np.allclose(t["Amount (EUR)"], t["Actual amount (EUR)"])
+    # save, then the Saved tab lists it and can load its inputs
+    app.text_input(key="mk_save_name").set_value("cml point").run()
+    app.button(key="btn_save_portfolio").click().run()
+    assert not app.exception
+    saved = json.loads((tmp_path / "portfolios" / "cml_point.json").read_text())
+    p = selected(app)
+    assert saved["kind"] == "frontier" and saved["cash_share"] == pytest.approx(p.cash)
+    assert sum(saved["weights"].values()) == pytest.approx(1.0)
+    assert sum(saved["combined_weights"].values()) == pytest.approx(1.0)
+    assert saved["expected_return"] == pytest.approx(p.ret)
+    assert saved["allocation"]["capital"] == 10_000.0 and saved["settings"]["mk_base"] == "EUR"
+    assert all(v > 0 for v in saved["weights"].values())                   # no zero weights
+    assert any("cml point" in e.label for e in app.expander)
+    same = [d.value for d in app.dataframe if "Actual amount (EUR)" in d.value.columns]
+    assert len(same) == 2                     # Markowitz tab table + Saved tab table
+    pd.testing.assert_frame_equal(same[0].reset_index(drop=True),
+                                  same[1].reset_index(drop=True), check_dtype=False)
+    assert not [b for b in app.get("download_button") if "Report (JSON)" in str(b.proto)]
+    assert any("**Portfolio:** CML α = " in m.value for m in app.markdown)
+    assert any("*Load* opens it there" in c.value for c in app.caption)
+    assert saved["alpha"] == pytest.approx(p.alpha)
+    # load it back from a different state: other titles and another point
+    app.multiselect(key="mk_assets").set_value(["AAPL", "MSFT"]).run()
+    assert "mk_frontier" not in app.session_state
+    app.button(key="load_cml_point").click().run()
+    assert not app.exception
+    assert app.session_state["main_tab"] == "📊 Markowitz optimization"   # tab switched
+    assert sorted(app.multiselect(key="mk_assets").value) == sorted(saved["settings"]["mk_assets"])
+    assert "mk_frontier" in app.session_state                             # recalculated
+    assert selected(app).alpha == pytest.approx(saved["alpha"], abs=1e-12)  # same point
+    assert metric(app, "Estimated annual return") == f"{saved['expected_return']:.2%}"
+    assert any("saved point is selected again" in i.value for i in app.info)

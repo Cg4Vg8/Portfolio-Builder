@@ -1,0 +1,810 @@
+"""
+Local OHLCV cache for Yahoo Finance data.
+
+Storage: one Parquet file per ticker (cache/<TICKER>.parquet) plus a JSON
+metadata file (cache/<TICKER>.json). Legacy CSV caches are migrated on first
+read.
+
+Columns: OHLCV is the base. "Adj Close" and "Dividends" are optional extras,
+stored only when requested (`extras=True`) or present in an imported file.
+Once a ticker has the extras they are kept up to date on every refresh.
+
+Update rules (get_data):
+  * CSV-imported instruments are never fetched from Yahoo.
+  * Missing cache or `force` -> full download.
+  * Extras requested but not cached -> full download (Adj Close needs the whole
+    history).
+  * Cache already holds the last *completed* session of the ticker's exchange
+    -> served from disk.
+  * Otherwise only the missing days are downloaded. The download starts on the
+    last cached day, so one day overlaps: if Yahoo's Close (or Adj Close) for
+    that day differs from the cached one, the history was re-adjusted (split,
+    or dividend for Adj Close) and the whole history is re-downloaded.
+  * Bars of sessions that have not closed yet are never stored, so an intraday
+    (partial) bar cannot get stuck in the cache.
+
+Euro-area tickers (.MI, .PA, .DE, ...):
+  * Their history is requested from Yahoo starting on 2002-01-01 (a start
+    before that is moved forward), so nothing older is ever downloaded: before
+    euro cash Yahoo mixes old-currency dividends (e.g. lire) with euro prices,
+    which corrupts Adj Close. Nothing is dropped after the download.
+  * A cache written by an older version that still holds earlier rows is
+    flagged stale and fully re-downloaded (from 2002) on its next use.
+
+Data hygiene (save_cache), any market:
+  * A dividend worth half the share price or more is ignored as a data error
+    and Adj Close is rebuilt from Close + the remaining dividends.
+"""
+import datetime
+import copy
+import json
+import logging
+import os
+import re
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import importlib
+
+
+class _LazyModule:
+    """Imports a module on first attribute access (yfinance costs ~0.75 s at
+    start-up and is needed only to download). Attributes set on the proxy (e.g.
+    a test's fake download) take precedence over the module's."""
+
+    def __init__(self, name):
+        self._name, self._mod = name, None
+
+    def __getattr__(self, attr):
+        if self._mod is None:
+            self._mod = importlib.import_module(self._name)
+        return getattr(self._mod, attr)
+
+
+yf = _LazyModule("yfinance")
+from pandas.tseries.holiday import (
+    AbstractHolidayCalendar, GoodFriday, Holiday, USLaborDay,
+    USMartinLutherKingJr, USMemorialDay, USPresidentsDay, USThanksgivingDay,
+    nearest_workday, sunday_to_monday,
+)
+
+CACHE_DIR = Path(__file__).parent / "cache"
+CACHE_DIR.mkdir(exist_ok=True)
+
+SCHEMA_VERSION = 3          # 3 = Parquet storage
+OHLCV_COLS = ["Open", "High", "Low", "Close", "Volume"]
+EXTRA_COLS = ["Adj Close", "Dividends"]                  # optional
+PRICE_COLS = ["Open", "High", "Low", "Close", "Adj Close", "Volume", "Dividends"]
+RECHECK_MINUTES = 60        # min. gap between two empty incremental checks
+ADJ_RTOL = 1e-4             # tolerance when comparing the overlapping day
+
+# --- Tickers -------------------------------------------------------------------
+# Yahoo symbols: letters/digits plus . - ^ = & (e.g. ENI.MI, BRK-B, ^GSPC,
+# EURUSD=X, M&M.NS). Anything else (spaces, commas, slashes...) is rejected,
+# which also keeps file names safe.
+_TICKER_RE = re.compile(r"^[A-Z0-9^][A-Z0-9.\-=^&]{0,24}$")
+_HEADER_WORDS = {"TICKER", "TICKERS", "SYMBOL", "SYMBOLS", "NAME"}
+
+
+def is_valid_ticker(ticker: str) -> bool:
+    return bool(_TICKER_RE.match(ticker or ""))
+
+
+def normalize_tickers(items) -> tuple:
+    """
+    Split/clean user input into tickers.
+    `items` is a string ("ENI.MI, RACE.MI aapl") or an iterable of strings.
+    Returns (valid, invalid), both de-duplicated and in input order.
+    """
+    if isinstance(items, str):
+        items = [items]
+    tokens = []
+    for it in items:
+        tokens += re.split(r"[,;\s]+", str(it).strip().upper())
+    valid, invalid = [], []
+    for t in dict.fromkeys(tokens):
+        if not t or t in _HEADER_WORDS:
+            continue
+        (valid if is_valid_ticker(t) else invalid).append(t)
+    return valid, invalid
+
+
+# --- Exchange calendar (approximation) ---------------------------------------
+class _NYSECalendar(AbstractHolidayCalendar):
+    rules = [
+        Holiday("New Year", month=1, day=1, observance=sunday_to_monday),
+        USMartinLutherKingJr, USPresidentsDay, GoodFriday, USMemorialDay,
+        Holiday("Juneteenth", month=6, day=19, start_date="2022-01-01",
+                observance=nearest_workday),
+        Holiday("Independence Day", month=7, day=4, observance=nearest_workday),
+        USLaborDay, USThanksgivingDay,
+        Holiday("Christmas", month=12, day=25, observance=nearest_workday),
+    ]
+
+
+_NYSE_HOLIDAYS = set(
+    _NYSECalendar().holidays(start="1990-01-01", end="2040-12-31").date
+)
+
+# suffix -> (timezone, session close + publishing buffer)
+_EXCHANGES = {
+    "US": ("America/New_York", datetime.time(16, 30)),
+    "L": ("Europe/London", datetime.time(17, 0)),
+    "T": ("Asia/Tokyo", datetime.time(15, 30)),
+    "HK": ("Asia/Hong_Kong", datetime.time(16, 40)),
+    "AX": ("Australia/Sydney", datetime.time(16, 40)),
+    "TO": ("America/Toronto", datetime.time(16, 30)),
+}
+_DEFAULT_EXCHANGE = ("Europe/Rome", datetime.time(18, 0))   # .MI .PA .DE .AS ...
+
+
+def _utc(now=None) -> pd.Timestamp:
+    """`now` (default: current time) as a UTC timestamp; naive = UTC."""
+    now = pd.Timestamp.now(tz="UTC") if now is None else pd.Timestamp(now)
+    return now.tz_localize("UTC") if now.tzinfo is None else now.tz_convert("UTC")
+
+
+def _exchange(ticker: str):
+    if "." not in ticker or ticker.startswith("^"):
+        return "US", _EXCHANGES["US"]
+    suffix = ticker.rsplit(".", 1)[1]
+    return suffix, _EXCHANGES.get(suffix, _DEFAULT_EXCHANGE)
+
+
+def expected_last_session(ticker: str, now=None) -> pd.Timestamp:
+    """
+    Date of the most recent session of the ticker's exchange that has already
+    closed (weekends skipped; NYSE holidays skipped for US tickers).
+    """
+    market, (tz, close_time) = _exchange(ticker)
+    local = _utc(now).tz_convert(tz)
+    d = local.date()
+    if local.time() < close_time:
+        d -= datetime.timedelta(days=1)       # today's session not closed yet
+    while d.weekday() >= 5 or (market == "US" and d in _NYSE_HOLIDAYS):
+        d -= datetime.timedelta(days=1)
+    return pd.Timestamp(d)
+
+
+# --- Files -----------------------------------------------------------------------
+def _paths(ticker: str):
+    """(parquet, json, legacy csv). Extensions are appended, never substituted:
+    Path.with_suffix() would turn 'ENI.MI' into 'ENI.csv'."""
+    return (CACHE_DIR / f"{ticker}.parquet", CACHE_DIR / f"{ticker}.json",
+            CACHE_DIR / f"{ticker}.csv")
+
+
+def _atomic_write(path: Path, write_fn):
+    tmp = path.with_name(path.name + ".tmp")
+    write_fn(tmp)
+    os.replace(tmp, path)
+
+
+# Files read once and kept in memory until they change on disk (key: path,
+# modification time and size): every Streamlit rerun reads the metadata of each
+# ticker many times, and re-reading JSON / Parquet from disk made clicks slow.
+# Callers get copies, so changing a returned object never alters the memory.
+_FILE_MEMO: dict = {}
+
+
+def _memo_read(path: Path, reader):
+    try:
+        st_ = path.stat()
+    except OSError:
+        return None
+    key = str(path)
+    stamp = (st_.st_mtime_ns, st_.st_size)
+    hit = _FILE_MEMO.get(key)
+    if hit is None or hit[0] != stamp:
+        hit = (stamp, reader(path))
+        _FILE_MEMO[key] = hit
+    return hit[1]
+
+
+def _read_meta_ro(ticker: str) -> dict:
+    """The metadata as kept in memory: READ ONLY (no copy, so it is fast for the
+    many label look-ups of a page; use _read_meta to change it)."""
+    meta_path = _paths(ticker)[1]
+    try:
+        return _memo_read(meta_path, lambda q: json.loads(q.read_text())) or {}
+    except Exception:
+        return {}
+
+
+def _read_meta(ticker: str) -> dict:
+    meta_path = _paths(ticker)[1]
+    if meta_path.exists():
+        try:
+            return copy.deepcopy(_memo_read(meta_path, lambda q: json.loads(q.read_text())) or {})
+        except Exception:
+            return {}
+    return {}
+
+
+def _write_meta(ticker: str, meta: dict):
+    _atomic_write(_paths(ticker)[1],
+                  lambda p: p.write_text(json.dumps(meta, indent=1, default=str)))
+
+
+def _clean_frame(df: pd.DataFrame) -> pd.DataFrame:
+    """Normalise index (tz-naive daily dates) and keep known columns only.
+    Extras are never invented: they stay only if they are in the input."""
+    df = df.copy()
+    idx = pd.to_datetime(df.index)
+    if idx.tz is not None:
+        idx = idx.tz_localize(None)
+    df.index = idx.normalize()
+    df.index.name = "Date"
+    cols = [c for c in PRICE_COLS if c in df.columns]
+    df = df[cols].apply(pd.to_numeric, errors="coerce")
+    df = df.dropna(subset=["Close"])
+    if "Dividends" in df:
+        df["Dividends"] = df["Dividends"].fillna(0.0)
+    if "Volume" in df:
+        df["Volume"] = df["Volume"].fillna(0.0)          # blank volume = 0
+    return df[~df.index.duplicated(keep="last")].sort_index()
+
+
+def has_extras(df) -> bool:
+    """True if the frame holds Adj Close and Dividends."""
+    return df is not None and all(c in df.columns for c in EXTRA_COLS)
+
+
+# Euro-area exchanges (Yahoo suffix). Before euro notes and coins (2002-01-01)
+# Yahoo mixes currencies for these tickers: prices are converted to euro but
+# dividends are often still in the old currency (e.g. lire), which makes
+# Adj Close negative / explosive. So their history is requested from 2002.
+EURO_SUFFIXES = ("MI", "PA", "DE", "F", "AS", "MC", "BR", "LS", "VI", "HE",
+                 "IR", "AT")
+EURO_START = pd.Timestamp("2002-01-01")
+
+
+def euro_cutoff(ticker: str):
+    """Earliest date requested for a euro-area ticker, None for other markets."""
+    suffix = ticker.rsplit(".", 1)[1] if "." in ticker else ""
+    return EURO_START if suffix in EURO_SUFFIXES else None
+
+
+def download_start(ticker: str, start=None):
+    """Start date actually requested from Yahoo: for euro-area tickers a
+    missing or pre-2002 start is moved forward to 2002-01-01."""
+    cutoff = euro_cutoff(ticker)
+    if cutoff is not None and (start is None or pd.Timestamp(start) < cutoff):
+        return cutoff
+    return None if start is None else pd.Timestamp(start)
+
+
+def has_pre_euro_rows(ticker: str, df, meta: dict) -> bool:
+    """True for a cached euro-area history (not imported) that still holds
+    rows before 2002, i.e. written by an older version of this app."""
+    cutoff = euro_cutoff(ticker)
+    return (cutoff is not None and not meta.get("imported")
+            and df is not None and len(df) > 0 and df.index.min() < cutoff)
+
+
+# Safety net for any other market: a single dividend worth half the share
+# price or more is treated as a data error.
+MAX_DIVIDEND_YIELD = 0.5
+
+
+def recompute_adj_close(df: pd.DataFrame) -> pd.Series:
+    """Adj Close from Close + Dividends, with Yahoo's method: on each ex-date
+    every earlier price is multiplied by (1 - dividend / previous close).
+    (Close is already split-adjusted.)"""
+    prev = df["Close"].shift(1)
+    factor = (1 - df["Dividends"] / prev).where(df["Dividends"] > 0, 1.0).fillna(1.0)
+    mult = factor[::-1].cumprod()[::-1].shift(-1).fillna(1.0)
+    return df["Close"] * mult
+
+
+def sanitize_extras(df: pd.DataFrame):
+    """Ignore implausible dividends (>= MAX_DIVIDEND_YIELD x previous close)
+    and rebuild Adj Close if needed. Returns (df, ignored); data that is
+    already consistent is returned unchanged with an empty list."""
+    if not has_extras(df) or df.empty:
+        return df, []
+    prev = df["Close"].shift(1)
+    bad = (df["Dividends"] > 0) & (df["Dividends"] >= MAX_DIVIDEND_YIELD * prev)
+    if not bad.any() and not (df["Adj Close"] <= 0).any():
+        return df, []
+    ignored = [{"date": str(d.date()), "dividend": round(float(v), 6),
+                "close_before": round(float(prev[d]), 6)}
+               for d, v in df.loc[bad, "Dividends"].items()]
+    df = df.copy()
+    df.loc[bad, "Dividends"] = 0.0
+    df["Adj Close"] = recompute_adj_close(df)
+    return df, ignored
+
+
+def load_cache(ticker: str):
+    """Return (df, meta); (None, meta) if nothing is cached. Migrates legacy CSV."""
+    pq, _, legacy = _paths(ticker)
+    meta = _read_meta(ticker)
+    if pq.exists():
+        try:
+            return _memo_read(pq, pd.read_parquet).copy(), meta
+        except Exception:
+            # unreadable (corrupt/partial) file: behave as if nothing was
+            # cached, so the next download rebuilds it instead of failing forever
+            return None, {k: v for k, v in meta.items() if k == "imported"}
+    if legacy.exists():
+        df = _clean_frame(pd.read_csv(legacy, index_col=0, parse_dates=True))
+        meta["schema"] = SCHEMA_VERSION
+        df = save_cache(ticker, df, meta)
+        legacy.unlink(missing_ok=True)
+        return df, _read_meta(ticker)
+    return None, meta
+
+
+def save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
+    """Clean, sanitize and store `df`; returns the frame actually saved."""
+    meta = dict(meta)
+    for old_key in ("converted_dividends", "pre_euro_dropped"):   # older versions
+        meta.pop(old_key, None)
+    df = _clean_frame(df)
+    df, ignored = sanitize_extras(df)
+    if ignored:
+        meta["ignored_dividends"] = ignored
+        meta["adj_close_recomputed"] = True
+    _atomic_write(_paths(ticker)[0], lambda p: df.to_parquet(p))
+    meta.setdefault("schema", SCHEMA_VERSION)
+    meta.update({
+        "rows": int(len(df)),
+        "from": str(df.index.min().date()) if len(df) else None,
+        "to": str(df.index.max().date()) if len(df) else None,
+        "last_close": float(df["Close"].iloc[-1]) if len(df) else None,
+        "columns": list(df.columns),
+    })
+    _write_meta(ticker, meta)
+    return df
+
+
+def data_notes(ticker: str) -> dict:
+    """What the user should know about a cached ticker:
+    euro_start  -> "2002-01-01" for euro-area tickers downloaded from Yahoo
+                   (history requested from that date), else None;
+    ignored_dividends -> dividends ignored as implausible."""
+    meta = _read_meta(ticker)
+    euro = None if meta.get("imported") else euro_cutoff(ticker)
+    return {"euro_start": str(euro.date()) if euro is not None else None,
+            "ignored_dividends": meta.get("ignored_dividends", [])}
+
+
+def delete_cached_ticker(ticker: str):
+    for p in _paths(ticker):
+        p.unlink(missing_ok=True)
+
+
+def cached_tickers() -> list:
+    stems = {p.stem for p in CACHE_DIR.glob("*.parquet")}
+    stems |= {p.stem for p in CACHE_DIR.glob("*.csv")}       # not yet migrated
+    return sorted(stems)
+
+
+def export_frame(ticker: str, extended: bool = False) -> pd.DataFrame:
+    """Cached history for export: OHLCV, plus Adj Close + Dividends when
+    `extended` and the ticker has them."""
+    df, _ = load_cache(ticker)
+    if df is None:
+        return pd.DataFrame(columns=OHLCV_COLS)
+    wanted = PRICE_COLS if extended else OHLCV_COLS
+    return df[[c for c in wanted if c in df.columns]]
+
+
+def export_csv_bytes(ticker: str, extended: bool = False) -> bytes:
+    return export_frame(ticker, extended).to_csv(date_format="%Y-%m-%d").encode("utf-8")
+
+
+def save_imported(ticker: str, df: pd.DataFrame):
+    """Store a user-provided history (never refreshed from Yahoo).
+    Adj Close / Dividends are kept only if the file had them."""
+    save_cache(ticker, df, {
+        "imported": True, "schema": SCHEMA_VERSION,
+        "last_checked": _now_str(),
+    })
+
+
+# --- Yahoo -----------------------------------------------------------------------
+def _now_str() -> str:
+    return pd.Timestamp.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+LAST_ERRORS = {}      # ticker -> (kind, detail) of the last failed download
+
+_NOT_FOUND_HINTS = ("quote not found", "possibly delisted", "no timezone",
+                    "no data found", "symbol may be delisted", "not found")
+
+
+class _ErrorCatcher(logging.Handler):
+    """Collects yfinance's error log lines during one download."""
+
+    def __init__(self):
+        super().__init__(logging.ERROR)
+        self.messages = []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage().strip())
+
+
+def _classify_failure(messages: list) -> tuple:
+    """(kind, detail): kind is not_found | rate_limited | error | no_data."""
+    msgs = [m for m in messages if m and "failed download" not in m.lower()]
+    text = " ".join(msgs).lower()
+    detail = msgs[-1] if msgs else ""
+    if any(h in text for h in _NOT_FOUND_HINTS):
+        return "not_found", detail
+    if "too many requests" in text or "rate limit" in text:
+        return "rate_limited", detail
+    if msgs:
+        return "error", detail
+    return "no_data", ""
+
+
+def fetch_error(ticker: str) -> tuple:
+    """Why the last download of `ticker` returned nothing: (kind, detail)."""
+    return LAST_ERRORS.get(ticker, ("no_data", ""))
+
+
+def download(ticker: str, start=None, now=None, extras: bool = False) -> pd.DataFrame:
+    """Download daily OHLCV (+ Adj Close and Dividends if `extras`), full
+    history or from `start`. For euro-area tickers the start is never before
+    2002-01-01 (see download_start). Bars of sessions not closed yet are
+    dropped. On an empty result the reason is stored in LAST_ERRORS."""
+    kw = dict(progress=False, auto_adjust=False, actions=extras, threads=False)
+    requested = start
+    start = download_start(ticker, start)
+    catcher = _ErrorCatcher()
+    yf_logger = logging.getLogger("yfinance")
+    yf_logger.addHandler(catcher)
+    try:
+        if start is not None:
+            raw = yf.download(ticker, start=pd.Timestamp(start).strftime("%Y-%m-%d"), **kw)
+        else:
+            raw = yf.download(ticker, period="max", **kw)
+    finally:
+        yf_logger.removeHandler(catcher)
+    cols = OHLCV_COLS + (EXTRA_COLS if extras else [])
+    if raw is None or raw.empty:
+        kind, detail = _classify_failure(catcher.messages)
+        moved = start is not None and (requested is None or pd.Timestamp(requested) < start)
+        if moved and (kind == "no_data" or "no price data" in detail.lower()):
+            kind = "pre_euro"           # the ticker exists, but only before 2002
+        LAST_ERRORS[ticker] = (kind, detail)
+        return pd.DataFrame(columns=cols)
+    LAST_ERRORS.pop(ticker, None)
+    if raw.columns.nlevels > 1:
+        raw.columns = raw.columns.get_level_values(0)
+    if extras and "Dividends" not in raw.columns:
+        raw["Dividends"] = 0.0          # Yahoo returned no dividend events
+    raw = raw[[c for c in cols if c in raw.columns]]
+    df = _clean_frame(raw)
+    return df[df.index <= expected_last_session(ticker, now)]
+
+
+ASSET_TYPES = ["Stock", "ETF", "Fund", "Index", "Currency", "Crypto", "Future", "Bond",
+               "Other"]
+_YAHOO_TYPES = {"EQUITY": "Stock", "ETF": "ETF", "MUTUALFUND": "Fund", "INDEX": "Index",
+                "CURRENCY": "Currency", "CRYPTOCURRENCY": "Crypto", "FUTURE": "Future",
+                "BOND": "Bond", "MONEYMARKET": "Fund"}
+
+
+def fetch_info(ticker: str) -> dict:
+    """Name, asset type, currency, sector, industry, exchange from Yahoo
+    (best effort, never raises; missing fields are left out)."""
+    out = {}
+    try:
+        info = yf.Ticker(ticker).info or {}
+        out = {
+            "name": info.get("longName") or info.get("shortName"),
+            "type": _YAHOO_TYPES.get(str(info.get("quoteType", "")).upper(),
+                                     "Other" if info.get("quoteType") else None),
+            "currency": info.get("currency") or info.get("financialCurrency"),
+            "sector": info.get("sector"),
+            "industry": info.get("industry"),
+            "exchange": info.get("exchange"),
+        }
+    except Exception:
+        pass
+    if not out.get("currency"):
+        try:
+            out["currency"] = getattr(yf.Ticker(ticker).fast_info, "currency", None)
+        except Exception:
+            pass
+    return {k: v for k, v in out.items() if v}
+
+
+def _adjusted_since_cache(cached: pd.DataFrame, new: pd.DataFrame) -> bool:
+    """True if Yahoo's values for the overlapping day differ from the cache
+    (=> history re-adjusted: split on Close, split/dividend on Adj Close)."""
+    day = cached.index.max()
+    if day not in new.index:
+        return False
+    for col in ("Close", "Adj Close"):
+        if col not in cached.columns or col not in new.columns:
+            continue
+        a, b = cached.at[day, col], new.at[day, col]
+        if pd.notna(a) and pd.notna(b) and not np.isclose(a, b, rtol=ADJ_RTOL):
+            return True
+    return False
+
+
+def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None):
+    new = download(ticker, now=now, extras=extras)
+    if new.empty:
+        return None
+    info = fetch_info(ticker)
+    # keep: the user's overrides, Yahoo info already known (if this fetch fails)
+    meta = {k: v for k, v in meta.items()
+            if k in ("currency", "exchange", "name", "user", "info")}
+    if info:
+        meta["info"] = {**meta.get("info", {}), **info}
+    meta.update({"schema": SCHEMA_VERSION, "last_checked": _now_str(),
+                 "last_full_download": _now_str(), "full_download_reason": reason})
+    return save_cache(ticker, new, meta)
+
+
+def get_data(ticker: str, force: bool = False, extras: bool = False, now=None):
+    """
+    Return (df, source). `extras=True` also fetches Adj Close + Dividends
+    (kept from then on). source is one of:
+      "cache", "updated", "downloaded", "extended" (re-downloaded to add the
+      extras), "redownloaded" (Yahoo re-adjusted the history: split/dividend),
+      "empty" (no data on Yahoo).
+    """
+    df, meta = load_cache(ticker)
+
+    if meta.get("imported") and df is not None and not df.empty:
+        return df, "cache"
+
+    cached = df is not None and not df.empty
+    if cached and "info" not in meta:
+        # cached before asset info was stored: fetch it once (type, sector, ...)
+        meta["info"] = fetch_info(ticker)
+        _write_meta(ticker, meta)
+    keep_extras = extras or (cached and has_extras(df))
+
+    pre_euro = has_pre_euro_rows(ticker, df, meta)
+    if not cached or force or (extras and not has_extras(df)) or pre_euro:
+        reason = ("forced" if force else "new ticker" if not cached
+                  else "pre-2002 history from an older version" if pre_euro
+                  else "Adj Close & Dividends requested")
+        new = _full_download(ticker, meta, reason, keep_extras, now)
+        if new is None:
+            return (df, "cache") if cached else (None, "empty")
+        if cached and not force and not pre_euro:
+            return new, "extended"
+        return new, "downloaded"
+
+    last_cached = df.index.max()
+    expected = expected_last_session(ticker, now)
+    if last_cached >= expected:
+        meta["last_checked"] = _now_str()
+        _write_meta(ticker, meta)
+        return df, "cache"
+
+    # Yahoo had nothing for this same session a moment ago (e.g. a holiday our
+    # calendar ignores, or data not published yet) -> don't ask again yet
+    now_utc = _utc(now)
+    empty = meta.get("empty_check") or {}
+    if empty.get("session") == str(expected.date()):
+        at = pd.to_datetime(empty.get("at"), utc=True, errors="coerce")
+        if pd.notna(at) and now_utc - at < pd.Timedelta(minutes=RECHECK_MINUTES):
+            return df, "cache"
+
+    new = download(ticker, start=last_cached, now=now, extras=keep_extras)
+    meta["last_checked"] = _now_str()
+    if new.empty or new.index.max() <= last_cached:
+        meta["empty_check"] = {"session": str(expected.date()), "at": str(now_utc)}
+        _write_meta(ticker, meta)
+        return df, "cache"
+    meta.pop("empty_check", None)
+
+    if _adjusted_since_cache(df, new):
+        full = _full_download(ticker, meta, "split/dividend adjustment", keep_extras, now)
+        if full is not None:
+            return full, "redownloaded"
+
+    combined = pd.concat([df, new])
+    combined = combined[~combined.index.duplicated(keep="last")].sort_index()
+    return save_cache(ticker, combined, meta), "updated"
+
+
+# --- Overview ----------------------------------------------------------------------
+def cache_overview(now=None) -> pd.DataFrame:
+    """One row per cached ticker. Uses the stats stored in the metadata, so the
+    data files are only read for caches that predate them."""
+    rows = []
+    for tk in cached_tickers():
+        try:
+            meta = _read_meta(tk)
+            if not _paths(tk)[0].exists() or "columns" not in meta:
+                df, meta = load_cache(tk)          # migrates legacy CSV
+                save_cache(tk, df, meta)           # stores rows/from/to/columns
+                meta = _read_meta(tk)
+            to = pd.to_datetime(meta.get("to"))
+            imported = bool(meta.get("imported"))
+            cols = meta.get("columns", [])
+            ai = asset_info(tk)
+            rows.append({
+                "Ticker": tk,
+                "Name": ai["name"] or "",
+                "Type": ai["type"] or "",
+                "Sector": ai["sector"] or "",
+                "Source": "CSV import" if imported else "Yahoo",
+                "Currency": ai["currency"] or "",
+                "From": pd.to_datetime(meta.get("from")),
+                "To": to,
+                "Rows": int(meta.get("rows", 0)),
+                "Last close": meta.get("last_close"),
+                "Adj Close": "Adj Close" in cols,
+                "Dividends": "Dividends" in cols,
+                "Stale": (not imported) and (
+                    to < expected_last_session(tk, now)
+                    or (euro_cutoff(tk) is not None
+                        and pd.Timestamp(meta.get("from")) < EURO_START)),
+                "Last checked": pd.to_datetime(meta.get("last_checked"), errors="coerce"),
+                "Error": "",
+            })
+        except Exception as e:
+            rows.append({
+                "Ticker": tk, "Name": "", "Type": "", "Sector": "", "Source": "?",
+                "Currency": "", "From": pd.NaT,
+                "To": pd.NaT, "Rows": 0, "Last close": float("nan"),
+                "Adj Close": False, "Dividends": False,
+                "Stale": False, "Last checked": pd.NaT, "Error": str(e),
+            })
+    return pd.DataFrame(rows)
+
+
+ISO_CURRENCIES = {
+    "USD", "EUR", "GBP", "CHF", "JPY", "CNY", "HKD", "CAD", "AUD", "NZD", "SEK", "NOK",
+    "DKK", "PLN", "CZK", "HUF", "RON", "TRY", "ILS", "ZAR", "BRL", "MXN", "ARS", "CLP",
+    "INR", "KRW", "TWD", "SGD", "THB", "MYR", "IDR", "PHP", "SAR", "AED", "QAR", "KWD",
+    "RUB", "ISK", "EGP", "NGN", "VND",
+}
+INFO_FIELDS = ("name", "type", "currency", "sector", "industry")
+
+# Names shown when neither the user nor Yahoo provide one
+KNOWN_NAMES = {
+    "^892400-USD-STRD": "MSCI ACWI (USD, standard)",
+    "^IRX": "13-week US T-bill yield",
+    "ACWI": "iShares MSCI ACWI ETF",
+}
+
+
+def _inferred_info(ticker: str) -> dict:
+    """What can be guessed from the symbol alone."""
+    out = {}
+    m = re.fullmatch(r"([A-Z]{3})([A-Z]{3})=X", ticker)
+    if m and {m.group(1), m.group(2)} <= ISO_CURRENCIES:
+        out.update(type="Currency", currency=m.group(2), name=f"{m.group(1)}/{m.group(2)}")
+    elif ticker.startswith("^"):
+        out["type"] = "Index"
+    m = re.search(r"-([A-Z]{3})-", ticker)              # MSCI style ^892400-USD-STRD
+    if m and m.group(1) in ISO_CURRENCIES:
+        out.setdefault("currency", m.group(1))
+    if ticker in KNOWN_NAMES:
+        out.setdefault("name", KNOWN_NAMES[ticker])
+    return out
+
+
+def asset_info(ticker: str, auto_only: bool = False) -> dict:
+    """Effective name, type, currency, sector, industry of a cached ticker.
+    Priority: the user's values (Cache tab) > Yahoo's > guessed from the symbol.
+    auto_only=True ignores the user's values (what Yahoo / the symbol say)."""
+    meta = _read_meta_ro(ticker)                         # read only: new dicts built below
+    yahoo = dict(meta.get("info", {}))
+    if meta.get("currency"):                             # stored by older versions
+        yahoo.setdefault("currency", meta["currency"])
+    user = {} if auto_only else dict(meta.get("user", {}))
+    if not auto_only and meta.get("name"):               # set_display_name of older versions
+        user.setdefault("name", meta["name"])
+    guess = _inferred_info(ticker)
+    return {f: (user.get(f) or yahoo.get(f) or guess.get(f) or None) for f in INFO_FIELDS}
+
+
+def set_user_info(ticker: str, **fields):
+    """Store the user's values (name, type, currency, sector, industry) for a
+    ticker. An empty value removes the override, so Yahoo's value is used again.
+    Only labels/metadata: the ticker, its file and its updates never change."""
+    meta = _read_meta(ticker)
+    user = dict(meta.get("user", {}))
+    for f, v in fields.items():
+        if f not in INFO_FIELDS:
+            raise ValueError(f"unknown field {f}")
+        v = (v or "").strip() if isinstance(v, str) or v is None else v
+        if f == "currency" and v and v not in ("GBp", "ZAc", "ILA"):   # keep minor units
+            v = v.upper()
+        if v:
+            user[f] = v
+        else:
+            user.pop(f, None)
+            if f == "name":
+                meta.pop("name", None)                   # legacy display name
+    meta["user"] = user
+    _write_meta(ticker, meta)
+
+
+try:   # Yahoo's own sector list (the GICS-like names it uses in "sector")
+    from yfinance.const import SECTOR_INDUSTY_MAPPING as _YF_SECTOR_MAP
+    YF_SECTORS = sorted(_YF_SECTOR_MAP.keys())
+except Exception:
+    YF_SECTORS = ["Basic Materials", "Communication Services", "Consumer Cyclical",
+                  "Consumer Defensive", "Energy", "Financial Services", "Healthcare",
+                  "Industrials", "Real Estate", "Technology", "Utilities"]
+CURRENCY_CHOICES = sorted(ISO_CURRENCIES) + ["GBp", "ILA", "ZAc"]
+_FX_ON_YAHOO: dict = {}
+
+
+def currency_on_yahoo(ccy: str) -> bool:
+    """True if Yahoo quotes an exchange rate for `ccy` against the US dollar
+    (direct or inverse), i.e. prices in it can be converted. Cached per session."""
+    major = {"GBp": "GBP", "ILA": "ILS", "ZAc": "ZAR"}.get(ccy, ccy)
+    if major == "USD":
+        return True
+    if major not in _FX_ON_YAHOO:
+        ok = False
+        for sym in (f"{major}USD=X", f"USD{major}=X"):
+            try:
+                d = yf.download(sym, period="1mo", progress=False, auto_adjust=False,
+                                threads=False)
+                if d is not None and not d.empty:
+                    ok = True
+                    break
+            except Exception:
+                continue
+        _FX_ON_YAHOO[major] = ok
+    return _FX_ON_YAHOO[major]
+
+
+def validate_info(ticker: str, field: str, value: str) -> tuple:
+    """Check a value the user wants to set against Yahoo Finance.
+    Returns (ok, message): ok False = not a value Yahoo uses (rejected);
+    ok True with a message = accepted but different from what Yahoo reports."""
+    value = (value or "").strip()
+    if not value or field == "name":
+        return True, None
+    if field == "type" and value not in ASSET_TYPES:
+        return False, f"'{value}' is not a valid type ({', '.join(ASSET_TYPES)})"
+    if field == "sector" and value not in YF_SECTORS:
+        return False, f"'{value}' is not a Yahoo Finance sector ({', '.join(YF_SECTORS)})"
+    if field == "currency":
+        if value not in CURRENCY_CHOICES:
+            return False, f"'{value}' is not a currency code used by Yahoo Finance"
+        if not currency_on_yahoo(value):
+            return False, f"Yahoo Finance has no exchange rate for {value}"
+    yahoo_val = asset_info(ticker, auto_only=True).get(field)
+    if yahoo_val and yahoo_val != value:
+        return True, f"{ticker}: Yahoo Finance reports {field} '{yahoo_val}', you set '{value}'"
+    return True, None
+
+
+def refresh_info(ticker: str) -> dict:
+    """Download Yahoo's info (name, type, currency, sector, ...) again for a
+    Yahoo ticker and store it; the user's values are kept. Returns the info."""
+    meta = _read_meta(ticker)
+    if meta.get("imported"):
+        return {}
+    info = fetch_info(ticker)
+    if info:
+        meta["info"] = info
+        _write_meta(ticker, meta)
+    return info
+
+
+def ticker_currency(ticker: str):
+    """Effective trading currency (user > Yahoo > symbol), or None."""
+    return asset_info(ticker)["currency"]
+
+
+def display_name(ticker: str):
+    """Effective name (user > Yahoo > known default), or None. Only a label: the
+    ticker (file name and Yahoo symbol) never changes, so the history keeps
+    updating from Yahoo."""
+    return asset_info(ticker)["name"]
+
+
+def set_display_name(ticker: str, name: str):
+    """Set (or clear, with an empty string) the user's name for a ticker."""
+    set_user_info(ticker, name=name)

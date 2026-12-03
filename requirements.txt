@@ -1,0 +1,9 @@
+# keep in sync with pyproject.toml [project.dependencies]
+streamlit>=1.62.0
+pandas>=2.0
+numpy>=1.26
+scipy>=1.11
+altair>=5.0
+yfinance>=1.7.0
+pyarrow>=14
+matplotlib>=3.7

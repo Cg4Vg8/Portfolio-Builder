@@ -1,0 +1,811 @@
+"""
+Long-only Markowitz frontier: data preparation and calculation (no Streamlit).
+
+Question answered: given these titles, which fully invested long-only
+portfolio has the lowest estimated risk, and how much more risk must be
+accepted for a higher estimated return?
+
+1. Returns (prepare_returns / build_panel)
+   Adjusted Close prices from the local cache, converted into the analysis
+   currency with fx.convert_prices (rate as of each date, past values only,
+   at most 7 days old), aligned on the dates on which EVERY title has a
+   price, then simple returns between consecutive common dates:
+       r[i,t] = P[i,t] / P[i,t-1] - 1
+   Nothing is filled or replaced: a title without Adjusted Close, without a
+   usable exchange rate or without prices in the period stops the
+   calculation with the title and the problem (DataError).
+
+2. Estimates (estimate), annualised once, decimals:
+       mu    = 252 x arithmetic mean of the daily returns of each title
+       Sigma = 252 x sample covariance of the daily returns (denominator T-1)
+   Portfolio:  mu_p = w'mu,  sigma_p^2 = w'Sigma w,  sigma_p = sqrt(w'Sigma w).
+
+3. Frontier (compute_frontier), constraints  sum w = 1,  w >= 0:
+     * global minimum variance (GMV):  min w'Sigma w;
+     * for each target m of a grid from mu_GMV to max(mu):
+           min w'Sigma w  s.t.  w'mu = m;
+     * the last point: minimum variance among the titles whose estimated
+       return equals max(mu) (several titles may share it).
+   Each point is solved with SciPy SLSQP, then polished on its support by
+   solving the KKT system exactly (active set), and VERIFIED: finite weights,
+   |sum w - 1| <= SUM_TOL, w_i >= -NEG_TOL, |w'mu - m| <= TARGET_TOL. The KKT
+   conditions (non-negative multipliers of the excluded titles) certify the
+   global optimum of this convex problem; when they cannot be established
+   (singular Sigma on the titles held, e.g. identical series) the weights are
+   flagged as possibly not unique. Sigma is never modified. Return and
+   volatility are recomputed from the returned weights.
+
+4. Risk-free rate and the optimal portfolio (max_sharpe, risk_free)
+   r_f: the latest value of the rate series of the analysis currency in the
+   cache (EUR: euro short-term rate, USD: ^IRX) on or before the end date, or a
+   manual rate; quotes are converted to an annual effective rate and then to the
+   scale of mu (arithmetic, x252): r_f = ((1 + r_eff)^(1/252) - 1) x 252.
+   The optimal portfolio maximises the Sharpe ratio (w'mu - r_f) / sqrt(w'Sigma w)
+   under sum w = 1, w >= 0 (tangency portfolio). It is solved exactly through
+   the convex problem  min y'Sigma y  s.t. (mu - r_f 1)'y = 1, y >= 0,
+   w = y / sum(y)  (same SLSQP + KKT polish and checks); it exists only when some
+   title has an estimated return above r_f. The capital market line
+   mu = r_f + SR* sigma joins r_f to it.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+
+import estimators as est
+import fx
+import optimizer as op
+import rates
+
+PPY = 252                 # trading days per year (annualisation, applied once)
+MIN_RETURNS = 20          # fewer common daily returns: the calculation is refused
+N_POINTS = 51             # frontier grid, both ends included
+SUM_TOL = 1e-9            # |sum w - 1|
+NEG_TOL = 1e-12           # w_i >= -NEG_TOL (tiny negatives are then set to 0)
+TARGET_TOL = 1e-9         # |w'mu - m|, annual return as a decimal
+KKT_TOL = 1e-10           # multipliers of the excluded titles >= -KKT_TOL x scale
+RET_TOL = 1e-10           # returns closer than this are treated as equal
+COND_MAX = 1e12           # KKT matrix condition number above which it is singular
+MIN_OBS_DEFAULT = 252     # default selection: titles with this many prices in the period
+COVER_TOL_DAYS = 31       # ... whose history covers the period within this tolerance
+
+
+class DataError(ValueError):
+    """The selected data cannot be used: {title: problem} in .problems."""
+
+    def __init__(self, message: str, problems: dict | None = None):
+        self.problems = dict(problems or {})
+        self.message = message                      # without the list of problems
+        if self.problems:
+            message += " " + "; ".join(f"{t}: {p}" for t, p in self.problems.items()) + "."
+        super().__init__(message)
+
+
+class FrontierError(RuntimeError):
+    """The minimum-variance portfolio could not be computed."""
+
+
+# --- 1. returns -----------------------------------------------------------------------------
+@dataclass
+class Panel:
+    prices: pd.DataFrame           # analysis currency, common dates only, columns = titles
+    R: pd.DataFrame                # T x n simple returns between consecutive common dates
+    base: str
+    requested: tuple               # (start, end) asked for
+    fx: pd.DataFrame               # per title: Currency, FX rate (symbol or "")
+    notes: list = field(default_factory=list)
+
+    @property
+    def titles(self) -> list:
+        return list(self.R.columns)
+
+    @property
+    def T(self) -> int:
+        return len(self.R)
+
+
+def is_title(ticker: str) -> bool:
+    """A risky title: not an exchange rate and not an index (indices are not investable)."""
+    import cache_store as cs
+    return cs.asset_info(ticker)["type"] not in ("Index", "Currency")
+
+
+def cache_rate(symbol: str):
+    """FX Close from the local cache (None if not cached). Nothing is downloaded."""
+    import cache_store as cs
+    df, _ = cs.load_cache(symbol)
+    return None if df is None or df.empty else df["Close"]
+
+
+def load_adjusted(tickers: list):
+    """(Adjusted Close on the union of dates, {title: currency}, {title: problem})
+    from the local cache."""
+    import cache_store as cs
+    cols, ccys, problems = {}, {}, {}
+    for t in tickers:
+        df, _ = cs.load_cache(t)
+        if df is None or df.empty:
+            problems[t] = "no history in the cache"
+            continue
+        if "Adj Close" not in df or not df["Adj Close"].notna().any():
+            problems[t] = ("no Adjusted Close in the cache (download it with 'Also download "
+                           "Adj Close & Dividends'); Close is not used instead")
+            continue
+        cols[t] = df["Adj Close"]
+        ccys[t] = cs.ticker_currency(t)
+    prices = pd.DataFrame(cols).sort_index() if cols else pd.DataFrame()
+    return prices, ccys, problems
+
+
+def prepare_returns(prices: pd.DataFrame, currencies: dict, base: str, load_rate,
+                    start=None, end=None, min_returns: int = MIN_RETURNS) -> Panel:
+    """Common-date return panel in `base` (see the module docstring).
+    prices: Adjusted Close, columns = titles (NaN where a title has no price)."""
+    start = pd.Timestamp(start) if start is not None else None
+    end = pd.Timestamp(end) if end is not None else None
+    p = prices.sort_index()
+    if start is not None:
+        p = p[p.index >= start]
+    if end is not None:
+        p = p[p.index <= end]
+    problems = {}
+    for t in p.columns:
+        s = p[t].dropna()
+        if s.empty:
+            problems[t] = "no Adjusted Close price in the chosen period"
+        elif not np.isfinite(s.to_numpy(float)).all() or (s <= 0).any():
+            problems[t] = "non-positive or non-finite prices in the period"
+        elif fx.major_currency(currencies.get(t))[0] is None:
+            problems[t] = "currency unknown (set it in the Cache tab)"
+    if problems:
+        raise DataError("The data cannot be used:", problems)
+
+    conv, info = fx.convert_prices(p, currencies, base, load_rate)
+    for t, status in fx.unconverted(info).items():
+        ccy = info.loc[t, "Currency"]
+        problems[t] = (f"prices in {ccy}, no {ccy}→{base} exchange rate in the cache "
+                       f"(download {fx.fx_symbol(ccy, base)} in the Download tab)")
+    for t in conv.columns:
+        if t not in problems and conv[t].dropna().empty:
+            problems[t] = (f"the exchange rate {info.loc[t, 'FX rate']} has no value "
+                           "within 7 days of its prices in the period")
+    if problems:
+        raise DataError("The data cannot be used:", problems)
+
+    own = {t: (p[t].first_valid_index(), p[t].last_valid_index()) for t in p.columns}
+    span = {t: (conv[t].first_valid_index(), conv[t].last_valid_index()) for t in conv.columns}
+
+    def why(t, at_start):
+        d = span[t][0] if at_start else span[t][1]
+        o = own[t][0] if at_start else own[t][1]
+        sym = info.loc[t, "FX rate"]
+        if sym and d != o:
+            return f"{t} (exchange rate {sym} {'from' if at_start else 'until'} {d.date()})"
+        return f"{t} ({'first' if at_start else 'last'} price {d.date()})"
+
+    common = conv.dropna(how="any")
+    if len(common) - 1 < min_returns:
+        late = max(span.values(), key=lambda fl: fl[0])[0]
+        early = min(span.values(), key=lambda fl: fl[1])[1]
+        lim = [why(t, True) for t, (f, _) in span.items() if f == late] + \
+              [why(t, False) for t, (_, l) in span.items() if l == early]
+        raise DataError(f"Only {max(len(common) - 1, 0)} daily returns are common to all "
+                        f"titles in the period (at least {min_returns} are needed). Limited by: "
+                        + ", ".join(dict.fromkeys(lim)) + ".")
+    notes = []
+    s0, s1 = common.index[0], common.index[-1]
+    first_any = min(f for f, _ in span.values())
+    last_any = max(l for _, l in span.values())
+    if s0 > first_any + pd.Timedelta(days=7):
+        notes.append(f"The common sample starts on {s0.date()}, limited by "
+                     + ", ".join(why(t, True) for t, (f, _) in span.items() if f == s0) + ".")
+    if s1 < last_any - pd.Timedelta(days=7):
+        notes.append(f"The common sample ends on {s1.date()}, limited by "
+                     + ", ".join(why(t, False) for t, (_, l) in span.items() if l == s1) + ".")
+    inside = conv.loc[s0:s1]
+    gaps = inside[inside.isna().any(axis=1)]
+    if len(gaps):
+        per = gaps.isna().sum()
+        notes.append(f"{len(gaps)} date(s) between {s0.date()} and {s1.date()} lack a price for "
+                     "at least one title (" + ", ".join(f"{t}: {int(n)}" for t, n in per[per > 0]
+                                                       .sort_values(ascending=False).items())
+                     + "), e.g. different market holidays: they are left out for every title, "
+                     "never filled, so the return across such a gap spans more than one day.")
+    R = op.returns_panel(common)
+    fx_tab = info[["Currency", "FX rate"]].copy()
+    return Panel(prices=common, R=R, base=base, requested=(start, end), fx=fx_tab, notes=notes)
+
+
+def build_panel(tickers: list, start, end, base: str) -> Panel:
+    """Return panel of `tickers` from the local cache (no download)."""
+    prices, ccys, problems = load_adjusted(tickers)
+    if problems:
+        raise DataError("The data cannot be used:", problems)
+    return prepare_returns(prices[list(tickers)], ccys, base, cache_rate, start, end)
+
+
+def eligible_assets(tickers: list, start, end, bench: str = "") -> tuple:
+    """(titles with at least MIN_OBS_DEFAULT cached prices in [start, end] and a
+    history covering it, {other ticker: reason}). Used for the default selection
+    only: every title stays selectable."""
+    import cache_store as cs
+    eligible, excluded = [], {}
+    tol = pd.Timedelta(days=COVER_TOL_DAYS)
+    for t in tickers:
+        if t == bench:
+            continue
+        typ = cs.asset_info(t)["type"]
+        if typ == "Currency":
+            excluded[t] = "currency"
+            continue
+        if typ == "Index":
+            excluded[t] = "index (not investable; can be the benchmark)"
+            continue
+        df, _ = cs.load_cache(t)
+        if df is None or df.empty:
+            excluded[t] = "no data"
+            continue
+        idx = df.index
+        if start is not None:
+            idx = idx[idx >= pd.Timestamp(start)]
+        if end is not None:
+            idx = idx[idx <= pd.Timestamp(end)]
+        if len(idx) < MIN_OBS_DEFAULT:
+            excluded[t] = (f"not enough data: {len(idx)} days in the period, "
+                           f"from {df.index.min().date()}")
+        elif start is not None and df.index.min() > pd.Timestamp(start) + tol:
+            excluded[t] = f"not enough data: starts {df.index.min().date()}, after the start date"
+        elif end is not None and df.index.max() < pd.Timestamp(end) - tol:
+            excluded[t] = f"not enough data: ends {df.index.max().date()}, before the end date"
+        else:
+            eligible.append(t)
+    return eligible, excluded
+
+
+# --- 2. estimates -------------------------------------------------------------------------------
+def estimate(R: pd.DataFrame):
+    """(mu, Sigma), annualised x252, decimals: historical mean and sample
+    covariance (T - 1) of the daily returns. Same title order as R."""
+    return est.historical_mean(R, PPY), est.sample_cov(R, PPY)
+
+
+NEAR_RISKLESS_VOL = 0.01      # estimated annual volatility below 1%: almost riskless
+
+
+def near_riskless(mu: pd.Series, sigma: pd.DataFrame) -> list:
+    """Titles with an estimated annual volatility below NEAR_RISKLESS_VOL (e.g. a
+    money-market ETF): they make the low end of the frontier almost a straight
+    line. [(title, estimated return, volatility)]."""
+    vol = np.sqrt(np.maximum(np.diag(sigma.to_numpy(float)), 0.0))
+    return [(t, float(mu[t]), float(v)) for t, v in zip(sigma.index, vol)
+            if v < NEAR_RISKLESS_VOL]
+
+
+def structure_notes(sigma: pd.DataFrame) -> list:
+    """Facts about Sigma that make weights non-unique (Sigma is not modified)."""
+    S = sigma.to_numpy(float)
+    names = list(sigma.index)
+    v = np.diag(S)
+    notes = []
+    zero = [names[i] for i in range(len(v)) if v[i] <= 1e-14]
+    if zero:
+        notes.append("Zero estimated variance (constant price in the sample): "
+                     + ", ".join(zero) + ".")
+    sd = np.sqrt(np.where(v > 1e-14, v, np.nan))
+    corr = S / np.outer(sd, sd)
+    pairs = [(names[i], names[j], corr[i, j]) for i in range(len(v)) for j in range(i + 1, len(v))
+             if np.isfinite(corr[i, j]) and abs(corr[i, j]) >= 1 - 1e-10]
+    if pairs:
+        notes.append("Perfectly correlated titles (identical or proportional returns): "
+                     + ", ".join(f"{a} / {b} (ρ = {r:+.6f})" for a, b, r in pairs)
+                     + ". Portfolios that only move weight between such titles can have the same "
+                       "variance, so the weights shown may be one of several solutions.")
+    ev = np.linalg.eigvalsh((S + S.T) / 2)
+    if ev.min() <= 1e-12 * max(ev.max(), 1e-300):
+        rank = int((ev > 1e-12 * max(ev.max(), 1e-300)).sum())
+        notes.append(f"The covariance matrix Σ is singular (rank {rank} of {len(v)}): some "
+                     "combination of titles has zero estimated variance. Σ is used as estimated, "
+                     "not modified; minimum-variance weights may not be unique.")
+    return notes
+
+
+# --- 3. frontier --------------------------------------------------------------------------------
+@dataclass
+class Point:
+    target: float                      # m (for the GMV: its own estimated return)
+    weights: pd.Series | None          # full precision, sum 1, >= 0
+    ret: float                         # w'mu, recomputed from the weights
+    vol: float                         # sqrt(w'Sigma w), recomputed from the weights
+    ok: bool
+    message: str = ""
+    certified: bool = False            # KKT conditions verified: global optimum
+    unique: bool | None = None         # False: other weights give the same variance
+    checks: dict = field(default_factory=dict)
+    method: str = ""
+
+    @property
+    def variance(self) -> float:
+        return self.vol ** 2
+
+    def sharpe(self, rf: float) -> float:
+        """(mu_p - r_f) / sigma_p (nan when the volatility is zero)."""
+        return (self.ret - rf) / self.vol if self.vol > 1e-12 else float("nan")
+
+
+@dataclass
+class Frontier:
+    mu: pd.Series
+    sigma: pd.DataFrame
+    points: list                       # GMV first, then increasing targets
+    notes: list = field(default_factory=list)
+    single_note: str | None = None     # why the frontier has a single point
+    rf: float | None = None            # risk-free rate, scale of mu
+    tangency: Point | None = None      # max-Sharpe portfolio (also among the points)
+    tangency_note: str | None = None   # why there is none
+
+    @property
+    def gmv(self) -> Point:
+        return self.points[0]
+
+    @property
+    def tangency_index(self) -> int | None:
+        """Index of the max-Sharpe portfolio among ok_points (None if undefined)."""
+        if self.tangency is None:
+            return None
+        return next(i for i, p in enumerate(self.ok_points) if p is self.tangency)
+
+    @property
+    def ok_points(self) -> list:
+        return [p for p in self.points if p.ok]
+
+    @property
+    def failed(self) -> list:
+        return [p for p in self.points if not p.ok]
+
+    def table(self) -> pd.DataFrame:
+        return pd.DataFrame([{"Target": p.target, "Return": p.ret, "Volatility": p.vol,
+                              "OK": p.ok, "Certified": p.certified, "Unique": p.unique,
+                              "Message": p.message} for p in self.points])
+
+
+def _slsqp(S, mu, target, allowed, w0, a=None, upper=1.0):
+    """min w'Sw  s.t. a'w = 1 (a = 1: fully invested), [mu'w = target], w >= 0."""
+    from scipy.optimize import minimize
+    n = len(mu)
+    a = np.ones(n) if a is None else np.asarray(a, float)
+    bounds = [(0.0, upper) if ok else (0.0, 0.0) for ok in allowed]
+    cons = [{"type": "eq", "fun": lambda w: a @ w - 1.0, "jac": lambda w: a}]
+    if target is not None:
+        cons.append({"type": "eq", "fun": lambda w: mu @ w - target, "jac": lambda w: mu})
+    if w0 is None:
+        w0 = allowed / allowed.sum()
+    res = minimize(lambda w: w @ S @ w, np.asarray(w0, float), jac=lambda w: 2.0 * S @ w,
+                   method="SLSQP", bounds=bounds, constraints=cons,
+                   options={"maxiter": 1000, "ftol": 1e-15})
+    return np.asarray(res.x, float), bool(res.success), str(res.message)
+
+
+def _kkt(S, mu, target, allowed, w, a=None):
+    """Active-set polish from the SLSQP point: solve the KKT system on the
+    support exactly, drop titles that would go negative, add excluded titles
+    whose multiplier is negative. Equality a'w = 1 (default a = 1). Returns
+    {"w", "strict"} (optimality certified), {"degenerate": True} (singular
+    system) or None (no settle)."""
+    n = len(mu)
+    a = np.ones(n) if a is None else np.asarray(a, float)
+    sup = allowed & (w > 1e-9)
+    if not sup.any():
+        sup = allowed & (w >= w[allowed].max())
+    for _ in range(3 * n + 3):
+        idx = np.flatnonzero(sup)
+        k = len(idx)
+        if k == 0:
+            return None
+        use_t = target is not None and np.ptp(mu[idx]) > RET_TOL
+        if target is not None and not use_t and abs(mu[idx][0] - target) > TARGET_TOL:
+            return None                       # this support cannot reach the target
+        m = 2 if use_t else 1
+        K = np.zeros((k + m, k + m))
+        K[:k, :k] = 2.0 * S[np.ix_(idx, idx)]
+        K[:k, k] = -a[idx]
+        K[k, :k] = a[idx]
+        rhs = np.zeros(k + m)
+        rhs[k] = 1.0
+        if use_t:
+            K[:k, k + 1] = -mu[idx]
+            K[k + 1, :k] = mu[idx]
+            rhs[k + 1] = target
+        if np.linalg.cond(K) > COND_MAX:
+            return {"degenerate": True}
+        sol = np.linalg.solve(K, rhs)
+        wS = sol[:k]
+        if wS.min() < -NEG_TOL:
+            sup[idx[int(np.argmin(wS))]] = False
+            continue
+        w_new = np.zeros(n)
+        w_new[idx] = np.maximum(wS, 0.0)
+        lam, gam = sol[k], (sol[k + 1] if use_t else 0.0)
+        grad = 2.0 * S @ w_new
+        nu = grad - lam * a - gam * mu                 # multipliers of w_i >= 0
+        out = np.flatnonzero(allowed & ~sup)
+        tol = KKT_TOL * max(1.0, float(np.abs(grad).max()))
+        if len(out) and nu[out].min() < -tol:
+            sup[out[int(np.argmin(nu[out]))]] = True
+            continue
+        return {"w": w_new, "strict": bool(len(out) == 0 or nu[out].min() > tol),
+                "degenerate": False}
+    return None
+
+
+def _check(w, mu, target, allowed) -> dict:
+    c = {"finite": bool(np.isfinite(w).all()),
+         "sum error": float(abs(w.sum() - 1.0)) if np.isfinite(w).all() else np.inf,
+         "min weight": float(w.min()) if np.isfinite(w).all() else -np.inf,
+         "target error": float(abs(mu @ w - target)) if target is not None else 0.0,
+         "outside": float(np.abs(w[~allowed]).max()) if (~allowed).any() else 0.0}
+    c["ok"] = (c["finite"] and c["sum error"] <= SUM_TOL and c["min weight"] >= -NEG_TOL
+               and c["target error"] <= TARGET_TOL and c["outside"] == 0.0)
+    return c
+
+
+def min_variance(mu: pd.Series, sigma: pd.DataFrame, target: float | None = None,
+                 allowed=None, w0=None) -> Point:
+    """Long-only minimum-variance portfolio (sum w = 1, w >= 0), with w'mu =
+    target when given; `allowed` restricts the titles (others fixed at 0)."""
+    names = list(mu.index)
+    m = mu.to_numpy(float)
+    S = sigma.loc[names, names].to_numpy(float)
+    n = len(m)
+    allowed = np.ones(n, bool) if allowed is None else np.asarray(allowed, bool)
+    tgt = None if target is None else float(target)
+
+    def fail(msg):
+        return Point(target=np.nan if tgt is None else tgt, weights=None, ret=np.nan,
+                     vol=np.nan, ok=False, message=msg)
+
+    def done(w, chk, certified, unique, how, method):
+        w = np.where(w < 0, 0.0, w)                   # only -NEG_TOL <= w < 0 can be here
+        ret, vol = float(m @ w), float(np.sqrt(max(w @ S @ w, 0.0)))
+        return Point(target=ret if tgt is None else tgt, weights=pd.Series(w, index=names),
+                     ret=ret, vol=vol, ok=True, message=how, certified=certified,
+                     unique=unique, checks=chk, method=method)
+    # 1. warm start along the frontier: the active set of the previous point,
+    #    polished to an exact KKT point (accepted only if certified and verified)
+    if w0 is not None:
+        k = _kkt(S, m, tgt, allowed, np.where(allowed, np.asarray(w0, float), 0.0))
+        if k is not None and not k["degenerate"]:
+            chk = _check(k["w"], m, tgt, allowed)
+            if chk["ok"]:
+                return done(k["w"], chk, True, k["strict"], "", "active set from the "
+                            "previous point (KKT)")
+    # 2. SLSQP, then the same exact polish
+    try:
+        x, success, msg = _slsqp(S, m, tgt, allowed, w0)
+    except Exception as e:                                           # noqa: BLE001
+        return fail(f"solver error: {e}")
+    if not np.isfinite(x).all():
+        return fail("the solver returned non-finite weights")
+    x[~allowed] = 0.0                                 # titles fixed at zero stay exactly zero
+    w, certified, unique, how, method = x, False, None, "", "SLSQP"
+    k = _kkt(S, m, tgt, allowed, x)
+    if k is not None and not k["degenerate"]:
+        cand = k["w"]
+        if _check(cand, m, tgt, allowed)["ok"] and cand @ S @ cand <= x @ S @ x + 1e-14:
+            w, certified, unique, method = cand, True, k["strict"], "SLSQP + KKT polish"
+    elif k is not None and k["degenerate"]:
+        unique = False
+        how = ("the covariance of the titles held is singular: the weights are one of "
+               "several solutions with the same variance")
+    chk = _check(w, m, tgt, allowed)
+    if not chk["ok"]:
+        bad = []
+        if not chk["finite"]:
+            bad.append("non-finite weights")
+        if chk["sum error"] > SUM_TOL:
+            bad.append(f"weights sum to 1 {'+' if w.sum() > 1 else '−'} {chk['sum error']:.1e}")
+        if chk["min weight"] < -NEG_TOL:
+            bad.append(f"negative weight {chk['min weight']:.1e}")
+        if chk["target error"] > TARGET_TOL:
+            bad.append(f"return misses the target by {chk['target error']:.1e}")
+        return fail("verification failed: " + ", ".join(bad) + f" (solver: {msg})")
+    if not certified and not success:
+        how = (how + "; " if how else "") + f"solver did not report convergence ({msg})"
+    return done(w, chk, certified, unique, how, method)
+
+
+def max_sharpe(mu: pd.Series, sigma: pd.DataFrame, rf: float) -> Point:
+    """Long-only max-Sharpe (tangency) portfolio, through the convex problem
+    min y'Sigma y  s.t. (mu - r_f)'y = 1, y >= 0;  w = y / sum(y)."""
+    names = list(mu.index)
+    m = mu.to_numpy(float)
+    S = sigma.loc[names, names].to_numpy(float)
+    n = len(m)
+    e = m - float(rf)
+
+    def fail(msg):
+        return Point(target=np.nan, weights=None, ret=np.nan, vol=np.nan, ok=False,
+                     message=msg)
+    if e.max() <= RET_TOL:
+        return fail(f"no title has an estimated annual return above the risk-free rate "
+                    f"({rf:.2%}; highest {m.max():.2%}): every portfolio has a Sharpe ratio "
+                    "≤ 0, so there is no tangency portfolio")
+    allowed = np.ones(n, bool)
+    sd = np.sqrt(np.maximum(np.diag(S), 0.0))
+    ratio = np.where(e > 0, e / np.maximum(sd, 1e-300), -np.inf)
+    y0 = np.zeros(n)
+    i = int(np.argmax(ratio))
+    y0[i] = 1.0 / e[i]                               # best single title: feasible start
+    y, certified, unique, method, how = None, False, None, "", ""
+    k = _kkt(S, m, None, allowed, y0, a=e)
+    if k is not None and not k["degenerate"]:
+        y, certified, unique, method = k["w"], True, k["strict"], "active set (KKT)"
+    else:
+        try:
+            x, success, msg = _slsqp(S, m, None, allowed, y0, a=e, upper=None)
+        except Exception as ex:                                      # noqa: BLE001
+            return fail(f"solver error: {ex}")
+        if not np.isfinite(x).all() or x.sum() <= 0:
+            return fail("the solver returned unusable weights")
+        y, method = np.maximum(x, 0.0), "SLSQP"
+        k = _kkt(S, m, None, allowed, x, a=e)
+        if k is not None and not k["degenerate"]:
+            y, certified, unique, method = k["w"], True, k["strict"], "SLSQP + KKT polish"
+        elif k is not None:
+            unique, how = False, ("the covariance of the titles held is singular: the "
+                                  "weights are one of several solutions")
+        if not certified and not success:
+            how = (how + "; " if how else "") + f"solver did not report convergence ({msg})"
+    w = y / y.sum()
+    chk = _check(w, m, None, allowed)
+    if not chk["ok"]:
+        return fail("verification failed (weights do not sum to 1 or are negative)")
+    w = np.where(w < 0, 0.0, w)
+    ret, vol = float(m @ w), float(np.sqrt(max(w @ S @ w, 0.0)))
+    if vol <= 1e-12:
+        how = "zero estimated volatility: the Sharpe ratio is unbounded"
+    return Point(target=ret, weights=pd.Series(w, index=names), ret=ret, vol=vol, ok=True,
+                 message=how, certified=certified, unique=unique, checks=chk, method=method)
+
+
+RF_SERIES = {"EUR": "ESTR", "USD": "^IRX"}
+
+
+def rate_quotes(key: str):
+    """Quotes (% p.a.) of a rate series from the local cache, or None."""
+    import cache_store as cs
+    from pathlib import Path
+    if key == "ESTR":
+        pq = Path(cs.CACHE_DIR) / "rates" / "ESTR.parquet"
+        return pd.read_parquet(pq)["ESTR"] if pq.exists() else None
+    df, _ = cs.load_cache(key)
+    return None if df is None or df.empty else df["Close"]
+
+
+def risk_free(base: str, end, use_series: bool, manual_eff: float):
+    """(rates.RiskFree, description). The latest cached quote on or before
+    `end` of the series of `base`, or the manual rate (annual effective)."""
+    key = RF_SERIES.get(base)
+    if use_series:
+        if key is None:
+            r = rates.manual(manual_eff)
+            return r, (f"No rate series for {base}: the manual rate {manual_eff:.2%} is used.")
+        q = rate_quotes(key)
+        name = rates.RATE_SERIES[key].name.split(" — ")[0]
+        if q is None or q.dropna().empty:
+            r = rates.manual(manual_eff)
+            return r, (f"{name} is not in the cache: the manual rate {manual_eff:.2%} is used "
+                       f"(download {key if key != 'ESTR' else 'it'} to use the series).")
+        try:
+            r = rates.from_series(key, q, end=end, rule="latest", base=base)
+        except ValueError as ex:
+            r = rates.manual(manual_eff)
+            return r, f"{ex} The manual rate {manual_eff:.2%} is used."
+        txt = (f"r_f = {r.rate:.2%} p.a.: {name}, latest value in the cache up to the end date "
+               f"({r.asof.date()}), {r.effective:.2%} effective.")
+        return r, " ".join([txt] + list(r.notes))
+    r = rates.manual(manual_eff)
+    return r, f"r_f = {r.rate:.2%} p.a. (manual: {manual_eff:.2%} effective)."
+
+
+def compute_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int = N_POINTS,
+                     rf: float | None = None) -> Frontier:
+    """GMV, then the efficient branch on a grid of targets from mu_GMV to max(mu);
+    with r_f, also the max-Sharpe portfolio, inserted among the points."""
+    front = _frontier(mu, sigma, n_points)
+    if rf is None:
+        return front
+    front.rf = float(rf)
+    tp = max_sharpe(mu, sigma, rf)
+    if not tp.ok:
+        front.tangency_note = tp.message
+        return front
+    pts = front.points
+    same = next((p for p in pts if p.ok and abs(p.ret - tp.ret) <= 1e-9
+                 and float((p.weights - tp.weights).abs().max()) <= 1e-7), None)
+    if same is not None:                       # already a point of the grid (e.g. the GMV)
+        front.tangency = same
+        return front
+    pos = next((i for i, p in enumerate(pts) if i > 0 and (p.ret if p.ok else p.target) > tp.ret),
+               len(pts))
+    pts.insert(pos, tp)
+    front.tangency = tp
+    return front
+
+
+def _frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int = N_POINTS) -> Frontier:
+    """GMV, then the efficient branch on a grid of targets from mu_GMV to max(mu)."""
+    if len(mu) < 2:
+        raise FrontierError("At least two titles are needed.")
+    if list(sigma.index) != list(mu.index) or list(sigma.columns) != list(mu.index):
+        raise FrontierError("μ and Σ are not aligned on the same titles.")
+    gmv = min_variance(mu, sigma)
+    if not gmv.ok:
+        raise FrontierError("The global minimum-variance portfolio could not be computed: "
+                            + gmv.message)
+    notes = structure_notes(sigma)
+    m = mu.to_numpy(float)
+    m_max = float(m.max())
+    if m_max - gmv.ret <= RET_TOL:
+        if np.ptp(m) <= RET_TOL:
+            why = (f"All titles have the same estimated annual return ({m_max:.2%}): every "
+                   "fully invested portfolio has that return, so the efficient frontier is the "
+                   "single global minimum-variance portfolio and the target has one value.")
+        else:
+            why = (f"The global minimum-variance portfolio already has the highest estimated "
+                   f"annual return attainable ({m_max:.2%}): the efficient frontier is that "
+                   "single portfolio and the target has one value.")
+        return Frontier(mu, sigma, [gmv], notes, why)
+    top = m >= m_max - RET_TOL                         # titles sharing the highest return
+    targets = np.linspace(gmv.ret, m_max, max(int(n_points), 2))
+    points, prev = [gmv], gmv.weights.to_numpy()
+    for t in targets[1:-1]:
+        p = min_variance(mu, sigma, target=t, w0=prev)
+        points.append(p)
+        if p.ok:
+            prev = p.weights.to_numpy()
+    end = min_variance(mu, sigma, allowed=top)
+    if end.ok:
+        end.target = m_max
+    else:
+        end.target = m_max
+        end.message = "highest-return end: " + end.message
+    points.append(end)
+    return Frontier(mu, sigma, points, notes)
+
+
+# --- 5. portfolios on the capital market line ----------------------------------------------------
+N_CML_LEND = 41           # points from r_f to the max-Sharpe portfolio (both included)
+N_CML_BORROW = 21         # points from it to the highest estimated return (borrowing)
+
+
+@dataclass
+class CMLPoint:
+    """alpha in the max-Sharpe portfolio and 1 - alpha at r_f (cash; negative =
+    borrowing at r_f). Return and volatility recomputed from the weights."""
+    alpha: float
+    weights: pd.Series                 # risky titles: alpha x w*
+    cash: float                        # 1 - alpha
+    ret: float
+    vol: float
+
+    @property
+    def target(self) -> float:
+        return self.ret
+
+    def sharpe(self, rf: float) -> float:
+        return (self.ret - rf) / self.vol if self.vol > 1e-12 else float("nan")
+
+
+def cml_points(front: Frontier) -> list:
+    """Portfolios on the capital market line: alpha from 0 (only r_f) to 1 (the
+    max-Sharpe portfolio, included exactly) and, with borrowing at r_f, up to the
+    alpha whose estimated return equals the highest of the titles. Empty when
+    there is no max-Sharpe portfolio."""
+    t, rf = front.tangency, front.rf
+    if t is None or rf is None or t.ret <= rf:
+        return []
+    top = float(front.mu.max())
+    a_max = (top - rf) / (t.ret - rf)
+    alphas = np.linspace(0.0, 1.0, N_CML_LEND)
+    if a_max > 1.0 + 1e-9:
+        alphas = np.r_[alphas, np.linspace(1.0, a_max, N_CML_BORROW)[1:]]
+    m = front.mu.to_numpy(float)
+    S = front.sigma.to_numpy(float)
+    wt = t.weights.reindex(front.mu.index).to_numpy(float)
+    out = []
+    for a in alphas:
+        w = a * wt
+        cash = 1.0 - a
+        out.append(CMLPoint(alpha=float(a), weights=pd.Series(w, index=front.mu.index),
+                            cash=float(cash), ret=float(m @ w + cash * rf),
+                            vol=float(np.sqrt(max(w @ S @ w, 0.0)))))
+    return out
+
+
+# --- 6. prices for share quantities ---------------------------------------------------------------
+def end_prices(tickers: list, end, base: str):
+    """Close (not Adj Close) of each title on its last date on or before `end`,
+    converted to `base` with the cached FX rate as of that date
+    (allocation.end_prices). Nothing is downloaded."""
+    import allocation as al
+    import cache_store as cs
+    close = {}
+    for t in tickers:
+        df, _ = cs.load_cache(t)
+        if df is not None and not df.empty:
+            close[t] = df["Close"]
+    cur = {t: cs.ticker_currency(t) for t in tickers}
+    out = al.end_prices(pd.DataFrame(close), end, cur, base, cache_rate)
+    for t in tickers:
+        if t not in close:
+            out.missing[t] = "no Close in the cache"
+    return out
+
+
+def fingerprint(R: pd.DataFrame) -> str:
+    """SHA-256 of the return panel (titles, dates in ns, values): same data, same print."""
+    import hashlib
+    h = hashlib.sha256()
+    h.update("|".join(map(str, R.columns)).encode())
+    h.update(np.asarray(pd.DatetimeIndex(R.index).as_unit("ns").asi8).tobytes())
+    h.update(np.ascontiguousarray(R.to_numpy(float)).tobytes())
+    return h.hexdigest()[:16]
+
+
+# --- 7. a point for an exact target (typed values) ------------------------------------------------
+def cml_bounds(front: Frontier):
+    """(alpha_max, sigma*, mu*) of the capital market line, or None without it."""
+    t, rf = front.tangency, front.rf
+    if t is None or rf is None or t.ret <= rf:
+        return None
+    a_max = max(1.0, (float(front.mu.max()) - rf) / (t.ret - rf))
+    return a_max, t.vol, t.ret
+
+
+def cml_point(front: Frontier, alpha: float) -> CMLPoint:
+    """The portfolio alpha x (max-Sharpe portfolio) + (1 - alpha) at r_f, for any
+    alpha in [0, alpha_max] (recomputed from the weights)."""
+    t, rf = front.tangency, front.rf
+    m = front.mu.to_numpy(float)
+    S = front.sigma.to_numpy(float)
+    w = float(alpha) * t.weights.reindex(front.mu.index).to_numpy(float)
+    cash = 1.0 - float(alpha)
+    return CMLPoint(alpha=float(alpha), weights=pd.Series(w, index=front.mu.index), cash=cash,
+                    ret=float(m @ w + cash * rf), vol=float(np.sqrt(max(w @ S @ w, 0.0))))
+
+
+def frontier_point(front: Frontier, target: float) -> Point:
+    """Minimum-variance long-only portfolio for an exact estimated return in
+    [mu_GMV, max mu] (warm start from the nearest computed point)."""
+    pts = front.ok_points
+    m = float(np.clip(target, pts[0].ret, pts[-1].ret))
+    near = min(pts, key=lambda p: abs(p.ret - m))
+    if abs(near.ret - m) <= 1e-12:
+        return near
+    return min_variance(front.mu, front.sigma, target=m, w0=near.weights.to_numpy())
+
+
+def frontier_point_for_vol(front: Frontier, vol: float) -> Point:
+    """The efficient portfolio with an exact estimated volatility (bisection on
+    the target return: on the efficient branch volatility grows with it)."""
+    pts = front.ok_points
+    v = float(np.clip(vol, pts[0].vol, pts[-1].vol))
+    lo = max((p for p in pts if p.vol <= v), key=lambda p: p.vol)
+    hi = min((p for p in pts if p.vol >= v), key=lambda p: p.vol)
+    if abs(lo.vol - v) <= 1e-12:
+        return lo
+    if abs(hi.vol - v) <= 1e-12:
+        return hi
+    a, b, best = lo.ret, hi.ret, lo
+    for _ in range(80):
+        mid = 0.5 * (a + b)
+        p = frontier_point(front, mid)
+        if not p.ok:
+            break
+        best = p
+        if abs(p.vol - v) <= 1e-12:
+            break
+        a, b = (mid, b) if p.vol < v else (a, mid)
+    return best

@@ -1,0 +1,129 @@
+"""
+Currency conversion of price series into a base currency.
+
+A price P in currency CCY is converted with the daily exchange rate
+X_t = units of BASE per 1 CCY (Yahoo symbol "<CCY><BASE>=X", e.g. USDEUR=X):
+
+    P^base_t = P_t * X_t   =>   1 + r^base_t = (1 + r_t)(1 + r^X_t)
+
+so the return in the base currency includes the exchange-rate return.
+Minor units (GBp = pence, ZAc, ILA) are first divided by 100.
+"""
+from __future__ import annotations
+
+from typing import Callable
+
+import pandas as pd
+
+MINOR_UNITS = {"GBp": ("GBP", 0.01), "GBX": ("GBP", 0.01), "ZAc": ("ZAR", 0.01),
+               "ILA": ("ILS", 0.01)}
+FFILL_DAYS = 7           # an FX rate is carried forward at most 7 calendar days
+
+
+def as_of(rate: pd.Series, dates: pd.Index) -> pd.Series:
+    """Rate on `dates` using the latest PAST value at most FFILL_DAYS calendar
+    days old (holidays); NaN otherwise. Never looks forward, and the limit is
+    in calendar days, not rows: a rate that stopped years ago is not reused."""
+    rate = rate.dropna()
+    rate = rate[~rate.index.duplicated(keep="last")].sort_index()
+    if rate.empty:
+        return pd.Series(float("nan"), index=dates)
+    return rate.reindex(dates, method="ffill", tolerance=pd.Timedelta(days=FFILL_DAYS))
+
+
+def major_currency(ccy: str | None):
+    """(major currency, scale): 'GBp' -> ('GBP', 0.01), 'USD' -> ('USD', 1.0)."""
+    if ccy in MINOR_UNITS:
+        return MINOR_UNITS[ccy]
+    return (ccy.upper() if ccy else None), 1.0
+
+
+def fx_symbol(ccy: str, base: str) -> str:
+    """Yahoo symbol of the rate BASE per 1 CCY."""
+    return f"{ccy}{base}=X"
+
+
+def _ok(s):
+    return s is not None and not s.dropna().empty
+
+
+def resolve_rate(ccy: str, base: str, load_rate: Callable[[str], pd.Series | None]):
+    """Daily rate BASE per 1 CCY, trying in order:
+      1. direct     CCYBASE=X
+      2. inverse    1 / BASECCY=X
+      3. cross USD  CCYUSD=X x USDBASE=X  (each leg direct or inverse)
+    load_rate(symbol) returns the series from the cache or downloads it from
+    Yahoo. Returns (series, how) or (None, reason)."""
+    def leg(a, b):
+        if a == b:
+            return pd.Series(dtype=float), "1"
+        s = load_rate(fx_symbol(a, b))
+        if _ok(s):
+            return s, fx_symbol(a, b)
+        s = load_rate(fx_symbol(b, a))
+        if _ok(s):
+            return 1.0 / s, f"1/{fx_symbol(b, a)}"
+        return None, None
+
+    s, how = leg(ccy, base)
+    if s is not None:
+        return s, how
+    if "USD" not in (ccy, base):
+        s1, h1 = leg(ccy, "USD")
+        s2, h2 = leg("USD", base)
+        if s1 is not None and s2 is not None:
+            s1 = s1[~s1.index.duplicated(keep="last")]
+            s2 = s2[~s2.index.duplicated(keep="last")]
+            # the USD->base leg on the dates of the first leg: past values only,
+            # at most FFILL_DAYS old (no unlimited filling)
+            cross = (s1 * as_of(s2, s1.index)).dropna()
+            return cross, f"{h1} × {h2}"
+    return None, f"no Yahoo rate for {ccy}→{base} (direct, inverse or via USD)"
+
+
+def convert_prices(prices: pd.DataFrame, currencies: dict, base: str,
+                   load_rate: Callable[[str], pd.Series | None]):
+    """Convert every column of `prices` into `base`.
+
+    currencies: {column: currency or None}; load_rate(symbol) -> rate series
+    (index = dates) or None if unavailable.
+    Returns (prices on the input dates - NaN where a series has no price or its
+             rate is not available; nothing is dropped here, the caller decides
+             the common dates after excluding unusable series -,
+             info DataFrame indexed by Ticker: Currency, FX rate, Status, In base).
+
+    Rates are aligned to the price dates using past values only (a rate is
+    carried forward for at most FFILL_DAYS calendar days over holidays; never
+    backward - see as_of()).
+
+    "In base" is True only for the columns that really are in `base` (converted,
+    or already in it). Columns with an unknown currency or without an FX rate
+    are returned UNCONVERTED with In base = False: callers must not treat them
+    as if they were in the base currency (see unconverted())."""
+    out, rows = {}, []
+    for col in prices.columns:
+        ccy, scale = major_currency(currencies.get(col))
+        px = prices[col] * scale
+        if ccy is None:
+            out[col] = px
+            rows.append((col, "?", "", "currency unknown: not converted", False))
+        elif ccy == base:
+            out[col] = px
+            rows.append((col, ccy, "", "already in " + base, True))
+        else:
+            rate, sym = resolve_rate(ccy, base, load_rate)
+            if rate is None or rate.dropna().empty:
+                out[col] = px
+                rows.append((col, ccy, "", f"not converted: {sym}", False))
+                continue
+            out[col] = px * as_of(rate, px.index)
+            rows.append((col, ccy, sym, f"converted {ccy} → {base}", True))
+    info = pd.DataFrame(rows, columns=["Ticker", "Currency", "FX rate", "Status", "In base"]) \
+        .set_index("Ticker")
+    return pd.DataFrame(out, index=prices.index), info
+
+
+def unconverted(info: pd.DataFrame) -> dict:
+    """{ticker: status} of the columns NOT in the base currency."""
+    bad = info[~info["In base"].astype(bool)]
+    return dict(zip(bad.index, bad["Status"]))

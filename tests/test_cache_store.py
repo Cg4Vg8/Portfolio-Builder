@@ -1,0 +1,444 @@
+"""
+Tests for cache_store: tickers, exchange calendar, update rules, optional
+Adj Close / Dividends, data hygiene and — above all — the euro-area rule:
+their history is always requested from Yahoo from 2002-01-01 (never earlier,
+nothing dropped afterwards), whatever the path that downloads it.
+
+Run:  python -m pytest
+"""
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import cache_store as cs
+from conftest import make_history
+
+EURO = pd.Timestamp("2002-01-01")
+OHLCV = ["Open", "High", "Low", "Close", "Volume"]
+
+
+def ts(s):
+    return pd.Timestamp(s, tz="UTC")
+
+
+def assert_euro_history(ticker, yahoo):
+    """Euro-area rule, checked everywhere: every Yahoo request for the ticker
+    started on/after 2002-01-01, the cache holds exactly what Yahoo returned
+    from that date (nothing dropped afterwards), and the data starts in 2002
+    in the returned frame, on disk, in the metadata, in the Cache-tab overview
+    and in the export; Adj Close (if any) is positive; the note is available."""
+    starts = [s for t, s in yahoo.requests if t == ticker]
+    assert starts and all(s is not None and s >= EURO for s in starts)
+    df, meta = cs.load_cache(ticker)
+    from_yahoo = yahoo.data[ticker].loc[EURO:df.index.max()]
+    assert len(df) == len(from_yahoo)                       # nothing dropped
+    assert df.index.min() >= EURO
+    assert pd.read_parquet(cs._paths(ticker)[0]).index.min() >= EURO
+    assert meta["from"] >= "2002-01-01"
+    assert cs.data_notes(ticker)["euro_start"] == "2002-01-01"
+    if "Adj Close" in df:
+        assert (df["Adj Close"] > 0).all()
+    ov = cs.cache_overview().set_index("Ticker")
+    assert ov.at[ticker, "From"] >= EURO and not ov.at[ticker, "Stale"]
+    first_exported = cs.export_csv_bytes(ticker, extended=True).splitlines()[1][:10].decode()
+    assert first_exported >= "2002-01-01"
+
+
+# --------------------------------------------------------------------------------
+# Euro-area rule on every path: history requested from 2002, nothing dropped
+# --------------------------------------------------------------------------------
+@pytest.mark.parametrize("ticker, start, expected", [
+    ("UNI.MI", None, EURO),                                   # full history
+    ("UNI.MI", "1995-06-01", EURO),                           # moved forward
+    ("UNI.MI", "2010-03-01", pd.Timestamp("2010-03-01")),     # left alone
+    ("SAN.PA", None, EURO),
+    ("AAPL", None, None),                                     # other market
+    ("AAPL", "1995-06-01", pd.Timestamp("1995-06-01")),
+])
+def test_download_start(ticker, start, expected):
+    assert cs.download_start(ticker, start) == expected
+
+
+def _drop_last_rows(yahoo, ticker, n):
+    """Seed the cache with a history n rows short, then restore Yahoo."""
+    full = yahoo.data[ticker]
+    yahoo.data[ticker] = full.iloc[:-n]
+    return full
+
+
+PATHS = {
+    "first download, OHLCV only":
+        lambda y, t: cs.get_data(t),
+    "first download, with Adj Close & Dividends":
+        lambda y, t: cs.get_data(t, extras=True),
+    "Adj Close & Dividends added later (Cache tab / checkbox)":
+        lambda y, t: (cs.get_data(t), cs.get_data(t, extras=True)),
+    "force refresh / full re-download (Cache tab)":
+        lambda y, t: (cs.get_data(t, extras=True), cs.get_data(t, force=True)),
+    "Update selected, already up to date":
+        lambda y, t: (cs.get_data(t, extras=True), cs.get_data(t)),
+}
+
+
+@pytest.mark.parametrize("path", PATHS)
+@pytest.mark.parametrize("ticker", ["UNI.MI", "ENI.MI"])
+def test_euro_history_on_every_download_path(yahoo, path, ticker):
+    PATHS[path](yahoo, ticker)
+    assert_euro_history(ticker, yahoo)
+
+
+def test_euro_history_on_incremental_update(yahoo):
+    full = _drop_last_rows(yahoo, "UNI.MI", 5)
+    seed_now = ts(str(yahoo.data["UNI.MI"].index[-1].date()) + " 23:00")
+    cs.get_data("UNI.MI", extras=True, now=seed_now)
+    yahoo.data["UNI.MI"] = full
+    df, src = cs.get_data("UNI.MI")
+    assert src == "updated"
+    assert_euro_history("UNI.MI", yahoo)
+
+
+def test_euro_history_after_split_redownload(yahoo):
+    full = _drop_last_rows(yahoo, "UNI.MI", 5)
+    cs.get_data("UNI.MI", extras=True,
+                now=ts(str(yahoo.data["UNI.MI"].index[-1].date()) + " 23:00"))
+    full = full.copy()
+    full[["Open", "High", "Low", "Close", "Adj Close"]] /= 3       # 3:1 split
+    yahoo.data["UNI.MI"] = full
+    df, src = cs.get_data("UNI.MI")
+    assert src == "redownloaded"
+    assert_euro_history("UNI.MI", yahoo)
+
+
+def _write_old_cache(yahoo, ticker, fmt):
+    """A cache written by an older version of the app, with pre-2002 rows."""
+    old = yahoo.data[ticker].drop(columns="Stock Splits")
+    old.index.name = "Date"
+    meta = {"schema": 3, "last_checked": "2026-01-01"}
+    if fmt == "csv":
+        old[OHLCV].to_csv(cs.CACHE_DIR / f"{ticker}.csv")
+    else:
+        old.to_parquet(cs.CACHE_DIR / f"{ticker}.parquet")
+        meta.update(rows=len(old), columns=list(old.columns), last_close=1.0,
+                    to=str(old.index.max().date()), **{"from": str(old.index.min().date())})
+    (cs.CACHE_DIR / f"{ticker}.json").write_text(json.dumps(meta))
+
+
+@pytest.mark.parametrize("fmt", ["csv", "parquet"])
+def test_old_cache_with_pre_euro_rows_is_flagged_not_trimmed(yahoo, fmt):
+    """Opening the Cache tab never cuts data: the old history is shown as it
+    is, flagged Stale, and nothing is downloaded."""
+    _write_old_cache(yahoo, "UNI.MI", fmt)
+    yahoo.calls.clear()
+    ov = cs.cache_overview().set_index("Ticker")
+    assert ov.at["UNI.MI", "From"] < EURO and ov.at["UNI.MI", "Stale"]
+    assert not yahoo.calls
+    assert cs.load_cache("UNI.MI")[0].index.min() < EURO     # untouched on disk
+
+
+@pytest.mark.parametrize("fmt", ["csv", "parquet"])
+def test_old_cache_with_pre_euro_rows_is_redownloaded_from_2002(yahoo, fmt):
+    _write_old_cache(yahoo, "UNI.MI", fmt)
+    df, src = cs.get_data("UNI.MI", extras=True)
+    assert src == "downloaded"
+    assert cs._read_meta("UNI.MI")["full_download_reason"].startswith("pre-2002")
+    assert_euro_history("UNI.MI", yahoo)
+
+
+def test_non_euro_and_imported_histories_are_complete(yahoo):
+    df, _ = cs.get_data("AAPL", extras=True)
+    assert df.index.min() < EURO
+    assert all(s is None for t, s in yahoo.requests if t == "AAPL")
+    assert cs.data_notes("AAPL")["euro_start"] is None
+    cs.save_imported("MYFUND.MI", yahoo.data["UNI.MI"][OHLCV])
+    imp, meta = cs.load_cache("MYFUND.MI")
+    assert imp.index.min() < EURO
+    assert cs.data_notes("MYFUND.MI")["euro_start"] is None
+    assert not cs.cache_overview().set_index("Ticker").at["MYFUND.MI", "Stale"]
+    assert cs.get_data("MYFUND.MI")[0].index.min() < EURO      # never re-downloaded
+
+
+def test_euro_ticker_with_only_pre_2002_data_is_reported(yahoo):
+    yahoo.data["DEAD.MI"] = yahoo.data["UNI.MI"].loc[:"2001-12-31"]
+    df, src = cs.get_data("DEAD.MI")
+    assert df is None and src == "empty"
+    assert cs.fetch_error("DEAD.MI")[0] == "pre_euro"
+    assert "DEAD.MI" not in cs.cached_tickers()
+
+
+def test_wrong_euro_ticker_is_still_not_found(yahoo):
+    df, src = cs.get_data("XXXNOTREAL.MI")
+    assert df is None and cs.fetch_error("XXXNOTREAL.MI")[0] == "not_found"
+
+
+def test_post_2002_adj_close_is_yahoos_own(yahoo):
+    df, _ = cs.get_data("UNI.MI", extras=True)
+    assert np.allclose(df["Adj Close"], yahoo.data["UNI.MI"].loc[df.index, "Adj Close"])
+    assert not cs.data_notes("UNI.MI")["ignored_dividends"]
+
+
+@pytest.mark.parametrize("suffix", ["MI", "PA", "DE", "F", "AS", "MC", "BR", "LS",
+                                    "VI", "HE", "IR", "AT"])
+def test_all_euro_exchanges_are_covered(suffix):
+    assert cs.euro_cutoff(f"XYZ.{suffix}") == EURO
+
+
+@pytest.mark.parametrize("ticker", ["AAPL", "BRK-B", "^GSPC", "VOD.L", "7203.T", "EURUSD=X"])
+def test_other_markets_are_not_covered(ticker):
+    assert cs.euro_cutoff(ticker) is None
+
+
+# --------------------------------------------------------------------------------
+# Tickers and calendar
+# --------------------------------------------------------------------------------
+def test_normalize_tickers():
+    valid, invalid = cs.normalize_tickers("eni.mi, RACE.MI  aapl;^gspc EURUSD=X BRK-B a/b ENI.MI")
+    assert valid == ["ENI.MI", "RACE.MI", "AAPL", "^GSPC", "EURUSD=X", "BRK-B"]
+    assert invalid == ["A/B"]
+
+
+@pytest.mark.parametrize("ticker, now, expected", [
+    ("AAPL", "2026-11-28 12:00", "2026-11-27"),     # Saturday -> Friday
+    ("AAPL", "2026-11-26 23:00", "2026-11-25"),     # Thanksgiving skipped
+    ("AAPL", "2026-11-25 18:00", "2026-11-24"),     # session still open
+    ("AAPL", "2026-11-25 22:00", "2026-11-25"),     # after the close
+    ("ENI.MI", "2026-11-26 18:00", "2026-11-26"),   # US holiday not applied in Milan
+    ("ENI.MI", "2026-11-26 15:00", "2026-11-25"),   # Milan intraday
+])
+def test_expected_last_session(ticker, now, expected):
+    assert cs.expected_last_session(ticker, ts(now)) == pd.Timestamp(expected)
+
+
+# --------------------------------------------------------------------------------
+# Update rules
+# --------------------------------------------------------------------------------
+TST_FULL = make_history("2026-10-01", "2026-11-27")     # Yahoo's history "later"
+
+
+@pytest.fixture
+def tst(yahoo):
+    yahoo.data["TST"] = TST_FULL.loc[:"2026-11-25"]        # ... and as of the 25th
+    return yahoo
+
+
+def test_default_download_is_plain_ohlcv_without_partial_bar(tst):
+    df, src = cs.get_data("TST", now=ts("2026-11-25 18:00"))     # 25th still open
+    assert src == "downloaded" and list(df.columns) == OHLCV
+    assert df.index.max() == pd.Timestamp("2026-11-24")
+
+
+def test_up_to_date_cache_does_not_download(tst):
+    cs.get_data("TST", now=ts("2026-11-25 18:00"))
+    tst.calls.clear()
+    assert cs.get_data("TST", now=ts("2026-11-25 18:00"))[1] == "cache"
+    assert not tst.calls
+
+
+def test_extras_requested_later_trigger_full_download(tst):
+    cs.get_data("TST", now=ts("2026-11-25 22:00"))
+    df, src = cs.get_data("TST", extras=True, now=ts("2026-11-25 22:00"))
+    assert src == "extended" and cs.has_extras(df)
+
+
+def test_incremental_update_keeps_extras(tst):
+    cs.get_data("TST", extras=True, now=ts("2026-11-25 22:00"))
+    tst.data["TST"] = TST_FULL
+    tst.calls.clear()
+    df, src = cs.get_data("TST", now=ts("2026-11-27 22:00"))
+    assert src == "updated" and cs.has_extras(df) and tst.calls == [("TST", "inc")]
+
+
+def test_split_triggers_full_redownload(tst):
+    cs.get_data("TST", now=ts("2026-11-25 22:00"))
+    new = TST_FULL.copy()
+    new[["Open", "High", "Low", "Close", "Adj Close"]] /= 10
+    tst.data["TST"] = new
+    df, src = cs.get_data("TST", now=ts("2026-11-27 22:00"))
+    assert src == "redownloaded"
+    assert df["Close"].pct_change().abs().max() < 0.5
+
+
+def test_empty_check_not_repeated_within_the_hour(tst):
+    cs.get_data("TST", now=ts("2026-11-25 22:00"))       # Yahoo has nothing after the 25th
+    tst.calls.clear()
+    cs.get_data("TST", now=ts("2026-11-27 22:00"))       # (26th = Thanksgiving)
+    cs.get_data("TST", now=ts("2026-11-27 22:00"))
+    assert len(tst.calls) == 1
+
+
+def test_unknown_ticker_is_reported_as_not_found(yahoo):
+    df, src = cs.get_data("XXXNOTREAL")
+    assert df is None and src == "empty"
+    assert cs.fetch_error("XXXNOTREAL")[0] == "not_found"
+
+
+# --------------------------------------------------------------------------------
+# Data hygiene for non-euro markets (safety net)
+# --------------------------------------------------------------------------------
+def test_bogus_dividend_on_other_market_is_ignored(yahoo):
+    yahoo.data["UNI"] = yahoo.data["UNI.MI"]           # same data, non-euro ticker
+    df, _ = cs.get_data("UNI", extras=True)
+    assert df.index.min() < EURO
+    assert (df["Adj Close"] > 0).all()
+    assert len(cs.data_notes("UNI")["ignored_dividends"]) == 11
+
+
+def test_consistent_data_is_left_untouched():
+    clean = make_history("2020-01-01", "2020-06-30", dividends={"2020-03-02": 1.0})
+    clean = cs._clean_frame(clean)
+    same, ignored = cs.sanitize_extras(clean)
+    assert not ignored and same["Adj Close"].equals(clean["Adj Close"])
+
+
+# --------------------------------------------------------------------------------
+# Export / delete
+# --------------------------------------------------------------------------------
+def test_export_and_delete(yahoo):
+    cs.get_data("AAPL", extras=True)
+    cs.get_data("ENI.MI")
+    assert cs.export_csv_bytes("AAPL").splitlines()[0] == b"Date,Open,High,Low,Close,Volume"
+    assert cs.export_csv_bytes("AAPL", extended=True).splitlines()[0] == \
+        b"Date,Open,High,Low,Close,Adj Close,Volume,Dividends"
+    assert cs.export_csv_bytes("ENI.MI", extended=True).splitlines()[0] == \
+        b"Date,Open,High,Low,Close,Volume"                  # no extras cached
+    cs.delete_cached_ticker("AAPL")
+    assert "AAPL" not in cs.cached_tickers()
+
+
+def test_adj_close_matches_backward_adjustment_formula():
+    """recompute_adj_close == README formula:
+    AP'_t = P_t * prod_{tau=t}^{T} (1 - D_{tau+1} / P_tau), D_{T+1} = 0,
+    and its return equals P_t / (P_{t-1} - D_t) - 1."""
+    df = make_history("2020-01-01", "2020-12-31",
+                      dividends={"2020-03-02": 1.0, "2020-06-01": 0.8, "2020-09-01": 1.2})
+    P, D = df["Close"].to_numpy(), df["Dividends"].to_numpy()
+    T = len(P) - 1
+    D_next = np.append(D[1:], 0.0)                       # D_{tau+1}, with D_{T+1} = 0
+    expected = np.array([P[t] * np.prod(1 - D_next[t:] / P[t:]) for t in range(T + 1)])
+    got = cs.recompute_adj_close(df).to_numpy()
+    assert np.allclose(got, expected)
+    assert got[-1] == P[-1] and (got <= P + 1e-12).all()
+    r = got[1:] / got[:-1] - 1
+    assert np.allclose(r, P[1:] / (P[:-1] - D[1:]) - 1)
+
+
+def test_corrupt_cache_file_is_rebuilt_not_fatal(yahoo):
+    (cs.CACHE_DIR / "AAPL.parquet").write_bytes(b"not a parquet file")
+    (cs.CACHE_DIR / "AAPL.json").write_text('{"schema": 3}')
+    ov = cs.cache_overview().set_index("Ticker")           # listed, with its error
+    assert ov.at["AAPL", "Error"]
+    df, src = cs.get_data("AAPL")                           # no exception
+    assert src == "downloaded" and len(df) > 0
+    assert cs.load_cache("AAPL")[0] is not None             # file rebuilt
+
+
+def test_display_name_survives_updates_and_never_renames_the_ticker(yahoo):
+    full = _drop_last_rows(yahoo, "^892400-USD-STRD", 3)
+    cs.get_data("^892400-USD-STRD",
+                now=ts(str(yahoo.data["^892400-USD-STRD"].index[-1].date()) + " 23:00"))
+    cs.set_display_name("^892400-USD-STRD", "My world index")
+    yahoo.data["^892400-USD-STRD"] = full
+    df, src = cs.get_data("^892400-USD-STRD")                  # incremental update
+    assert src == "updated" and df.index.max() == full.index.max()
+    cs.get_data("^892400-USD-STRD", force=True)                # full re-download
+    assert cs.display_name("^892400-USD-STRD") == "My world index"
+    ov = cs.cache_overview().set_index("Ticker")
+    assert ov.at["^892400-USD-STRD", "Name"] == "My world index"
+    assert (cs.CACHE_DIR / "^892400-USD-STRD.parquet").exists()
+    cs.set_display_name("^892400-USD-STRD", "")                # cleared -> known default
+    assert cs.display_name("^892400-USD-STRD") == "MSCI ACWI (USD, standard)"
+
+
+@pytest.mark.parametrize("ticker, ccy", [("^892400-USD-STRD", "USD"), ("EURUSD=X", "USD"),
+                                         ("USDEUR=X", "EUR"), ("^123456-EUR-NET", "EUR")])
+def test_currency_inferred_from_symbol(tmp_path, monkeypatch, ticker, ccy):
+    monkeypatch.setattr(cs, "CACHE_DIR", tmp_path)
+    assert cs.ticker_currency(ticker) == ccy
+
+
+YAHOO_INFO = {"AAPL": {"name": "Apple Inc.", "type": "Stock", "currency": "USD",
+                       "sector": "Technology", "industry": "Consumer Electronics"}}
+
+
+def test_asset_info_stored_on_download_and_backfilled(yahoo, monkeypatch):
+    monkeypatch.setattr(cs, "fetch_info", lambda t: dict(YAHOO_INFO.get(t, {})))
+    cs.get_data("AAPL")
+    assert cs.asset_info("AAPL") == YAHOO_INFO["AAPL"]
+    # a ticker cached by an older version (no info) gets it on its next use
+    meta = cs._read_meta("AAPL"); meta.pop("info"); cs._write_meta("AAPL", meta)
+    assert cs.asset_info("AAPL")["sector"] is None
+    cs.get_data("AAPL")
+    assert cs.asset_info("AAPL")["sector"] == "Technology"
+
+
+def test_user_values_override_yahoo_and_survive_refreshes(yahoo, monkeypatch):
+    monkeypatch.setattr(cs, "fetch_info", lambda t: dict(YAHOO_INFO.get(t, {})))
+    cs.get_data("AAPL")
+    cs.set_user_info("AAPL", name="Apple", sector="Big Tech", currency="eur")
+    for _ in range(2):
+        info = cs.asset_info("AAPL")
+        assert (info["name"], info["sector"], info["currency"], info["type"]) == \
+            ("Apple", "Big Tech", "EUR", "Stock")
+        cs.get_data("AAPL", force=True)          # full re-download
+        cs.refresh_info("AAPL")                  # Cache tab "Update"
+    assert cs.asset_info("AAPL", auto_only=True)["sector"] == "Technology"
+    cs.set_user_info("AAPL", sector="")          # cleared -> Yahoo's value again
+    assert cs.asset_info("AAPL")["sector"] == "Technology"
+    ov = cs.cache_overview().set_index("Ticker")
+    assert ov.at["AAPL", "Name"] == "Apple" and ov.at["AAPL", "Type"] == "Stock"
+
+
+def test_user_info_on_imported_history(yahoo):
+    cs.save_imported("MYFUND", yahoo.data["AAPL"][OHLCV].tail(300))
+    assert cs.asset_info("MYFUND")["currency"] is None
+    cs.set_user_info("MYFUND", currency="USD", type="Fund", name="My fund")
+    assert cs.ticker_currency("MYFUND") == "USD"
+    assert cs.cache_overview().set_index("Ticker").at["MYFUND", "Type"] == "Fund"
+
+
+@pytest.mark.parametrize("ticker", ["PIMCO-INCOME-WITH-ADJ-DIV", "VANGUARD500-WITH-ADJ-DIV",
+                                    "MY-FUND-ABC-X"])
+def test_no_fake_currency_from_file_names(tmp_path, monkeypatch, ticker):
+    """Regression: 'ADJ' was taken as a currency from imported file names."""
+    monkeypatch.setattr(cs, "CACHE_DIR", tmp_path)
+    assert cs.ticker_currency(ticker) is None
+
+
+def test_types_inferred_for_fx_and_indices(tmp_path, monkeypatch):
+    monkeypatch.setattr(cs, "CACHE_DIR", tmp_path)
+    assert cs.asset_info("USDEUR=X")["type"] == "Currency"
+    assert cs.asset_info("^GSPC")["type"] == "Index"
+
+
+def test_validate_info_against_yahoo(yahoo, monkeypatch):
+    monkeypatch.setattr(cs, "fetch_info", lambda t: dict(YAHOO_INFO.get(t, {})))
+    monkeypatch.setattr(cs, "currency_on_yahoo", lambda c: c in ("USD", "EUR", "GBp"))
+    cs.get_data("AAPL")
+    # values Yahoo does not use are rejected
+    assert cs.validate_info("AAPL", "sector", "Tech stuff")[0] is False
+    assert cs.validate_info("AAPL", "type", "Share")[0] is False
+    assert cs.validate_info("AAPL", "currency", "XYZ")[0] is False
+    assert cs.validate_info("AAPL", "currency", "SEK")[0] is False    # no Yahoo FX rate
+    # valid values: accepted; a note when they differ from what Yahoo reports
+    assert cs.validate_info("AAPL", "sector", "Technology") == (True, None)
+    ok, msg = cs.validate_info("AAPL", "sector", "Energy")
+    assert ok and "Yahoo Finance reports sector 'Technology'" in msg
+    assert cs.validate_info("AAPL", "currency", "EUR")[0] is True
+    assert cs.validate_info("AAPL", "name", "anything") == (True, None)
+    assert "Technology" in cs.YF_SECTORS and len(cs.YF_SECTORS) == 11
+
+
+def test_file_memory_rereads_changed_files_and_returns_copies(yahoo):
+    """Metadata and prices are kept in memory between reruns, but a file changed on
+    disk is read again, and changing a returned object never alters the memory."""
+    cs.get_data("AAPL")
+    df1, meta1 = cs.load_cache("AAPL")
+    meta1["name"] = "mutated"
+    df1.iloc[0, 0] = -1.0
+    df2, meta2 = cs.load_cache("AAPL")
+    assert meta2.get("name") != "mutated" and df2.iloc[0, 0] != -1.0
+    cs.set_user_info("AAPL", name="Apple (mine)")              # rewrites the JSON
+    assert cs.asset_info("AAPL")["name"] == "Apple (mine)"
+    cs.set_user_info("AAPL", name="Apple (mine 2)")
+    assert cs.asset_info("AAPL")["name"] == "Apple (mine 2)"

@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Virtual environments
+.venv/
+.venv-*/
+venv/
+
+# Local data: market data cache (rebuilt by downloading) and saved analyses
+cache/
+portfolios/
+
+# Experiment data snapshots (reports .md / .json are kept)
+experiments/results/*.parquet
+
+# Loose local files
+VFIAX.csv
