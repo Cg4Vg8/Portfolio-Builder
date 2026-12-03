@@ -573,14 +573,24 @@ RF_SERIES = {"EUR": "ESTR", "USD": "^IRX"}
 
 
 def rate_quotes(key: str):
-    """Quotes (% p.a.) of a rate series from the local cache, or None."""
+    """(quotes in % p.a. or None, where they come from). The euro short-term
+    rate comes from the ECB and ^IRX from Yahoo Finance; both are kept in the
+    local cache and downloaded only when missing or out of date (the ECB at most
+    once a day), so a new installation (e.g. a cloud deploy) gets them too."""
     import cache_store as cs
-    from pathlib import Path
     if key == "ESTR":
-        pq = Path(cs.CACHE_DIR) / "rates" / "ESTR.parquet"
-        return pd.read_parquet(pq)["ESTR"] if pq.exists() else None
-    df, _ = cs.load_cache(key)
-    return None if df is None or df.empty else df["Close"]
+        q, how = rates.load_estr()
+        return q, how
+    try:
+        df, _ = cs.get_data(key)
+    except Exception as e:                                           # noqa: BLE001
+        df, _ = cs.load_cache(key)
+        if df is None or df.empty:
+            return None, f"Yahoo Finance not reachable ({e})"
+        return df["Close"], "from the cache (Yahoo Finance not reachable)"
+    if df is None or df.empty:
+        return None, "no data from Yahoo Finance"
+    return df["Close"], "Yahoo Finance, kept in the cache"
 
 
 def risk_free(base: str, end, use_series: bool, manual_eff: float):
@@ -591,19 +601,19 @@ def risk_free(base: str, end, use_series: bool, manual_eff: float):
         if key is None:
             r = rates.manual(manual_eff)
             return r, (f"No rate series for {base}: the manual rate {manual_eff:.2%} is used.")
-        q = rate_quotes(key)
+        q, how = rate_quotes(key)
         name = rates.RATE_SERIES[key].name.split(" — ")[0]
         if q is None or q.dropna().empty:
             r = rates.manual(manual_eff)
-            return r, (f"{name} is not in the cache: the manual rate {manual_eff:.2%} is used "
-                       f"(download {key if key != 'ESTR' else 'it'} to use the series).")
+            return r, (f"{name} not available ({how}): the manual rate {manual_eff:.2%} is "
+                       "used.")
         try:
             r = rates.from_series(key, q, end=end, rule="latest", base=base)
         except ValueError as ex:
             r = rates.manual(manual_eff)
             return r, f"{ex} The manual rate {manual_eff:.2%} is used."
-        txt = (f"r_f = {r.rate:.2%} p.a.: {name}, latest value in the cache up to the end date "
-               f"({r.asof.date()}), {r.effective:.2%} effective.")
+        txt = (f"r_f = {r.rate:.2%} p.a.: {name}, latest value up to the end date "
+               f"({r.asof.date()}), {r.effective:.2%} effective ({how}).")
         return r, " ".join([txt] + list(r.notes))
     r = rates.manual(manual_eff)
     return r, f"r_f = {r.rate:.2%} p.a. (manual: {manual_eff:.2%} effective)."

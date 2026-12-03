@@ -287,10 +287,10 @@ def test_risk_free_rate_from_the_cache_or_manual(yahoo):
     expect = rates.effective_to_arithmetic(rates.to_effective(yahoo.estr.loc[end],
                                                               "overnight_act360"))
     assert r.source == "ESTR" and r.rate == pytest.approx(expect) and r.asof == end
-    assert "latest value in the cache up to the end date" in txt
-    r, txt = fr.risk_free("USD", end, True, 0.03)                  # ^IRX not cached
+    assert "latest value up to the end date" in txt
+    r, txt = fr.risk_free("USD", end, True, 0.03)                  # ^IRX not on (fake) Yahoo
     assert r.source == "manual" and r.rate == pytest.approx(rates.effective_to_arithmetic(0.03))
-    assert "not in the cache" in txt
+    assert "not available" in txt
     r, txt = fr.risk_free("GBP", end, True, 0.03)
     assert r.source == "manual" and "No rate series for GBP" in txt
     r, _ = fr.risk_free("EUR", end, False, 0.04)

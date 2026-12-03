@@ -27,7 +27,7 @@ from cache_store import cached_tickers, display_name
 TAB_TITLE = "Markowitz optimization"
 DEFAULT_YEARS = 5
 BASE_CURRENCIES = ["EUR", "USD", "GBP", "CHF", "JPY"]
-RF_SOURCES = ["Rate series in the cache", "Manual"]
+RF_SOURCES = ["Rate series", "Manual"]
 GMV_KIND, MS_KIND, SEL_KIND, RF_KIND = ("Global minimum variance", "Max Sharpe (optimal)",
                                         "Selected portfolio", "Risk-free rate")
 KINDS = ["Title", "Efficient frontier", "Capital market line", RF_KIND, GMV_KIND, MS_KIND,
@@ -105,8 +105,9 @@ def _data_block(titles: list):
         r1, r2 = st.columns([2, 1.2])
         src = r1.radio("Risk-free rate", RF_SOURCES, key="mk_rf_src", horizontal=True,
                        help="Rate series: EUR → €STR (ECB), USD → ^IRX (13-week T-bill), the "
-                            "latest value in the cache on or before the end date. Other "
-                            "currencies, or a series not in the cache: the manual rate.")
+                            "latest value on or before the end date; downloaded when missing "
+                            "and kept in the cache. Other currencies, or a series that cannot "
+                            "be downloaded: the manual rate.")
         manual = r2.number_input("Manual rate (% p.a., effective)", value=2.0, step=0.25,
                                  format="%.2f", key="mk_rf", disabled=src != "Manual")
         rf, rf_txt = fr.risk_free(base, end, src == RF_SOURCES[0], manual / 100.0)

@@ -111,8 +111,8 @@ def test_before_calculation_only_inputs_assumptions_and_button(app):
     assert "USDEUR=X" not in app.multiselect(key="mk_assets").options     # not a title
     cap = " ".join(c.value for c in app.caption)
     assert "Long-only, fully invested" in cap and "converted to EUR" in cap
-    assert app.radio(key="mk_rf_src").value == "Rate series in the cache"
-    assert "not in the cache: the manual rate 2.00% is used" in cap      # no €STR cached
+    assert app.radio(key="mk_rf_src").value == "Rate series"
+    assert "€STR, latest value up to the end date" in cap      # downloaded (fake ECB)
     assert app.button(key="btn_frontier")
     with pytest.raises(KeyError):
         app.number_input(key="mk_ret_num")
@@ -250,7 +250,7 @@ def test_risk_free_rate_from_the_cached_series(app, yahoo):
     expect = rates.effective_to_arithmetic(rates.to_effective(q.iloc[-1], "overnight_act360"))
     assert f.rf == pytest.approx(expect)
     cap = " ".join(c.value for c in app.caption)
-    assert "€STR, latest value in the cache up to the end date" in cap
+    assert "€STR, latest value up to the end date" in cap
 
 
 def test_changing_titles_period_or_currency_discards_the_result(app):

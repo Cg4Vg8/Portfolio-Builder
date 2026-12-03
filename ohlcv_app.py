@@ -1005,7 +1005,7 @@ PORTFOLIO OPTIMIZER
 │   │   ├── Titles from the cache
 │   │   ├── Start date · end date
 │   │   ├── Analysis currency
-│   │   ├── Risk-free rate: series in the cache (€STR / ^IRX) or manual
+│   │   ├── Risk-free rate: series (€STR / ^IRX, downloaded if missing) or manual
 │   │   └── ▶ Calculate frontier (reason shown here if it fails)
 │   ├── Data and method (collapsible)
 │   │   ├── Effective period · common returns · r_f
@@ -1251,8 +1251,9 @@ for a higher estimated return?
 **One page, four blocks**
 1. **Data** — titles from the cache (exchange rates and indices are not titles),
    start and end date (default: the last 5 years), analysis currency (default
-   EUR), **risk-free rate** (the latest value of the rate series in the cache up
-   to the end date — €STR for EUR, ^IRX for USD — or a manual rate) and
+   EUR), **risk-free rate** (the latest value up to the end date of the rate
+   series — €STR from the ECB for EUR, ^IRX from Yahoo for USD, downloaded when
+   missing and kept in the cache — or a manual rate) and
    **Calculate frontier**, which estimates the parameters and computes the whole
    frontier and the optimal portfolio in one step. If the data cannot be used,
    the title and the problem are shown right there.
