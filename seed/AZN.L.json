@@ -1,0 +1,30 @@
+{
+ "info": {
+  "name": "AstraZeneca PLC",
+  "type": "Stock",
+  "currency": "GBp",
+  "sector": "Healthcare",
+  "industry": "Drug Manufacturers - General",
+  "exchange": "LSE",
+  "country": "United Kingdom"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-05 00:12:32",
+ "last_full_download": "2026-12-05 00:12:32",
+ "full_download_reason": "new ticker",
+ "rows": 8580,
+ "from": "1993-05-21",
+ "to": "2026-12-04",
+ "last_close": 14568.0,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "e211bb7f7da781e9",
+ "saved": "2026-12-04T23:12:32.897566Z"
+}

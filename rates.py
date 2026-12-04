@@ -3,6 +3,8 @@ Risk-free rate series, their quoting conventions and the choice of r_f.
 
 Series (RATE_SERIES)
   ESTR   euro short-term rate, ECB data portal (overnight, simple, act/360, % p.a.)
+  SONIA  sterling overnight index average, Bank of England database, series
+         IUDSOIA (overnight, simple, act/365, % p.a.)
   ^IRX   13-week US Treasury bill, Yahoo Finance (bank discount yield, 91 days,
          act/360, % p.a.)
 Rates are series of RATES, not investable prices: money-market ETFs remain
@@ -49,9 +51,12 @@ RATE_SERIES = {
                        "ECB data portal"),
     "^IRX": RateSeries("^IRX", "13-week US Treasury bill (^IRX)", "USD", "discount_91d",
                        "Yahoo Finance"),
+    "SONIA": RateSeries("SONIA", "SONIA — sterling overnight index average", "GBP",
+                        "overnight_act365", "Bank of England"),
 }
 CONVENTION_TEXT = {
     "overnight_act360": "overnight rate, simple interest act/360 → effective (1 + r/360)^365 − 1",
+    "overnight_act365": "overnight rate, simple interest act/365 → effective (1 + r/365)^365 − 1",
     "discount_91d": "bank discount yield on 91-day bills, act/360 → effective "
                     "(1/(1 − d·91/360))^(365/91) − 1",
     "effective": "annual effective rate (as entered)",
@@ -64,6 +69,8 @@ def to_effective(quote_pct, convention: str):
     r = np.asarray(quote_pct, float) / 100.0
     if convention == "overnight_act360":
         out = (1.0 + r / 360.0) ** 365 - 1.0
+    elif convention == "overnight_act365":
+        out = (1.0 + r / 365.0) ** 365 - 1.0
     elif convention == "discount_91d":
         out = (1.0 / (1.0 - r * 91.0 / 360.0)) ** (365.0 / 91.0) - 1.0
     elif convention == "effective":
@@ -88,6 +95,26 @@ def ecb_download(url: str = ECB_ESTR_URL, timeout: float = 20.0) -> pd.Series:
     s = pd.Series(df["OBS_VALUE"].astype(float).to_numpy(),
                   index=pd.to_datetime(df["TIME_PERIOD"]), name="ESTR").sort_index()
     return s[~s.index.duplicated(keep="last")].dropna()
+
+
+BOE_SONIA_URL = ("https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp"
+                 "?csv.x=yes&Datefrom=01/Jan/1997&Dateto=now&SeriesCodes=IUDSOIA&CSVF=TN"
+                 "&UsingCodes=Y&VPD=Y&VFD=N")
+
+
+def boe_download(url: str = BOE_SONIA_URL, timeout: float = 30.0) -> pd.Series:
+    """SONIA from the Bank of England database (DATE, IUDSOIA in % p.a.)."""
+    req = urllib.request.Request(url, headers={"User-Agent": "portfolio-optimizer"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8")
+    df = pd.read_csv(io.StringIO(raw))
+    s = pd.Series(pd.to_numeric(df["IUDSOIA"], errors="coerce").to_numpy(),
+                  index=pd.to_datetime(df["DATE"], format="%d %b %Y"), name="SONIA")
+    s = s.sort_index()
+    return s[~s.index.duplicated(keep="last")].dropna()
+
+
+OFFICIAL_DOWNLOADS = {"ESTR": "ecb_download", "SONIA": "boe_download"}
 
 
 def load_estr(force: bool = False):

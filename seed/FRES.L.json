@@ -1,0 +1,30 @@
+{
+ "info": {
+  "name": "Fresnillo plc",
+  "type": "Stock",
+  "currency": "GBp",
+  "sector": "Basic Materials",
+  "industry": "Other Precious Metals & Mining",
+  "exchange": "LSE",
+  "country": "Mexico"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-05 00:13:25",
+ "last_full_download": "2026-12-05 00:13:25",
+ "full_download_reason": "new ticker",
+ "rows": 4695,
+ "from": "2008-05-09",
+ "to": "2026-12-04",
+ "last_close": 2450.0,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "10f83e34ffabc265",
+ "saved": "2026-12-04T23:13:25.593174Z"
+}

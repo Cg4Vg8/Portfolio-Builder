@@ -1,0 +1,30 @@
+{
+ "info": {
+  "name": "Admiral Group plc",
+  "type": "Stock",
+  "currency": "GBp",
+  "sector": "Financial Services",
+  "industry": "Insurance - Property & Casualty",
+  "exchange": "LSE",
+  "country": "United Kingdom"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-05 00:13:38",
+ "last_full_download": "2026-12-05 00:13:38",
+ "full_download_reason": "new ticker",
+ "rows": 5621,
+ "from": "2004-09-23",
+ "to": "2026-12-04",
+ "last_close": 4072.0,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "b5ae2bdc254a7de9",
+ "saved": "2026-12-04T23:13:38.297819Z"
+}

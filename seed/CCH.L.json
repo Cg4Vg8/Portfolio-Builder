@@ -1,0 +1,30 @@
+{
+ "info": {
+  "name": "Coca-Cola HBC AG",
+  "type": "Stock",
+  "currency": "GBp",
+  "sector": "Consumer Defensive",
+  "industry": "Beverages - Non-Alcoholic",
+  "exchange": "LSE",
+  "country": "Switzerland"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-05 00:13:29",
+ "last_full_download": "2026-12-05 00:13:29",
+ "full_download_reason": "new ticker",
+ "rows": 3440,
+ "from": "2013-04-29",
+ "to": "2026-12-04",
+ "last_close": 4506.0,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "b6b8bfc0117b98b6",
+ "saved": "2026-12-04T23:13:29.293247Z"
+}

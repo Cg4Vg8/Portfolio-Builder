@@ -154,6 +154,11 @@ def prepare_returns(prices: pd.DataFrame, currencies: dict, base: str, load_rate
             problems[t] = "no Adjusted Close price in the chosen period"
         elif not np.isfinite(s.to_numpy(float)).all() or (s <= 0).any():
             problems[t] = "non-positive or non-finite prices in the period"
+        elif len(s) > 1 and (jump := np.abs(np.diff(np.log(s.to_numpy(float))))).max()                 >= np.log(UNIT_JUMP):
+            d = s.index[int(jump.argmax()) + 1].date()
+            problems[t] = (f"the price changes by a factor of {np.exp(jump.max()):.0f} on "
+                           f"{d}: probably a unit error in the source (e.g. pence GBp vs "
+                           "pounds GBP); choose a start date after it")
         elif fx.major_currency(currencies.get(t))[0] is None:
             problems[t] = "currency unknown (set it in the Cache tab)"
     if problems:
@@ -583,14 +588,15 @@ def max_sharpe(mu: pd.Series, sigma: pd.DataFrame, rf: float) -> Point:
                  message=how, certified=certified, unique=unique, checks=chk, method=method)
 
 
-RF_SERIES = {"EUR": "ESTR", "USD": "^IRX"}
+UNIT_JUMP = 20.0       # a daily price ratio this large is a data/unit error, not a return
+RF_SERIES = {"EUR": "ESTR", "USD": "^IRX", "GBP": "SONIA"}
 STALE_RATE_DAYS = 7           # a cached rate series ending earlier than this before the
                               # end date is updated on "Calculate frontier"
 
 
 def rate_quotes(key: str, end=None, download: bool = False):
-    """(quotes in % p.a. or None, where they come from). Both series are
-    histories of the cache, of type Risk-free: ESTR (from the ECB) and ^IRX (from
+    """(quotes in % p.a. or None, where they come from). The series are
+    histories of the cache, of type Risk-free: ESTR (ECB), SONIA (Bank of England), ^IRX (
     Yahoo Finance). Only the cache is read, unless `download` (an explicit user
     action) AND the cached series is missing or ends more than STALE_RATE_DAYS
     before `end`: then it is updated first (on failure the cached data is used)."""
@@ -600,7 +606,7 @@ def rate_quotes(key: str, end=None, download: bool = False):
     end = pd.Timestamp(end) if end is not None else pd.Timestamp.today().normalize()
     stale = not have or q.dropna().index.max() < end - pd.Timedelta(days=STALE_RATE_DAYS)
     if download and stale:
-        src = "the ECB" if key in cs.ECB_SERIES else "Yahoo Finance"
+        src = ("the " + cs.CB_SERIES[key]) if key in cs.CB_SERIES else "Yahoo Finance"
         try:
             df, _ = cs.get_data(key)
             if df is not None and not df.empty:

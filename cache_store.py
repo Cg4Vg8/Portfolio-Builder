@@ -93,8 +93,11 @@ RISK_FREE_INFO = {
              "currency": "EUR", "exchange": "ECB"},
     "^IRX": {"name": "13-week US Treasury bill (^IRX)", "type": "Risk-free",
              "currency": "USD"},
+    "SONIA": {"name": "SONIA — sterling overnight index average", "type": "Risk-free",
+              "currency": "GBP", "exchange": "Bank of England"},
 }
-ECB_SERIES = {"ESTR"}            # downloaded from the ECB data portal, not Yahoo
+# downloaded from the central bank (rates.OFFICIAL_DOWNLOADS), not from Yahoo
+CB_SERIES = {"ESTR": "ECB", "SONIA": "Bank of England"}
 
 SCHEMA_VERSION = 3          # 3 = Parquet storage
 OHLCV_COLS = ["Open", "High", "Low", "Close", "Volume"]
@@ -161,6 +164,7 @@ _EXCHANGES = {
     "TO": ("America/Toronto", datetime.time(16, 30)),
 }
 _DEFAULT_EXCHANGE = ("Europe/Rome", datetime.time(18, 0))   # .MI .PA .DE .AS ...
+_INDEX_MARKET = {"^FTSE": "L"}          # index levels computed on a non-US exchange
 
 
 def _utc(now=None) -> pd.Timestamp:
@@ -170,6 +174,9 @@ def _utc(now=None) -> pd.Timestamp:
 
 
 def _exchange(ticker: str):
+    if ticker in _INDEX_MARKET:
+        m = _INDEX_MARKET[ticker]
+        return m, _EXCHANGES[m]
     if "." not in ticker or ticker.startswith("^"):
         return "US", _EXCHANGES["US"]
     suffix = ticker.rsplit(".", 1)[1]
@@ -182,7 +189,16 @@ def expected_last_session(ticker: str, now=None) -> pd.Timestamp:
     closed (weekends skipped; NYSE holidays skipped for US tickers). €STR for a
     day is published by the ECB the next business day, at 08:00 CET.
     """
-    if ticker in ECB_SERIES:
+    if ticker == "SONIA":
+        # published by the Bank of England the next London business day; its
+        # database lags a few days more: three business days back
+        d = _utc(now).tz_convert("Europe/London").date()
+        for _ in range(3):
+            d -= datetime.timedelta(days=1)
+            while d.weekday() >= 5:
+                d -= datetime.timedelta(days=1)
+        return pd.Timestamp(d)
+    if ticker in CB_SERIES:
         local = _utc(now).tz_convert("Europe/Berlin")
         d = local.date() - datetime.timedelta(days=1)
         if local.time() < datetime.time(9, 0):
@@ -672,15 +688,16 @@ def fetch_error(ticker: str) -> tuple:
     return LAST_ERRORS.get(ticker, ("no_data", ""))
 
 
-def _ecb_download(ticker: str, start=None, now=None, extras: bool = False) -> pd.DataFrame:
-    """A rate series from the ECB as a history: Open = High = Low = Close = the
-    quote in % p.a., Volume 0 (and Adj Close = Close, no dividends)."""
+def _cb_download(ticker: str, start=None, now=None, extras: bool = False) -> pd.DataFrame:
+    """A rate series from its central bank (€STR: ECB, SONIA: Bank of England)
+    as a history: Open = High = Low = Close = the quote in % p.a., Volume 0
+    (and Adj Close = Close, no dividends)."""
     import rates
     cols = OHLCV_COLS + (EXTRA_COLS if extras else [])
     try:
-        q = rates.ecb_download()
+        q = getattr(rates, rates.OFFICIAL_DOWNLOADS[ticker])()
     except Exception as e:                                           # noqa: BLE001
-        LAST_ERRORS[ticker] = ("error", f"ECB data portal not reachable ({e})")
+        LAST_ERRORS[ticker] = ("error", f"{CB_SERIES[ticker]} not reachable ({e})")
         return pd.DataFrame(columns=cols)
     if start is not None:
         q = q[q.index >= pd.Timestamp(start)]
@@ -701,9 +718,9 @@ def download(ticker: str, start=None, now=None, extras: bool = False) -> pd.Data
     history or from `start`. For euro-area tickers the start is never before
     2002-01-01 (see download_start). Bars of sessions not closed yet are
     dropped. On an empty result the reason is stored in LAST_ERRORS.
-    ECB series (€STR) come from the ECB data portal, not from Yahoo."""
-    if ticker in ECB_SERIES:
-        return _ecb_download(ticker, start, now, extras)
+    Central-bank series (€STR, SONIA) come from the ECB and the Bank of England."""
+    if ticker in CB_SERIES:
+        return _cb_download(ticker, start, now, extras)
     kw = dict(progress=False, auto_adjust=False, actions=extras, threads=False)
     requested = start
     start = download_start(ticker, start)
@@ -760,7 +777,7 @@ _YAHOO_TYPES = {"EQUITY": "Stock", "ETF": "ETF", "MUTUALFUND": "Fund", "INDEX": 
 def fetch_info(ticker: str) -> dict:
     """Name, asset type, currency, sector, industry, exchange from Yahoo
     (best effort, never raises; missing fields are left out)."""
-    if ticker in ECB_SERIES:
+    if ticker in CB_SERIES:
         return dict(RISK_FREE_INFO[ticker])
     out = {}
     if _info_paused():                 # Yahoo is rate limiting: guessed from the symbol,
@@ -776,6 +793,7 @@ def fetch_info(ticker: str) -> dict:
             "sector": info.get("sector"),
             "industry": info.get("industry"),
             "exchange": info.get("exchange"),
+            "country": info.get("country"),
         }
     except Exception as e:
         if _is_rate_limit(e):
@@ -938,6 +956,7 @@ def get_data(ticker: str, force: bool = False, extras: bool = False, now=None):
 def cache_overview(now=None) -> pd.DataFrame:
     """One row per cached ticker. Uses the stats stored in the metadata, so the
     data files are only read for caches that predate them."""
+    import indices
     rows = []
     for tk in cached_tickers():
         try:
@@ -955,8 +974,11 @@ def cache_overview(now=None) -> pd.DataFrame:
                 "Name": ai["name"] or "",
                 "Type": ai["type"] or "",
                 "Sector": ai["sector"] or "",
+                "Exchange": (meta.get("info") or {}).get("exchange") or "",
+                "Country": (meta.get("info") or {}).get("country") or "",
+                "Index": indices.membership(tk),
                 "Source": ("CSV import" if imported else
-                           "ECB" if tk in ECB_SERIES else "Yahoo"),
+                           CB_SERIES.get(tk, "Yahoo")),
                 "Currency": ai["currency"] or "",
                 "From": pd.to_datetime(meta.get("from")),
                 "To": to,
@@ -973,7 +995,8 @@ def cache_overview(now=None) -> pd.DataFrame:
             })
         except Exception as e:
             rows.append({
-                "Ticker": tk, "Name": "", "Type": "", "Sector": "", "Source": "?",
+                "Ticker": tk, "Name": "", "Type": "", "Sector": "", "Exchange": "",
+                "Country": "", "Index": "", "Source": "?",
                 "Currency": "", "From": pd.NaT,
                 "To": pd.NaT, "Rows": 0, "Last close": float("nan"),
                 "Adj Close": False, "Dividends": False,

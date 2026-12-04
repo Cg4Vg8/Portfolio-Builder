@@ -1,0 +1,30 @@
+{
+ "info": {
+  "name": "London Stock Exchange Group plc",
+  "type": "Stock",
+  "currency": "GBp",
+  "sector": "Financial Services",
+  "industry": "Financial Data & Stock Exchanges",
+  "exchange": "LSE",
+  "country": "United Kingdom"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-05 00:12:55",
+ "last_full_download": "2026-12-05 00:12:55",
+ "full_download_reason": "new ticker",
+ "rows": 6450,
+ "from": "2001-07-20",
+ "to": "2026-12-04",
+ "last_close": 10560.0,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "09246e82872fbba5",
+ "saved": "2026-12-04T23:12:55.425308Z"
+}

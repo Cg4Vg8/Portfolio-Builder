@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "GBP/JPY",
+  "type": "Currency",
+  "currency": "JPY",
+  "exchange": "CCY"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-05 00:13:54",
+ "last_full_download": "2026-12-05 00:13:54",
+ "full_download_reason": "new ticker",
+ "rows": 5987,
+ "from": "2003-12-01",
+ "to": "2026-12-04",
+ "last_close": 208.70599365234375,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "9c774687ac1fceee",
+ "saved": "2026-12-04T23:13:54.859853Z"
+}

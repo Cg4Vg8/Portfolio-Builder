@@ -285,7 +285,7 @@ for a higher estimated return?
    EUR), **risk-free rate** — a list of the rate series in the cache (name,
    currency, latest value up to the end date, its date): the series of the
    analysis currency is chosen by default and again whenever the currency
-   changes (€STR for EUR, ^IRX for USD); you can pick another one (a warning
+   changes (€STR for EUR, ^IRX for USD, SONIA for GBP); you can pick another one (a warning
    says when its currency differs from the analysis currency) or *Custom
    Risk-Free Rate* (annual effective, finite and above −100%, as the
    conversion ((1 + r)^(1/252) − 1) × 252 requires). A series without a valid
@@ -454,8 +454,9 @@ the weights are flagged as one of several equivalent solutions.
 readable: results, export, and *Load* to recompute their frontier here.
 
 **Data storage and speed.** The shipped histories (S&P 100, DAX 40, FTSE MIB
-40, exchange rates, €STR and ^IRX) are read in place from the read-only `seed/`
-folder; everything you download or edit goes to `cache/`, which takes priority.
+40, the 50 largest FTSE 100 constituents and the ^FTSE index, the exchange rates
+EURUSD, USDEUR, GBPUSD, GBPEUR, GBPCHF, GBPJPY, and the risk-free rates €STR,
+^IRX and SONIA) are read in place from the read-only `seed/` folder; everything you download or edit goes to `cache/`, which takes priority.
 Deleting a shipped ticker hides it (a tombstone in `cache/`), loading it again
 brings it back. Opening the app reads nothing from the network and only the open
 tab runs; the risk-free series is updated, if older than a week, when you press
@@ -506,6 +507,20 @@ imports are left as they are). A `seed/` history wins over the local copy in
 `cache/` when it ends later or, with the same last date, when its data differ
 and were saved later (a correction); an imported copy always stays, and your
 names and notes are kept.
+
+**UK market, GBP and pence.** The FTSE 100 list (`indices.FTSE100_TOP50`) is
+the 50 largest constituents as of December 2026 (FTSE Russell review), ranked by
+the Yahoo Finance market capitalisation on 2026-12-05 as a proxy of the
+free-float capitalisation; Ashtead, Phoenix and DS Smith are no longer on Yahoo
+under their old symbols. London prices and dividends are mostly quoted in pence
+(GBp, 1 GBP = 100 GBp): they are divided by 100 once, when converted (returns,
+amounts and share quantities in GBP or any other currency); Compass and IHG are
+quoted in USD. Inverse pairs (EURGBP = 1 / GBPEUR) and crosses through USD are
+derived, never stored. A daily price change of 20× or more is reported as a
+probable unit error of the source instead of being used. SONIA comes from the
+Bank of England database (series IUDSOIA, overnight, act/365: effective
+(1 + r/365)^365 − 1); its database lags a few business days. At 16:00 in Rome the
+London session is still open: today's bar is never stored.
 
 **Solver performance** (5 years of daily data, 52 frontier points, this
 machine; Clarabel time / KKT certificate time, all points certified, no SLSQP

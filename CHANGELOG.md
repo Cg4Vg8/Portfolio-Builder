@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-05 — FTSE 100, GBP and SONIA
+
+- 50 largest FTSE 100 constituents (December 2026 composition, ranked by Yahoo market
+  capitalisation on 2026-12-05) and the ^FTSE index in `seed/`, with name, sector,
+  exchange, country, currency, index membership (Cache tab), OHLCV, Adj Close, dividends.
+- GBp / GBX prices divided by 100 once on conversion; daily jumps of 20× or more are
+  reported as unit errors of the source.
+- Exchange rates GBPUSD, GBPEUR, GBPCHF, GBPJPY in `seed/` (inverses and crosses derived).
+- SONIA from the Bank of England (IUDSOIA, act/365), default risk-free rate for GBP.
+- All of them in the daily 16:00 Europe/Rome update; ^FTSE on the London calendar.
+
 ## 2026-12-05 — Final stability and consistency audit
 
 - Capital market line on the chart: its extent comes only from `frontier.cml_bounds()`.

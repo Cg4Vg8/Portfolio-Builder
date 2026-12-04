@@ -1,0 +1,30 @@
+{
+ "info": {
+  "name": "The Sage Group plc",
+  "type": "Stock",
+  "currency": "GBp",
+  "sector": "Technology",
+  "industry": "Software - Application",
+  "exchange": "LSE",
+  "country": "United Kingdom"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-05 00:13:42",
+ "last_full_download": "2026-12-05 00:13:42",
+ "full_download_reason": "new ticker",
+ "rows": 9477,
+ "from": "1989-12-13",
+ "to": "2026-12-04",
+ "last_close": 1162.5,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "920459d649affadf",
+ "saved": "2026-12-04T23:13:42.561367Z"
+}

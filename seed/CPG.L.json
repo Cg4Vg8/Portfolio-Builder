@@ -1,0 +1,30 @@
+{
+ "info": {
+  "name": "Compass Group PLC",
+  "type": "Stock",
+  "currency": "USD",
+  "sector": "Consumer Cyclical",
+  "industry": "Restaurants",
+  "exchange": "LSE",
+  "country": "United Kingdom"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-05 00:12:57",
+ "last_full_download": "2026-12-05 00:12:57",
+ "full_download_reason": "new ticker",
+ "rows": 6853,
+ "from": "2000-01-04",
+ "to": "2026-12-04",
+ "last_close": 36.93000030517578,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "9b56103fb9abb839",
+ "saved": "2026-12-04T23:12:57.066602Z"
+}

@@ -19,12 +19,13 @@ def _reset_portfolio_state():
         del st.session_state[k]
 
 
-CACHE_SORT_FIELDS = ["Ticker", "Name", "Type", "Sector", "Currency", "Source", "From", "To",
+CACHE_SORT_FIELDS = ["Ticker", "Name", "Type", "Sector", "Index", "Currency", "Source", "From", "To",
                      "Rows", "Last close", "Last checked"]
 CACHE_QUICK = {"stale": "Stale", "no_adj": "No Adj Close", "errors": "With errors",
                "imported": "Imported"}
 CACHE_SORT_DEFAULT = ["Ticker ↑"]
-CACHE_FILTER_COLUMNS = ["Ticker", "Name", "Type", "Sector", "Currency", "Source", "From",
+CACHE_FILTER_COLUMNS = ["Ticker", "Name", "Type", "Sector", "Exchange", "Country",
+                        "Index", "Currency", "Source", "From",
                         "To", "Rows", "Last close", "Adj Close", "Dividends", "Stale",
                         "Last checked"]
 

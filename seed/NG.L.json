@@ -1,0 +1,30 @@
+{
+ "info": {
+  "name": "National Grid plc",
+  "type": "Stock",
+  "currency": "GBp",
+  "sector": "Utilities",
+  "industry": "Utilities - Regulated Electric",
+  "exchange": "LSE",
+  "country": "United Kingdom"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-05 00:12:46",
+ "last_full_download": "2026-12-05 00:12:46",
+ "full_download_reason": "new ticker",
+ "rows": 7914,
+ "from": "1995-12-11",
+ "to": "2026-12-04",
+ "last_close": 1282.0,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "658f3c04a3c1e809",
+ "saved": "2026-12-04T23:12:46.514852Z"
+}

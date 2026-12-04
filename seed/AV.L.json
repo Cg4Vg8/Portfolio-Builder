@@ -1,0 +1,30 @@
+{
+ "info": {
+  "name": "Aviva plc",
+  "type": "Stock",
+  "currency": "GBp",
+  "sector": "Financial Services",
+  "industry": "Insurance - Diversified",
+  "exchange": "LSE",
+  "country": "United Kingdom"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-05 00:13:19",
+ "last_full_download": "2026-12-05 00:13:19",
+ "full_download_reason": "new ticker",
+ "rows": 9855,
+ "from": "1988-07-01",
+ "to": "2026-12-04",
+ "last_close": 758.0,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "13620c36e73125d1",
+ "saved": "2026-12-04T23:13:19.645462Z"
+}

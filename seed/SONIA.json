@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "SONIA \u2014 sterling overnight index average",
+  "type": "Risk-free",
+  "currency": "GBP",
+  "exchange": "Bank of England"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-05 00:13:57",
+ "last_full_download": "2026-12-05 00:13:57",
+ "full_download_reason": "new ticker",
+ "rows": 7560,
+ "from": "1997-01-02",
+ "to": "2026-12-01",
+ "last_close": 3.9854,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "a881f936bc16e6ee",
+ "saved": "2026-12-04T23:13:57.024516Z"
+}

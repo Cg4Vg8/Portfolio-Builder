@@ -1,0 +1,30 @@
+{
+ "info": {
+  "name": "Legal & General Group Plc",
+  "type": "Stock",
+  "currency": "GBp",
+  "sector": "Financial Services",
+  "industry": "Asset Management",
+  "exchange": "LSE",
+  "country": "United Kingdom"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-05 00:13:30",
+ "last_full_download": "2026-12-05 00:13:30",
+ "full_download_reason": "new ticker",
+ "rows": 9855,
+ "from": "1988-07-01",
+ "to": "2026-12-04",
+ "last_close": 300.79998779296875,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "4b6516fe02c2daa1",
+ "saved": "2026-12-04T23:13:30.922836Z"
+}

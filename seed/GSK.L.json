@@ -1,0 +1,30 @@
+{
+ "info": {
+  "name": "GSK plc",
+  "type": "Stock",
+  "currency": "GBp",
+  "sector": "Healthcare",
+  "industry": "Drug Manufacturers - General",
+  "exchange": "LSE",
+  "country": "United Kingdom"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-05 00:12:44",
+ "last_full_download": "2026-12-05 00:12:44",
+ "full_download_reason": "new ticker",
+ "rows": 9855,
+ "from": "1988-07-01",
+ "to": "2026-12-04",
+ "last_close": 2007.0,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "073e0706e9a010b1",
+ "saved": "2026-12-04T23:12:44.853212Z"
+}

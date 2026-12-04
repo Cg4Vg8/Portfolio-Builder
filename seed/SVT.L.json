@@ -1,0 +1,30 @@
+{
+ "info": {
+  "name": "Severn Trent PLC",
+  "type": "Stock",
+  "currency": "GBp",
+  "sector": "Utilities",
+  "industry": "Utilities - Regulated Water",
+  "exchange": "LSE",
+  "country": "United Kingdom"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-05 00:13:44",
+ "last_full_download": "2026-12-05 00:13:44",
+ "full_download_reason": "new ticker",
+ "rows": 9479,
+ "from": "1989-12-11",
+ "to": "2026-12-04",
+ "last_close": 3368.0,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "7d189044a77a1f57",
+ "saved": "2026-12-04T23:13:44.051277Z"
+}
