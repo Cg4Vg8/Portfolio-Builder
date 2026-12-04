@@ -1,0 +1,317 @@
+"""Cache tab: the stored histories (search, sort, Excel-style filters), editing of
+name / type / currency / sector, update, export and delete."""
+from __future__ import annotations
+
+import io
+import zipfile
+
+import pandas as pd
+import streamlit as st
+
+import cache_store as cs
+import table_tools as tt
+from ui import autofit_columns, euro_note_text, info_editor, show_df, show_euro_note
+
+
+def _reset_portfolio_state():
+    """Drop computed portfolio data so it is not built on deleted tickers."""
+    for k in [k for k in st.session_state if k.startswith("pf_")]:
+        del st.session_state[k]
+
+
+CACHE_SORT_FIELDS = ["Ticker", "Name", "Type", "Sector", "Currency", "Source", "From", "To",
+                     "Rows", "Last close", "Last checked"]
+CACHE_QUICK = {"stale": "Stale", "no_adj": "No Adj Close", "errors": "With errors",
+               "imported": "Imported"}
+CACHE_SORT_DEFAULT = ["Ticker ↑"]
+CACHE_FILTER_COLUMNS = ["Ticker", "Name", "Type", "Sector", "Currency", "Source", "From",
+                        "To", "Rows", "Last close", "Adj Close", "Dividends", "Stale",
+                        "Last checked"]
+
+
+def ticker_list_csv(tickers) -> bytes:
+    """CSV with a single column: 'Ticker' on row 1, then one ticker per row."""
+    return ("\n".join(["Ticker"] + [str(t) for t in tickers]) + "\n").encode("utf-8")
+
+
+def _reset_cache_filters():
+    """Callback: search, quick filters, column filters and sort back to defaults."""
+    st.session_state["cache_search"] = ""
+    st.session_state["cache_quick"] = []
+    st.session_state["cache_sort"] = list(CACHE_SORT_DEFAULT)
+    tt.reset_filters("cache")
+
+
+def cache_base_mask(overview: pd.DataFrame) -> pd.Series:
+    """Search box and quick filters ('Show only')."""
+    ss = st.session_state
+    m = pd.Series(True, index=overview.index)
+    q = (ss.get("cache_search") or "").strip().upper()
+    if q:
+        m &= (overview["Ticker"].str.upper().str.contains(q, regex=False)
+              | overview["Name"].fillna("").str.upper().str.contains(q, regex=False))
+    quick = ss.get("cache_quick") or []
+    if "stale" in quick:
+        m &= overview["Stale"].astype(bool)
+    if "no_adj" in quick:
+        m &= ~overview["Adj Close"].astype(bool)
+    if "errors" in quick:
+        m &= overview["Error"] != ""
+    if "imported" in quick:
+        m &= overview["Source"].str.contains("import", case=False, na=False)
+    return m
+
+
+def _cache_export_payload(selected: list, extended: bool, fmt: str):
+    """(bytes, file name, mime, button label) for the Cache-tab download."""
+    if len(selected) == 1:
+        tk = selected[0]
+        return cs.export_csv_bytes(tk, extended), f"{tk}.csv", "text/csv", f"⬇️ {tk}.csv"
+    if fmt.startswith("ZIP"):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for tk in selected:
+                zf.writestr(f"{tk}.csv", cs.export_csv_bytes(tk, extended))
+        return (buf.getvalue(), "cache_tickers.zip", "application/zip",
+                f"⬇️ ZIP ({len(selected)} files)")
+    price_col = "Adj Close" if extended else "Close"
+    prices = {}
+    for tk in selected:
+        f = cs.export_frame(tk, True)
+        prices[tk] = f[price_col] if price_col in f else f["Close"]
+    prices = pd.DataFrame(prices).sort_index()
+    prices.index.name = "Date"
+    return (prices.to_csv(date_format="%Y-%m-%d").encode("utf-8"),
+            f"cache_{price_col.lower().replace(' ', '_')}_prices.csv", "text/csv",
+            f"⬇️ CSV ({len(selected)} tickers)")
+
+
+def _update_cached(selected: list, imported: set, full: bool, add_ext: bool) -> str:
+    """Refresh the selected tickers from Yahoo; returns a summary message."""
+    done, skipped, failed = [], [], []
+    bar = st.progress(0.0, text="Updating...")
+    for n, tk in enumerate(selected, start=1):
+        if tk in imported:
+            skipped.append(tk)
+        else:
+            try:
+                _df, src = cs.get_data(tk, force=full, extras=add_ext)
+                cs.refresh_info(tk)                 # name, type, currency, sector from Yahoo
+                if _df is None:
+                    failed.append(tk)
+                else:
+                    done.append(f"{tk} ({src})")
+            except Exception as e:
+                failed.append(f"{tk}: {e}")
+        bar.progress(n / len(selected), text=f"Updating... {tk}")
+    msg = []
+    if done:
+        msg.append("Updated: " + ", ".join(done))
+    if skipped:
+        msg.append("Skipped (CSV import, not on Yahoo): " + ", ".join(skipped))
+    if failed:
+        msg.append("Failed: " + ", ".join(failed))
+    return " · ".join(msg) or "Nothing to update."
+
+
+@st.dialog("Confirm deletion")
+def confirm_delete_dialog(tickers: list):
+    n = len(tickers)
+    st.write(
+        f"Delete **{n}** ticker{'s' if n != 1 else ''} from the cache? "
+        "Yahoo tickers can be downloaded again; **CSV-imported histories are lost** "
+        "unless you still have the file."
+    )
+    st.code(", ".join(tickers), language=None)
+    c1, c2 = st.columns(2)
+    if c1.button("🗑️ Delete", type="primary", width="stretch"):
+        for tk in tickers:
+            cs.delete_cached_ticker(tk)
+        _reset_portfolio_state()
+        st.session_state["cache_msg"] = f"Deleted {n} ticker(s): {', '.join(tickers)}"
+        st.session_state.pop("cache_table", None)
+        tt.reset_filters("cache")
+        st.rerun()
+    if c2.button("Cancel", width="stretch"):
+        st.rerun()
+
+
+
+def render():
+    st.write("### Histories saved in cache")
+    # result of the last update / delete: shown below the actions box
+    cache_msg = st.session_state.pop("cache_msg", None)
+    overview = cs.cache_overview()
+    if cache_msg and overview.empty:          # e.g. cache just cleared: no actions box
+        st.success(cache_msg)
+    if overview.empty:
+        st.info("No history saved in cache yet.")
+    else:
+        st.write(f"There are **{len(overview)}** histories in `{cs.CACHE_DIR}`.")
+
+        # --- Search, sort levels and Excel-style filters, applied at once ----------
+        with st.container(border=True):
+            t1, t2 = st.columns([4, 1], vertical_alignment="bottom")
+            t1.text_input("Search", key="cache_search", label_visibility="collapsed",
+                          placeholder="🔍 Search ticker or name…")
+            t2.button("↺ Reset", key="btn_cache_reset", on_click=_reset_cache_filters,
+                      width="stretch", help="Clear search, filters and sort.")
+            levels = tt.sort_widget("cache", CACHE_SORT_FIELDS, CACHE_SORT_DEFAULT)
+            counts = {"stale": int(overview["Stale"].sum()),
+                      "no_adj": int((~overview["Adj Close"].astype(bool)).sum()),
+                      "errors": int((overview["Error"] != "").sum()),
+                      "imported": int(overview["Source"].str.contains(
+                          "import", case=False, na=False).sum())}
+            st.pills("Show only", list(CACHE_QUICK), key="cache_quick", selection_mode="multi",
+                     format_func=lambda k: f"{CACHE_QUICK[k]} · {counts[k]}",
+                     help="Stale: not up to date with the last completed session of its "
+                          "exchange (updated with 🔄 Update).")
+            n_cf = tt.n_active("cache")
+            with st.expander("🔽 Filter by column (as in Excel)"
+                             + (f" — {n_cf} active" if n_cf else ""), expanded=bool(n_cf)):
+                st.caption("One filter per column, combined (AND): choose values for text "
+                           "columns (any of them), a range for numbers and dates, Yes / No "
+                           "for the ticks. Empty = no filter.")
+                filt_cols = CACHE_FILTER_COLUMNS + (
+                    ["Error"] if (overview["Error"] != "").any() else [])
+                by_col, col_active = tt.column_filters(overview, "cache", filt_cols)
+        view = overview[cache_base_mask(overview) & overview.index.isin(by_col.index)]
+        view = tt.apply_sort(view, levels)
+        if not (view["Error"] != "").any():
+            view = view.drop(columns="Error")
+
+        active = []
+        if (st.session_state.get("cache_search") or "").strip():
+            active.append(f"“{st.session_state['cache_search'].strip()}”")
+        active += [CACHE_QUICK[k] for k in st.session_state.get("cache_quick") or []]
+        active += col_active
+        cap_col, list_col = st.columns([3, 1], vertical_alignment="center")
+        cap_col.caption(
+            f"Showing **{len(view)}** of {len(overview)}"
+            + (" · filters: " + ", ".join(active) if active else "")
+            + " · sorted by " + ", then ".join(f"{c} {'↑' if a else '↓'}"
+                                                for c, a in levels)
+            + ". Tick the boxes on the left to select rows."
+        )
+        # the tickers shown, one per row under a "Ticker" header: the same format the
+        # Download ticker(s) tab accepts as a CSV list
+        list_col.download_button(
+            f"⬇️ Ticker list ({len(view)})", data=ticker_list_csv(view["Ticker"]),
+            file_name="cache_tickers.csv", mime="text/csv", key="dl_ticker_list",
+            width="stretch", disabled=view.empty,
+            help="CSV with one column: 'Ticker' on the first row, then one ticker per "
+                 "row — the tickers shown (search and filters applied), in this order. "
+                 "It can be uploaded again in Download ticker(s).")
+        event = show_df(
+            view, hide_index=True, width="stretch",
+            on_select="rerun", selection_mode="multi-row", key="cache_table",
+            column_config=autofit_columns(view, index=False, config={
+                "From": st.column_config.DateColumn(format="YYYY-MM-DD"),
+                "To": st.column_config.DateColumn(format="YYYY-MM-DD"),
+                "Last checked": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm"),
+                "Adj Close": st.column_config.CheckboxColumn(
+                    help="Adj Close (split + dividend adjusted) stored for this ticker"),
+                "Dividends": st.column_config.CheckboxColumn(
+                    help="Dividend history stored for this ticker"),
+                "Stale": st.column_config.CheckboxColumn(
+                    help="Not up to date with the last completed session, or a "
+                         "euro-area history saved by an older version with pre-2002 "
+                         "data (it is re-downloaded from 2002 on Update)"),
+                "Last close": st.column_config.NumberColumn(format="%.2f"),
+                "Rows": st.column_config.NumberColumn(format="%d"),
+            }),
+        )
+        selected_rows = event.selection.rows if event is not None else []
+        selected = [view.loc[i, "Ticker"] for i in selected_rows if i < len(view)]
+
+        with st.expander("✏️ Edit name, type, currency and sector"):
+            st.caption("Your values override Yahoo's and are **never overwritten by "
+                       "updates**. Clear a cell to go back to Yahoo's value. Tick *Save "
+                       "automatically* to save each change at once. Types, "
+                       "currencies and sectors are checked against Yahoo Finance. Only "
+                       "labels: the ticker never changes, so the history keeps updating. "
+                       "The rows follow the filters above.")
+            info_editor(list(view["Ticker"]), "cache")
+        show_euro_note(list(view["Ticker"]), compact=True)
+
+        # --- Actions on the selected rows ------------------------------------
+        n_sel = len(selected)
+        has_sel = n_sel > 0
+        with st.container(border=True):
+            if has_sel:
+                st.markdown(f"**Selected ({n_sel}):** " + ", ".join(selected))
+            else:
+                st.markdown("**No ticker selected** — tick the rows in the table "
+                            "to update, download or delete them.")
+
+            # Row 1: options of each action; row 2: the buttons, aligned
+            o_upd, o_dl, o_del = st.columns(3, gap="medium")
+            with o_upd:
+                st.markdown("**🔄 Update from Yahoo**")
+                full = st.checkbox(
+                    "Full re-download", key="cache_upd_full", disabled=not has_sel,
+                    help="Ignore the cached history and download it again.")
+                add_ext = st.checkbox(
+                    "Add Adj Close & Dividends", value=True, key="cache_upd_ext",
+                    disabled=not has_sel,
+                    help="Also download Adj Close and Dividends for the selected "
+                         "tickers that do not have them yet.")
+            with o_dl:
+                st.markdown("**⬇️ Download CSV**")
+                extended = st.checkbox(
+                    "Include Adj Close & Dividends", value=True, key="cache_dl_ext",
+                    disabled=not has_sel,
+                    help="Off: plain OHLCV. On: also Adj Close and Dividends, "
+                         "for the tickers that have them in the cache.")
+                price_col = "Adj Close" if extended else "Close"
+                fmt = st.radio(
+                    "Format (2+ tickers)",
+                    ["ZIP (one CSV each)", f"Single CSV ({price_col})"],
+                    key="cache_dl_fmt", disabled=n_sel < 2,
+                    help="ZIP: full history of each ticker in its own file. "
+                         "Single CSV: one price column per ticker, side by side.")
+            with o_del:
+                st.markdown("**🗑️ Delete**")
+                st.caption("Removes the selected histories from the cache. Yahoo "
+                           "tickers can be downloaded again; CSV imports are lost.")
+
+            b_upd, b_dl, b_del = st.columns(3, gap="medium")
+            upd_clicked = b_upd.button(
+                f"🔄 Update ({n_sel})", disabled=not has_sel,
+                width="stretch", key="btn_cache_update")
+            if has_sel:
+                data, fname, mime, label = _cache_export_payload(selected, extended, fmt)
+            else:
+                data, fname, mime, label = b"", "cache.csv", "text/csv", "⬇️ Download"
+            b_dl.download_button(
+                label, data=data, file_name=fname, mime=mime, disabled=not has_sel,
+                width="stretch", key="btn_cache_dl")
+            if b_del.button(f"🗑️ Delete ({n_sel})", disabled=not has_sel,
+                            width="stretch", key="btn_cache_del_sel"):
+                confirm_delete_dialog(selected)
+
+            no_ext = [tk for tk in selected
+                      if not overview.set_index("Ticker").at[tk, "Adj Close"]]
+            if extended and no_ext:
+                st.caption("ℹ️ Without Adj Close & Dividends in the cache (exported as "
+                           "OHLCV" + (", Close in the single CSV" if n_sel > 1 else "")
+                           + "): " + ", ".join(no_ext))
+
+            if has_sel:
+                show_euro_note(selected, compact=True)
+
+            if upd_clicked:
+                imported = set(overview.loc[overview["Source"] == "CSV import", "Ticker"])
+                _msg = _update_cached(selected, imported, full, add_ext)
+                _note = euro_note_text(selected)
+                st.session_state["cache_msg"] = _msg + (f"  \n{_note}" if _note else "")
+                st.rerun()
+        if cache_msg:
+            st.success(cache_msg)
+
+        # --- Whole cache (kept apart from the per-selection actions) ----------
+        _, c_clear = st.columns([3, 1])
+        if c_clear.button("🧨 Clear entire cache", width="stretch",
+                          key="btn_cache_clear",
+                          help="Delete every history in the cache (asks for confirmation)."):
+            confirm_delete_dialog(list(overview["Ticker"]))

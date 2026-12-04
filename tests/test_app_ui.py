@@ -17,8 +17,14 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 import cache_store as cs
+from conftest import open_tab
 
-APP = str(Path(__file__).resolve().parents[1] / "ohlcv_app.py")
+ROOT = Path(__file__).resolve().parents[1]
+APP = str(ROOT / "ohlcv_app.py")
+
+
+def src_of(module):
+    return (ROOT / f"{module}.py").read_text(encoding="utf-8")
 NOTE = "Euro-area history"
 
 
@@ -47,6 +53,7 @@ def app(yahoo):
 
 def load(at, tickers, extras=True):
     """Load tickers from the Download ticker(s) tab."""
+    open_tab(at, "Download")
     if not extras:
         at.checkbox(key="single_ext").uncheck()
     at.text_area(key="multi_text").set_value(tickers)
@@ -61,6 +68,7 @@ def test_adj_close_checkbox_is_on_by_default(app):
 
 def test_cache_tab_add_adj_close_is_on_by_default(app):
     load(app, "AAPL")                       # the Cache tab needs a ticker
+    open_tab(app, "Cache")
     assert app.checkbox(key="cache_upd_ext").value is True
 
 
@@ -87,6 +95,7 @@ def test_multiple_tickers_summary_shows_note_and_failures(app):
 
 def test_cache_tab_shows_note(app):
     load(app, "UNI.MI")
+    open_tab(app, "Cache")
     overview = next(d.value for d in app.dataframe if "Stale" in d.value.columns)
     uni = overview.set_index("Ticker").loc["UNI.MI"]
     assert pd.Timestamp(uni["From"]) >= pd.Timestamp("2002-01-01")
@@ -107,6 +116,7 @@ def test_old_cache_file_is_flagged_then_redownloaded_from_2002(yahoo):
     yahoo.calls.clear()
     at = AppTest.from_file(APP, default_timeout=180)
     at.run()
+    open_tab(at, "Cache")
     assert not at.exception and not yahoo.calls
     row = cache_row(at, "UNI.MI")
     assert pd.Timestamp(row["From"]) < pd.Timestamp("2002-01-01") and row["Stale"]
@@ -115,6 +125,7 @@ def test_old_cache_file_is_flagged_then_redownloaded_from_2002(yahoo):
     load(at, "UNI.MI")
     assert yahoo.requests and all(s >= pd.Timestamp("2002-01-01")
                                   for t, s in yahoo.requests if t == "UNI.MI")
+    open_tab(at, "Cache")
     row = cache_row(at, "UNI.MI")
     assert pd.Timestamp(row["From"]) >= pd.Timestamp("2002-01-01") and not row["Stale"]
     assert has_note(at, "UNI.MI")
@@ -122,6 +133,7 @@ def test_old_cache_file_is_flagged_then_redownloaded_from_2002(yahoo):
 
 def test_readme_tab_has_guide_and_backward_adjustment_formula(app):
     assert "📖 README" in [t.label for t in app.tabs]
+    open_tab(app, "README")
     text = " ".join(m.value for m in app.markdown)
     assert "Download ticker(s)" in text and "backward adjustment" in text
     formulas = " ".join(l.value for l in app.latex)
@@ -136,6 +148,7 @@ def test_single_box_for_one_or_many_tickers(app):
     assert not any("Ticker CSV" in l for l in labels)
     assert len(app.radio) == 0 or all(r.key != "single_mode" for r in app.radio)
     assert not app.text_area(key="multi_text").value          # empty by default
+    open_tab(app, "README")
     text = " ".join(m.value for m in app.markdown)
     assert "CSV with one ticker per row" in text            # README
 
@@ -154,13 +167,13 @@ def test_ticker_with_blank_volume_does_not_crash(yahoo):
 
 
 def test_readme_has_cache_section(app):
+    open_tab(app, "README")
     text = " ".join(m.value for m in app.markdown)
     assert "Cache — how it works" in text and "Clear entire cache" in text and "Stale" in text
 
 
 def test_readme_order_adj_close_then_divider_then_cache():
-    src = Path(APP).read_text(encoding="utf-8")
-    readme = src[src.index("# --- Tab: README ---"):]
+    readme = src_of("tab_readme")
     a = readme.index('anchor="readme-adj-close"')
     d = readme.index("st.divider()", a)          # the one after the Adj Close section
     c = readme.index('anchor="readme-cache"')
@@ -168,6 +181,7 @@ def test_readme_order_adj_close_then_divider_then_cache():
 
 
 def test_readme_has_markowitz_section(app):
+    open_tab(app, "README")
     text = " ".join(m.value for m in app.markdown)
     formulas = " ".join(l.value for l in app.latex)
     assert "Markowitz optimization — how it works" in text
@@ -179,6 +193,7 @@ def test_readme_has_markowitz_section(app):
 
 
 def test_readme_documents_fx_conversion(app):
+    open_tab(app, "README")
     formulas = " ".join(l.value for l in app.latex)
     assert r"1 + r^{base}_{i,t} = (1 + r_{i,t})(1 + r^{X}_{t})" in formulas
     assert chr(12) not in formulas                      # no mangled \f escapes
@@ -188,6 +203,8 @@ def test_manual_info_editor_in_download_and_cache_tabs(app):
     load(app, "AAPL")
     labels = [e.label for e in app.expander]
     assert any("Set name, type, currency or sector by hand" in l for l in labels)
+    open_tab(app, "Cache")
+    labels = [e.label for e in app.expander]
     assert any("Edit name, type, currency and sector" in l for l in labels)
     assert not app.exception
 
@@ -195,7 +212,7 @@ def test_manual_info_editor_in_download_and_cache_tabs(app):
 def test_cache_table_columns_are_autofitted():
     """autofit_columns gives each column the width of its longest value."""
     import ast
-    src = Path(APP).read_text(encoding="utf-8")
+    src = src_of("ui")
     fn = next(n for n in ast.parse(src).body
               if isinstance(n, ast.FunctionDef) and n.name == "autofit_columns")
     ns = {"pd": pd, "st": __import__("streamlit")}
@@ -209,7 +226,7 @@ def test_cache_table_columns_are_autofitted():
 
 def test_ticker_column_is_locked_in_info_editor():
     """Regression: the Ticker (editor index) could be edited."""
-    src = Path(APP).read_text(encoding="utf-8")
+    src = src_of("ui")
     body = src[src.index("def info_editor("):src.index("def show_ticker(")]
     assert 'disabled=["Ticker", "Yahoo Finance says"]' in body
     assert "hide_index=True" in body and 'set_index("Ticker")' not in body
@@ -218,6 +235,7 @@ def test_ticker_column_is_locked_in_info_editor():
 
 def test_info_editor_autosave_off_by_default(app):
     load(app, "AAPL")
+    open_tab(app, "Cache")
     boxes = [c for c in app.checkbox if c.key and c.key.startswith("info_autosave_")]
     assert boxes and all(c.value is False for c in boxes)
     assert any(b.key == "btn_save_info_cache" for b in app.button)
@@ -228,22 +246,23 @@ def test_info_editor_autosave_off_by_default(app):
 
 
 def test_readme_has_table_of_contents(app):
+    open_tab(app, "README")
     toc = next(m.value for m in app.markdown if m.value.lstrip().startswith("**Contents**"))
     for anchor in ("readme-download", "readme-adj-close", "readme-cache", "readme-markowitz"):
         assert f"(#{anchor})" in toc
-    src = Path(APP).read_text(encoding="utf-8")
+    src = src_of("tab_readme")
     for anchor in ("readme-download", "readme-adj-close", "readme-cache", "readme-markowitz"):
         assert f'anchor="{anchor}"' in src          # each section heading has its anchor
 
 
 def test_cache_download_includes_adj_close_by_default(app):
     load(app, "AAPL")
+    open_tab(app, "Cache")
     assert app.checkbox(key="cache_dl_ext").value is True
 
 
 def test_cache_message_shown_below_actions_box():
-    src = Path(APP).read_text(encoding="utf-8")
-    tab = src[src.index("# --- Tab: cache ---"):]
+    tab = src_of("tab_cache")
     shown = tab.index("        if cache_msg:\n            st.success(cache_msg)")
     assert tab.index('            if upd_clicked:') < shown < tab.index("# --- Whole cache")
 
@@ -251,7 +270,7 @@ def test_cache_message_shown_below_actions_box():
 def test_force_refresh_is_off_and_next_to_the_extras_checkbox(app):
     box = app.checkbox(key="single_force")
     assert box.value is False and box.label == "Force refresh (ignore cache)"
-    src = Path(APP).read_text(encoding="utf-8")
+    src = src_of("tab_download")
     assert "c_txt, c_csv = st.columns(2" in src                 # tickers left, CSV right
     assert "force = ck2.checkbox(" in src and "want_ext = ck1.checkbox(" in src
 
@@ -262,6 +281,7 @@ def _cache_table(at):
 
 def test_cache_toolbar_filters_and_sort(app, yahoo):
     load(app, "AAPL, MSFT, ENI.MI, ^892400-USD-STRD")
+    open_tab(app, "Cache")
     assert set(_cache_table(app)["Ticker"]) >= {"AAPL", "MSFT", "ENI.MI"}
     # search (ticker or name), applied at once
     app.text_input(key="cache_search").set_value("ms").run()       # ticker or name
@@ -297,6 +317,7 @@ def test_cache_toolbar_filters_and_sort(app, yahoo):
 
 def test_cache_multiple_sort(app, yahoo):
     load(app, "AAPL, MSFT, ENI.MI, UNI.MI, ^892400-USD-STRD")
+    open_tab(app, "Cache")
     app.session_state["cache_sort"] = ["Currency ↓", "Ticker ↑"]
     app.run()
     t = _cache_table(app)
@@ -347,6 +368,7 @@ def test_excel_style_column_filters_unit():
 
 
 def test_readme_has_a_map_of_all_tabs(app):
+    open_tab(app, "README")
     code = " ".join(c.value for c in app.code)
     for tab in ("DOWNLOAD TICKER(S)", "CACHE", "MARKOWITZ OPTIMIZATION", "SAVED PORTFOLIOS",
                 "README", "Calculate frontier", "Efficient frontier", "Data and method",
@@ -361,9 +383,10 @@ def test_readme_has_a_map_of_all_tabs(app):
 
 def test_cache_ticker_list_download_and_round_trip(app):
     load(app, "AAPL, MSFT, ENI.MI")
+    open_tab(app, "Cache")
     btn = next(b for b in app.get("download_button") if b.proto.label.startswith("⬇️ Ticker list"))
-    assert "(4)" in btn.proto.label                     # + ESTR (r_f of the Markowitz tab)
-    src = Path(APP).read_text(encoding="utf-8")
+    assert "(3)" in btn.proto.label     # nothing else downloaded: other tabs did not run
+    src = src_of("tab_cache")
     ns = {}
     exec(src[src.index("def ticker_list_csv("):src.index("def _reset_cache_filters(")], ns)
     data = ns["ticker_list_csv"](["AAPL", "ENI.MI", "MSFT"])
@@ -380,7 +403,7 @@ def test_risk_free_rates_are_cache_histories(app):
     assert "### Risk-free rates" not in [m.value for m in app.markdown]
     import rates
     rates.load_estr()
-    app.run()
+    open_tab(app, "Cache")
     assert not app.exception
     import cache_store as cs
     assert cs.cache_overview().set_index("Ticker").loc["ESTR", "Type"] == "Risk-free"

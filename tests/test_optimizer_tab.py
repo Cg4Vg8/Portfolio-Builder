@@ -11,6 +11,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 import frontier as fr
+from conftest import open_tab
 
 APP = str(Path(__file__).resolve().parents[1] / "ohlcv_app.py")
 
@@ -21,14 +22,16 @@ def app(yahoo, tmp_path, monkeypatch):
     at = AppTest.from_file(APP, default_timeout=300)
     at.run()
     assert not at.exception
-    return at
+    return open_tab(at, "Markowitz")
 
 
 def load(at, tickers):
+    """Load tickers in the Download tab, then come back to the Markowitz tab."""
+    open_tab(at, "Download")
     at.text_area(key="multi_text").set_value(tickers)
     at.button(key="btn_single").click().run()
     assert not at.exception
-    return at
+    return open_tab(at, "Markowitz")
 
 
 def ready(at, titles=("AAPL", "MSFT", "ENI.MI"), fx=True):
@@ -112,12 +115,15 @@ def test_before_calculation_only_inputs_assumptions_and_button(app):
     cap = " ".join(c.value for c in app.caption)
     assert "Long-only, fully invested" in cap and "converted to EUR" in cap
     assert app.radio(key="mk_rf_src").value == "Rate series"
-    assert "€STR, latest value up to the end date" in cap      # downloaded (fake ECB)
+    assert "downloaded from the ECB when you press Calculate" in cap   # nothing downloaded yet
     assert app.button(key="btn_frontier")
     with pytest.raises(KeyError):
         app.number_input(key="mk_ret_num")
     assert not any(m.label == "Estimated annual return" for m in app.metric)
     assert not any(e.label == "Data and method" for e in app.expander)
+    calculate(app).run()                            # Calculate downloads €STR (fake ECB)
+    cap = " ".join(c.value for c in app.caption)
+    assert "€STR, latest value up to the end date" in cap
 
 
 # --- after the calculation --------------------------------------------------------------------
@@ -296,6 +302,7 @@ def test_every_table_is_autofitted(app):
 # --- saved analyses stay readable ---------------------------------------------------------------
 def test_saved_analyses_load_titles_and_period(app, tmp_path):
     load(app, "AAPL, MSFT, USDEUR=X")
+    open_tab(app, "Saved")
     folder = tmp_path / "portfolios"
     folder.mkdir(exist_ok=True)
     (folder / "old_run.json").write_text(json.dumps({
@@ -311,7 +318,7 @@ def test_saved_analyses_load_titles_and_period(app, tmp_path):
     labels = [e.label for e in app.expander]
     assert any("try_1" in lb for lb in labels) and any("old run" in lb for lb in labels)
     assert app.button(key="load_try_1").disabled
-    assert any("Offline replay not possible" in c.value for c in app.caption)
+    assert any("Saved by an earlier version" in c.value for c in app.caption)
     app.button(key="load_old_run").click().run()
     assert not app.exception
     assert app.multiselect(key="mk_assets").value == ["AAPL", "MSFT"]
@@ -370,18 +377,22 @@ def test_selected_table_amounts_shares_csv_and_save(app, tmp_path):
     assert saved["expected_return"] == pytest.approx(p.ret)
     assert saved["allocation"]["capital"] == 10_000.0 and saved["settings"]["mk_base"] == "EUR"
     assert all(v > 0 for v in saved["weights"].values())                   # no zero weights
+    mk_table = table(app, "Actual amount (EUR)")
+    open_tab(app, "Saved")
     assert any("cml point" in e.label for e in app.expander)
     same = [d.value for d in app.dataframe if "Actual amount (EUR)" in d.value.columns]
-    assert len(same) == 2                     # Markowitz tab table + Saved tab table
-    pd.testing.assert_frame_equal(same[0].reset_index(drop=True),
-                                  same[1].reset_index(drop=True), check_dtype=False)
+    assert len(same) == 1                     # the Saved tab table (only the open tab runs)
+    pd.testing.assert_frame_equal(mk_table.reset_index(drop=True),
+                                  same[0].reset_index(drop=True), check_dtype=False)
     assert not [b for b in app.get("download_button") if "Report (JSON)" in str(b.proto)]
     assert any("**Portfolio:** CML α = " in m.value for m in app.markdown)
     assert any("*Load* opens it there" in c.value for c in app.caption)
     assert saved["alpha"] == pytest.approx(p.alpha)
     # load it back from a different state: other titles and another point
+    open_tab(app, "Markowitz")
     app.multiselect(key="mk_assets").set_value(["AAPL", "MSFT"]).run()
     assert "mk_frontier" not in app.session_state
+    open_tab(app, "Saved")
     app.button(key="load_cml_point").click().run()
     assert not app.exception
     assert app.session_state["main_tab"] == "📊 Markowitz optimization"   # tab switched
@@ -395,7 +406,7 @@ def test_selected_table_amounts_shares_csv_and_save(app, tmp_path):
 def test_var_and_cvar_of_the_selected_portfolio(app):
     import numpy as np
     import optimizer_tab as ot
-    import portfolio as pf_
+    import risk as pf_
     calculate(ready(app))
     res = app.session_state["mk_frontier"]
     p = selected(app)

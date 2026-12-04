@@ -1,8 +1,9 @@
 """
 Constituents of the indices shipped with the app (Yahoo symbols).
 
-Their histories are in seed/ and copied into the cache when the app starts, so
-they are there even after a restart that empties the cache (Streamlit Cloud).
+Their histories are in seed/, a read-only layer read in place by cache_store
+(never copied), so they are there even after a restart that empties the cache
+(Streamlit Cloud).
 Lists as of December 2026; rebuild seed/ with tools/build_seed.py after changes.
 """
 SP100 = [

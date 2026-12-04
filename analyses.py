@@ -38,11 +38,6 @@ def save_allocation(name: str, data: dict) -> str:
     return stem
 
 
-def stem_for(name: str) -> str:
-    """File stem save_allocation uses for `name`."""
-    return _slug(name)
-
-
 def list_allocations() -> list:
     """File stems of the saved analyses."""
     return sorted(p.stem for p in portfolios_dir().glob("*.json"))

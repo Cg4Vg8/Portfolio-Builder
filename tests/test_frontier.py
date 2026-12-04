@@ -220,9 +220,9 @@ def test_a_failed_point_is_reported_and_breaks_the_line(monkeypatch):
 
 
 def test_the_tab_does_not_load_the_old_engine():
-    code = ("import sys, optimizer_tab, frontier, replay; "
-            "print(sorted(m for m in ('pipeline', 'backtest', "
-            "'portfolio', 'scipy') if m in sys.modules))")
+    code = ("import sys, optimizer_tab, frontier, risk; "
+            "print(sorted(m for m in ('pipeline', 'backtest', 'replay', 'optimizer', "
+            "'estimators', 'portfolio', 'scipy.stats') if m in sys.modules))")
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True,
                          text=True, check=True)
     assert out.stdout.strip() == "[]"
@@ -289,7 +289,7 @@ def test_risk_free_rate_from_the_cache_or_manual(yahoo):
     assert "latest value up to the end date" in txt
     r, txt = fr.risk_free("USD", end, True, 0.03)                  # ^IRX not on (fake) Yahoo
     assert r.source == "manual" and r.rate == pytest.approx(rates.effective_to_arithmetic(0.03))
-    assert "not available" in txt
+    assert "not in the cache yet" in txt
     r, txt = fr.risk_free("GBP", end, True, 0.03)
     assert r.source == "manual" and "No rate series for GBP" in txt
     r, _ = fr.risk_free("EUR", end, False, 0.04)
@@ -317,12 +317,11 @@ def test_no_long_only_portfolio_lies_left_of_the_frontier():
 def test_capital_market_line_portfolios_two_titles():
     mu, sigma = two_titles()
     f = fr.compute_frontier(mu, sigma, rf=0.02)            # tangency 60/40: 7%, 10%, SR 0.5
-    c = fr.cml_points(f)
-    assert len(c) == fr.N_CML_LEND + fr.N_CML_BORROW - 1
+    c = [fr.cml_point(f, a) for a in (0.0, 0.5, 1.0, 1.6)]
     assert (c[0].alpha, c[0].ret, c[0].vol, c[0].cash) == (0.0, 0.02, 0.0, 1.0)
     one = next(p for p in c if p.alpha == 1.0)
     assert one.weights.to_numpy() == pytest.approx([0.6, 0.4], abs=1e-12) and one.cash == 0
-    half = c[(fr.N_CML_LEND - 1) // 2]
+    half = c[1]
     assert half.alpha == pytest.approx(0.5)
     assert half.weights.to_numpy() == pytest.approx([0.3, 0.2], abs=1e-12)
     assert (half.ret, half.vol, half.cash) == pytest.approx((0.045, 0.05, 0.5), abs=1e-12)
@@ -332,7 +331,7 @@ def test_capital_market_line_portfolios_two_titles():
     for p in c:
         assert p.ret == pytest.approx(0.02 + 0.5 * p.vol, abs=1e-12)   # on μ = r_f + SR σ
         assert p.weights.sum() + p.cash == pytest.approx(1.0, abs=1e-12)
-    assert fr.cml_points(fr.compute_frontier(mu, sigma, rf=0.12)) == []   # no tangency
+    assert fr.compute_frontier(mu, sigma, rf=0.12).tangency is None      # no tangency
 
 
 def test_exact_targets_on_the_cml_and_on_the_frontier():

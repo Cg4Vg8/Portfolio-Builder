@@ -88,12 +88,6 @@ class Allocation:
     cash_weight: float           # remaining cash / value
     mode: str                    # "fractional" | "whole"
 
-    @property
-    def actual_risky_weights(self) -> pd.Series:
-        inv = self.table["Invested"]
-        return inv / inv.sum() if inv.sum() > 0 else inv * 0.0
-
-
 def allocate(weights: pd.Series, prices: pd.Series, capital: float, cash_share: float = 0.0,
              cost_rate: float = 0.0, mode: str = "whole") -> Allocation:
     """Share quantities for the risky weights `weights` (sum 1) with a cash share
@@ -145,13 +139,3 @@ def allocate(weights: pd.Series, prices: pd.Series, capital: float, cash_share: 
     table["Weight difference"] = table["Actual weight"] - table["Target weight"]
     return Allocation(table, capital, cash_share * capital, total_inv, total_cost,
                       remaining, value, remaining / value, mode)
-
-
-def concentration(weights: pd.Series, k: int = 3) -> dict:
-    """Weight of the k largest positions and, for long-only fully invested
-    weights, the effective number of assets 1 / sum w^2 (None otherwise)."""
-    w = weights.astype(float)
-    top = float(w.sort_values(ascending=False).head(k).sum())
-    long_full = (w >= -1e-12).all() and abs(w.sum() - 1) < 1e-6
-    n_eff = float(1.0 / np.sum(w ** 2)) if long_full and np.sum(w ** 2) > 0 else None
-    return {"top": top, "k": k, "n_eff": n_eff}

@@ -15,8 +15,6 @@ recreated at its default (no stale widget state).
 """
 from __future__ import annotations
 
-import datetime
-
 import numpy as np
 import pandas as pd
 import streamlit as st

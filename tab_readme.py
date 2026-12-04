@@ -1,0 +1,450 @@
+"""README tab (imported only when the tab is open)."""
+import streamlit as st
+
+# Map of the app shown in the README: keep it in step with the tabs
+APP_MAP = """\
+PORTFOLIO OPTIMIZER
+│
+├── 🔎 DOWNLOAD TICKER(S)
+│   ├── Tickers: typed and/or a CSV list (one per row)
+│   ├── Also download Adj Close & Dividends (on)
+│   ├── Force refresh — ignore cache (off)
+│   ├── Load
+│   │   ├── One ticker: last day, chart, dividends, history
+│   │   └── Several: loaded / NOT loaded, with the reason
+│   ├── Name, type, currency, sector (checked vs Yahoo)
+│   └── Not on Yahoo Finance? Import CSV histories
+│       └── Ticker from the file name; extras detected
+│
+├── 🗂️ CACHE
+│   ├── Search (ticker or name) · Reset
+│   ├── Sort by: several levels (column ↑ / ↓), as in Excel
+│   ├── Show only: Stale · No Adj Close · Errors · Imported
+│   ├── Filter by column, as in Excel (combined)
+│   ├── Table of the histories (tick rows to select)
+│   ├── ⬇️ Ticker list: CSV, one column (tickers shown)
+│   ├── Edit name, type, currency and sector
+│   └── Actions on the selected rows
+│       ├── 🔄 Update from Yahoo
+│       ├── ⬇️ Download CSV (one file, ZIP or combined)
+│       └── 🗑️ Delete · 🧨 Clear entire cache
+│
+├── 📊 MARKOWITZ OPTIMIZATION
+│   ├── Data
+│   │   ├── Titles from the cache
+│   │   ├── Start date · end date
+│   │   ├── Analysis currency
+│   │   ├── Risk-free rate: series (€STR / ^IRX, downloaded if missing) or manual
+│   │   └── ▶ Calculate frontier (reason shown here if it fails)
+│   ├── Data and method (collapsible)
+│   │   ├── Effective period · common returns · r_f
+│   │   ├── Estimated return, volatility, Sharpe per title
+│   │   └── Annualised covariance matrix
+│   ├── Efficient frontier
+│   │   ├── Zoom: volatility range · return range
+│   │   ├── Risk–return chart: titles · efficient branch · r_f
+│   │   │   · capital market line · global minimum variance
+│   │   │   · max Sharpe (optimal) · selected portfolio
+│   │   ├── Target annual return: bar + typed value (on the CML, starts at max Sharpe)
+│   │   ├── Target annual volatility: bar + typed value (all four in step)
+│   │   └── ↺ Optimal portfolio (max Sharpe)
+│   ├── Selected portfolio
+│   │   ├── Estimated annual return · volatility · Sharpe ratio
+│   │   ├── Capital (default 10,000) · whole / fractional shares
+│   │   ├── Table: title | weight | amount | price | shares
+│   │   │   | actual amount | actual weight (titles held only, total)
+│   │   └── ⬇️ Download this table (CSV)
+│   ├── VaR and CVaR of the selected portfolio
+│   └── Save portfolio (name · 💾 Save) → Saved portfolios
+│       ├── Historical / parametric normal · confidence · horizon (days)
+│       └── In % and in the analysis currency · loss distribution
+│
+├── 💼 SAVED PORTFOLIOS
+│   └── For each saved analysis
+│       ├── Portfolio · expected return · volatility · Sharpe · period
+│       ├── Table as saved: title | weight | amount | price | shares
+│       │   | actual amount | actual weight
+│       ├── ⬇️ Table (CSV)
+│       ├── 🔁 Load (opens it in the Markowitz tab)
+│       └── 🗑️ Delete
+│
+└── 📖 README
+    ├── 1. Map of the app (this tree)
+    ├── 2. Download ticker(s) — how it works
+    ├── 3. Adj Close — backward adjustment
+    ├── 4. Cache — how it works
+    └── 5. Markowitz optimization — how it works
+"""
+
+
+def render():
+    st.write("## 📖 README")
+    st.markdown(
+        """
+**Contents**
+1. [🗺️ Map of the app](#readme-map) — every tab and its sections, as a tree
+2. [🔎 Download ticker(s) — how it works](#readme-download) — downloading one or
+   more tickers, what you see, columns, euro-area tickers, CSV import
+3. [🧮 Adj Close — backward adjustment](#readme-adj-close) — notation, construction,
+   returns, data check
+4. [🗂️ Cache — how it works](#readme-cache) — storage, when data is downloaded again,
+   the Cache tab (filters, update, download, delete, editing name / type / currency /
+   sector)
+5. [📊 Markowitz optimization — how it works](#readme-markowitz) — the four
+   blocks, returns and currency, estimates, the long-only frontier, checks, caveats
+"""
+    )
+    st.subheader("🗺️ Map of the app", anchor="readme-map")
+    st.caption("Every tab and its sections, top to bottom. Details in the sections below.")
+    st.code(APP_MAP, language=None)
+    st.divider()
+
+    st.subheader("🔎 Download ticker(s) — how it works", anchor="readme-download")
+    st.markdown(
+        """
+**Downloading data**
+- Type one or more Yahoo tickers (e.g. `AAPL`, `ENI.MI`, `^GSPC`) separated by
+  commas, spaces or new lines, and/or upload a **CSV with one ticker per row** (first column; a header such as
+  `Ticker` or `Symbol` is skipped): both lists are merged, duplicates removed.
+  Press **Load**. With one ticker its detail is shown directly; with several, the summary lists the tickers downloaded and those **not downloaded, with the
+  reason**: invalid symbol, unknown/delisted ticker, Yahoo rate limit, network
+  error, no data since 2002 (euro-area tickers).
+- **Also download Adj Close & Dividends** (ticked by default): besides OHLCV it
+  downloads *Adj Close* and *Dividends*. Once there, they stay in the cache and
+  are kept up to date. Unticked, only the base **OHLCV** data is downloaded/shown.
+
+**What you see**
+- Metrics of the last completed session: Open, High, Low, Close, Volume (+ Adj Close).
+- Dividends of the last 12 months and number of payments in the history.
+- Chart: **Close** only, or **Close and Adj Close** (2 lines) when ticked.
+- Full history table and a **Download CSV** button.
+
+**Columns**
+| Column | Meaning |
+|---|---|
+| Open / High / Low / Close | daily prices, **adjusted for splits only** |
+| Volume | traded quantity |
+| Adj Close | Close also adjusted for **dividends** (total return) |
+| Dividends | dividend paid on the ex-date, 0 on the other days |
+
+Everything downloaded or imported is kept in the **cache** (see the next section),
+so loading a ticker again is instant unless new sessions are available.
+
+**Euro-area tickers** (`.MI`, `.PA`, `.DE`, `.AS`, `.MC`, …)
+- Their history is requested from Yahoo **from 2002-01-01**: before the euro,
+  Yahoo mixes old-currency dividends (e.g. lire) with euro prices, and Adj Close
+  would turn negative.
+
+**CSV import** (instruments not on Yahoo Finance)
+
+Upload **one or more** files at once. A table lists them: the **Ticker** to save
+each one as (proposed from the file name, editable) and whether the file has
+**Adj Close** / **Dividends** (pre-ticked when found in the header). After
+**Import**, a summary lists the imported files and those that failed, with the reason.
+
+Columns are read **by name first**, so with recognised names the **order does not
+matter**. Names are case-insensitive:
+
+| Column | Accepted names |
+|---|---|
+| Date | `Date`, `Datetime`, `Time`, `Timestamp` (otherwise the first column) |
+| Close | `Close`, `Price` |
+| Open / High / Low / Volume | `Open`, `High`, `Low`, `Volume` |
+| Adj Close | `Adj Close`, `Adj_Close`, `AdjClose`, `Adj Price`, `Adjusted Close` |
+| Dividends | `Dividends`, `Dividend`, `Div` |
+
+- Only the date and **Close** (or `Price`) are required. Missing Open/High/Low are
+  set equal to Close, a missing Volume to 0. Columns with other names are ignored.
+- **No recognised names** (e.g. a header `A,B,C,...`): the **order** is used
+  (Yahoo order) and the number of columns must match the ticked boxes:
+  5 → Open, High, Low, Close, Volume · 6 → Open, High, Low, Close, **Adj Close**,
+  Volume · 7 → Open, High, Low, Close, Adj Close, Volume, **Dividends**.
+- **A single price column**, whatever its name, is treated as Close.
+- **Adj Close / Dividends ticks** in the import table: pre-ticked when the header contains
+  one of the names above. Ticked but missing → error; unticked → the column is ignored.
+- ⚠️ **Mixed headers**: if some columns have recognised names but Close does not
+  (e.g. `Date,Close_EUR,Adj Close`), the order is **not** used as a fallback and the
+  import fails with *"Could not find a 'Close' column"*: rename that column to `Close`.
+"""
+    )
+
+    st.subheader("🧮 Adj Close — backward adjustment", anchor="readme-adj-close")
+    st.markdown(
+        "Notation: $P_t$ is the **closing price** (the *Close* column), $D_t$ the "
+        "**dividend** paid to the holder of one share at $t$ (the *Dividends* "
+        "column), $T$ the **last date** of the sample, and $AP'_t$ the "
+        "**backward-adjusted closing price** (the *Adj Close* column). Splits and "
+        "other mechanical corporate actions are already applied to both $P_t$ and "
+        "$AP'_t$, so the two series differ only in the treatment of dividends."
+    )
+    st.markdown("**1. Construction.** The series is built backward from $T$, "
+                "where it equals the closing price, $AP'_T = P_T$. For "
+                "$t = T-1, \\dots, 0$:")
+    st.latex(r"AP'_t \;=\; P_t \cdot \prod_{\tau=t}^{T}\left(1 - \frac{D_{\tau+1}}{P_\tau}\right),"
+             r"\qquad D_{T+1} = 0")
+    st.markdown("Each dividend multiplies **all earlier prices** by a factor "
+                "$\\left(1 - D_{\\tau+1}/P_\\tau\\right) < 1$, hence")
+    st.latex(r"AP'_t \;\le\; P_t \quad \forall t, \qquad AP'_t = P_t "
+             r"\;\text{ after the last dividend date}")
+    st.markdown("**2. Returns.** With $r^P_t = P_t / P_{t-1} - 1$ the linear "
+                "return on the closing price, the linear return on the "
+                "backward-adjusted price includes the dividend:")
+    st.latex(r"r^{AP'}_t \;=\; \frac{AP'_t}{AP'_{t-1}} - 1 "
+             r"\;=\; \frac{P_t}{P_{t-1} - D_t} - 1 "
+             r"\;=\; \frac{P_t - P_{t-1} + D_t}{P_{t-1} - D_t}")
+    st.markdown("which is very close to the return on the **forward-adjusted** "
+                "price $AP_t = P_t \\prod_{\\tau=0}^{t}\\left(1 + D_\\tau / P_\\tau\\right)$, "
+                "i.e. the closing-price return plus the dividend yield $D_t / P_{t-1}$:")
+    st.latex(r"r^{AP}_t \;=\; r^P_t + \frac{D_t}{P_{t-1}} \;=\; \frac{P_t - P_{t-1} + D_t}{P_{t-1}}")
+    st.markdown(
+        r"""
+**In practice**
+- Today $AP'_T = P_T$; going back in time, Adj Close falls below Close at every dividend.
+- The **Markowitz** tab uses Adj Close (total return); a title without Adj Close in the
+  cache is reported by name, never replaced by Close.
+- **Data check**: a dividend worth half the previous close or more
+  ($D_{\tau+1} \ge 0.5\,P_\tau$) would make the factor $\le 0.5$ (or negative): it is
+  treated as a Yahoo data error, ignored, and Adj Close is rebuilt with the formula
+  above (a warning is shown in the ticker view).
+"""
+    )
+
+    st.divider()
+    st.subheader("🗂️ Cache — how it works", anchor="readme-cache")
+    st.markdown(
+        """
+**Storage**
+- Each ticker is one file `cache/<TICKER>.parquet` (the data) plus
+  `cache/<TICKER>.json` (metadata: rows, first/last date, currency, last check,
+  whether it was imported, data corrections).
+- Base columns are OHLCV; *Adj Close* and *Dividends* only when requested (or
+  present in an imported file), then always kept up to date.
+
+**When data is downloaded again** (any tab, also the Portfolio)
+- **Up to date** (holds the last *completed* session of its exchange) → read from
+  disk, no download. Exchange close times are taken into account; US tickers
+  also skip NYSE holidays.
+- **Missing sessions** → only those days are downloaded and appended.
+- **Yahoo re-adjusted the history** (a split, or a dividend for Adj Close): one
+  overlapping day is compared and, if it changed, the whole history is
+  downloaded again.
+- **Force refresh** (Download ticker(s) tab, next to *Also download Adj Close & Dividends*, off by default) → the whole history of the tickers being loaded is downloaded again.
+- **Never refreshed**: CSV-imported histories (they are not on Yahoo).
+- A file that cannot be read (corrupt) is rebuilt with a fresh download.
+- If Yahoo has nothing new for a session (e.g. an unlisted holiday), it is not
+  asked again for an hour.
+
+**The Cache tab**
+| Column | Meaning |
+|---|---|
+| Ticker / Name | symbol; name (from Yahoo, editable) |
+| Type / Sector | Stock, ETF, Fund, Index, Currency, Crypto, …; sector for stocks (from Yahoo, editable) |
+| Source | *Yahoo* or *CSV import* |
+| Currency | trading currency (from Yahoo or the symbol, editable) |
+| From / To / Rows | first and last date, number of daily rows |
+| Last close | last Close in the cache |
+| Adj Close / Dividends | ✓ if those optional columns are stored |
+| Stale | ✓ if not up to date with the last completed session, or a euro-area history saved by an older version with pre-2002 data |
+| Last checked | last time the ticker was checked against Yahoo |
+
+- **Filter & sort**: text search, source, last-date range, only stale; sort by
+  any column (or click a header). **Reset filters** restores the defaults.
+- Tick rows in the table to select them, then:
+  - **🔄 Update from Yahoo** — refresh the selected tickers (*Full re-download*
+    to rebuild them; *Add Adj Close & Dividends*, ticked by default, to add the
+    optional columns). CSV imports are skipped.
+  - **⬇️ Download CSV** — one ticker → its CSV; several → a ZIP with one CSV
+    each, or a single CSV with one price column per ticker. *Include Adj Close &
+    Dividends* adds those columns (Adj Close prices in the single CSV).
+  - **🗑️ Delete** — remove the selected histories (asks for confirmation).
+- **✏️ Edit name, type, currency and sector** (expander below the table, for the
+  rows shown by the filters; save with *💾 Save changes*, or tick *Save
+  automatically*, off by default): your values override Yahoo's and are kept when the
+  ticker is updated; clear a cell to go back to Yahoo's value. Use it e.g. to give
+  `^892400-USD-STRD` a name, or to set the currency of an imported fund (needed for
+  the currency conversion). Only labels: the ticker does not change, so the history
+  keeps updating from Yahoo.
+- Name, type, currency and sector are downloaded from Yahoo with the history
+  (sector and industry for stocks); **Update** downloads them again.
+- **🧨 Clear entire cache** deletes everything (asks for confirmation).
+- Euro-area tickers are flagged with a note (history from 2002-01-01).
+"""
+    )
+
+    st.divider()
+    st.subheader("📊 Markowitz optimization — how it works", anchor="readme-markowitz")
+    st.markdown(
+        r"""
+**The question.** Given the titles you choose, which fully invested, long-only
+portfolio has the lowest estimated risk, and how much more risk must you accept
+for a higher estimated return?
+
+**One page, four blocks**
+1. **Data** — titles from the cache (exchange rates and indices are not titles),
+   start and end date (default: the last 5 years), analysis currency (default
+   EUR), **risk-free rate** (the latest value up to the end date of the rate
+   series — €STR from the ECB for EUR, ^IRX from Yahoo for USD, downloaded when
+   missing and kept in the cache — or a manual rate) and
+   **Calculate frontier**, which estimates the parameters and computes the whole
+   frontier and the optimal portfolio in one step. If the data cannot be used,
+   the title and the problem are shown right there.
+2. **Efficient frontier** — risk–return chart (x = estimated annual volatility,
+   y = estimated annual return, both in %): the single titles (name on hover),
+   the efficient branch, $r_f$ and the **capital market line**, the global
+   minimum-variance portfolio, the **optimal (maximum Sharpe ratio)** portfolio
+   and the selected one. Two bars move the selected portfolio **along the
+   capital market line** — **target annual return** and **target annual
+   volatility** — and next to each a box takes an exact value (4 decimals); the
+   four stay in step, and the point for a typed value is exact. They start at the
+   optimal portfolio (↺ goes back to it);
+   to its left part of the capital is lent at $r_f$, to its right it is borrowed
+   at $r_f$. A title with an estimated
+   volatility below 1% (e.g. a money-market ETF) is flagged: it behaves almost
+   like a risk-free asset, so the low end of the frontier looks like a straight
+   line from it rather than a curve.
+3. **Selected portfolio** — estimated annual return, volatility and Sharpe
+   ratio; table of the titles held (zero weights are not listed) and of the
+   part at $r_f$, largest first, with the total: weight, amount for the capital
+   (default 10,000 in the analysis currency), end-date price, shares (whole by
+   default) and the actual amounts and weights they give; download it as CSV.
+5. **VaR and CVaR** — of the selected portfolio, on the daily
+   returns of the sample: historical simulation or parametric normal,
+   confidence 90 / 95 / 99%, horizon in days (overlapping h-day returns or
+   1-day × √h), in % and as an amount of the capital, with the loss
+   distribution. VaR = loss not exceeded at that confidence; CVaR = average
+   loss beyond it. **Save portfolio** (at the end) stores the selected
+   portfolio in *Saved portfolios*.
+4. **Data and method** (collapsible) — effective period and number of common
+   returns, estimated return and volatility of each title, annualised covariance
+   matrix, formulas and assumptions.
+
+Changing titles, period, currency or risk-free rate discards the frontier
+(press *Calculate frontier* again); moving the target only picks a point
+already computed.
+"""
+    )
+    st.markdown("**Formulas and assumptions** (summary; details below)")
+    st.markdown("The expected return of each title is **estimated** from the historical "
+                "(arithmetic) mean of its daily returns: an estimate from the past, not a "
+                "forecast. Variance and volatility are estimated from the same returns; "
+                "volatility is the square root of the variance.")
+    st.latex(r"r_{i,t} = \frac{P_{i,t}}{P_{i,t-1}} - 1")
+    st.latex(r"\mu_i = 252\cdot\frac{1}{T}\sum_{t=1}^{T} r_{i,t}")
+    st.latex(r"\Sigma_{ij} = 252\cdot\frac{1}{T-1}\sum_{t=1}^{T}"
+             r"(r_{i,t}-\bar r_i)(r_{j,t}-\bar r_j)")
+    st.latex(r"\mu_p = w^\top\mu \qquad \sigma_p^2 = w^\top\Sigma w \qquad "
+             r"\sigma_p = \sqrt{w^\top\Sigma w}")
+    st.latex(r"SR_p = \frac{\mu_p - r_f}{\sigma_p}")
+    st.latex(r"\text{GMV:}\quad \min_w\ w^\top\Sigma w \quad \text{s.t.}\quad "
+             r"\sum_i w_i = 1,\ w_i \ge 0")
+    st.latex(r"\text{Target } m:\quad \text{the same and } w^\top\mu = m,"
+             r"\qquad m \in [\mu_{GMV},\ \max_i \mu_i]")
+    st.latex(r"\text{Max Sharpe:}\quad \max_w \frac{w^\top\mu - r_f}{\sqrt{w^\top\Sigma w}}"
+             r"\quad \text{s.t.}\quad \sum_i w_i = 1,\ w_i \ge 0")
+    st.latex(r"\iff\quad \min_y\ y^\top\Sigma y \quad \text{s.t.}\quad "
+             r"(\mu - r_f 1)^\top y = 1,\ y \ge 0, \qquad w = \frac{y}{1^\top y}")
+    st.latex(r"\text{Capital market line:}\quad \mu = r_f + SR^{*}\,\sigma")
+    st.latex(r"\text{On it:}\quad w = \alpha\,w^{*},\quad \text{cash} = 1 - \alpha,\quad "
+             r"\mu_p = r_f + \alpha\,(\mu^{*} - r_f),\quad \sigma_p = \alpha\,\sigma^{*}")
+    st.markdown(
+        """
+- **Selected portfolio**: it moves along the capital market line — α in the
+  max-Sharpe portfolio w* and 1 − α at r_f: lending for α < 1, borrowing at r_f
+  for α > 1, up to the highest estimated return of the titles. Without a
+  max-Sharpe portfolio it moves along the efficient frontier instead.
+- **Prices**: Adjusted Close (total return) from the local cache, converted to the
+  analysis currency with the exchange rate of each date (latest past value, at most
+  7 days old); only the dates on which every title has a price are used, so every
+  return compares the same two dates for all titles. Nothing is filled or replaced
+  by Close.
+- **Frontier**: 51 points from the global minimum-variance portfolio to the highest
+  estimated return, plus the max-Sharpe portfolio; the last point is the
+  minimum-variance combination of the titles sharing max μ.
+- **Max Sharpe**: exists only if some title has an estimated return above r_f; it is
+  solved exactly through the convex problem in y above.
+- **Checks on every point**: finite weights, |Σw − 1| ≤ 1e-9, wᵢ ≥ −1e-12,
+  |wᵀμ − m| ≤ 1e-9; return and volatility recomputed from the weights. Σ is used as
+  estimated, never modified.
+- **Not modelled**: short selling, transaction costs, other constraints. The capital
+  market line assumes lending and borrowing at r_f. μ and Σ are noisy estimates: the
+  frontier describes the past sample.
+"""
+    )
+    st.markdown("**Returns.** Adjusted Close prices $P_{i,t}$ (total return) from the local "
+                "cache are converted into the analysis currency and aligned on the dates on "
+                "which **every** title has a price, so each return compares the same two dates "
+                "for all titles. Nothing is filled, and Close is never used in place of a "
+                "missing Adjusted Close:")
+    st.latex(r"r_{i,t} = \frac{P_{i,t}}{P_{i,t-1}} - 1")
+    st.markdown(r"**Currency conversion.** A price in currency $c$ is converted with the "
+                r"daily rate $X_t$ (units of the analysis currency per 1 $c$, Yahoo symbol "
+                r"`cBASE=X`, e.g. `USDEUR=X`; else the inverse or a cross through USD), taken "
+                r"from the cache as of each date (latest past value, at most 7 days old), so "
+                r"the return includes the exchange-rate return:")
+    st.latex(r"P^{base}_{i,t} = P_{i,t}\,X_t \quad\Longrightarrow\quad "
+             r"1 + r^{base}_{i,t} = (1 + r_{i,t})(1 + r^{X}_{t})")
+    st.markdown("A title with an unknown currency or without the exchange rate in the cache "
+                "stops the calculation, with the symbol to download.")
+    st.markdown(r"**Estimates.** With the $T \times n$ panel $R$ of daily returns, "
+                r"annualised once (×252), as decimals:")
+    st.latex(r"\mu = 252\cdot\frac{R^\top 1_T}{T}, \qquad "
+             r"\Sigma = 252\cdot\frac{Y^\top Y}{T-1},\quad Y = R - 1_T\,\bar r^\top")
+    st.markdown("The expected return $\\mu_i$ is **estimated** from the historical mean of "
+                "daily returns — an estimate from the past, not a forecast. For weights $w$:")
+    st.latex(r"\mu_p = w^\top\mu \quad\text{(estimated return)}, \qquad "
+             r"\sigma_p^2 = w^\top\Sigma w \quad\text{(variance)}, \qquad "
+             r"\sigma_p = \sqrt{w^\top\Sigma w} \quad\text{(volatility)}")
+    st.markdown("**The frontier.** First the global minimum-variance portfolio (GMV); then, "
+                r"for targets $m$ from $\mu_{GMV}$ to $\max_i \mu_i$ (the highest return a "
+                "long-only, fully invested portfolio can reach):")
+    st.latex(r"\min_w\ w^\top\Sigma w \quad\text{s.t.}\quad \sum_i w_i = 1,\quad w_i \ge 0"
+             r"\qquad\text{and, for a target, }\ w^\top\mu = m")
+    st.markdown(r"**The optimal portfolio.** With the risk-free rate $r_f$ (converted to "
+                r"the scale of $\mu$: $((1 + r_{eff})^{1/252} - 1)\times 252$) the optimal "
+                "portfolio maximises the Sharpe ratio. It is computed exactly through an "
+                "equivalent convex problem, and the capital market line joins $r_f$ to it:")
+    st.latex(r"\max_w \frac{w^\top\mu - r_f}{\sqrt{w^\top\Sigma w}}\ \text{s.t.}\ "
+             r"\sum_i w_i = 1,\ w_i \ge 0 \iff \min_y\ y^\top\Sigma y\ \text{s.t.}\ "
+             r"(\mu - r_f 1)^\top y = 1,\ y \ge 0,\quad w = \frac{y}{1^\top y}")
+    st.latex(r"\mu = r_f + SR^{*}\,\sigma \qquad SR^{*} = "
+             r"\frac{\mu_{p^*} - r_f}{\sigma_{p^*}}")
+    st.markdown("It exists only when some title has an estimated return above $r_f$; "
+                "otherwise the page says so and shows the frontier alone.")
+    st.markdown(
+        r"""
+Only the efficient branch (targets above the GMV return) is drawn. With the
+long-only constraint the titles held change along the frontier, so every point
+is solved as its own constrained problem (51 points). At the top end, if several
+titles share the highest return, the point is their minimum-variance combination.
+
+**Checks.** Each point is solved with SciPy SLSQP or, along the frontier, from
+the titles held at the previous point, and polished by solving the optimality
+(KKT) conditions exactly; it is accepted only if the weights are finite, sum to 1
+within $10^{-9}$, are $\ge 0$ and meet the target within $10^{-9}$. Return and
+volatility are recomputed from the weights. A point that fails is reported and
+the line is interrupted there. If all titles have the same estimated return the
+frontier is the GMV alone (the selector has a single value). Perfectly
+correlated or identical titles make $\Sigma$ singular: it is not modified, and
+the weights are flagged as one of several equivalent solutions.
+
+**Caveats**
+- $\mu$ and $\Sigma$ are noisy estimates from the sample: the frontier describes
+  the past, not the future, and the weights of high-return points are usually
+  concentrated in few titles.
+- No short selling, costs or other constraints are modelled; the capital market
+  line assumes lending and borrowing at $r_f$.
+- Euro-area histories start in 2002, so does the common sample if one is included.
+
+**Saved portfolios.** Analyses saved by earlier versions of this tab stay
+readable: results, export, and *Load* to recompute their frontier here.
+
+**Data storage and speed.** The shipped histories (S&P 100, DAX 40, FTSE MIB
+40, exchange rates, €STR and ^IRX) are read in place from the read-only `seed/`
+folder; everything you download or edit goes to `cache/`, which takes priority.
+Deleting a shipped ticker hides it (a tombstone in `cache/`), loading it again
+brings it back. Opening the app reads nothing from the network and only the open
+tab runs; the risk-free series is updated, if older than a week, when you press
+*Calculate frontier*. Long price charts are thinned for drawing only: tables and
+every calculation use all the data.
+"""
+    )

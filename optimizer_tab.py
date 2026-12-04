@@ -23,6 +23,7 @@ import streamlit as st
 
 import frontier as fr
 from cache_store import cached_tickers, display_name
+from ui import show_df
 
 TAB_TITLE = "Markowitz optimization"
 DEFAULT_YEARS = 5
@@ -105,9 +106,9 @@ def _data_block(titles: list):
         r1, r2 = st.columns([2, 1.2])
         src = r1.radio("Risk-free rate", RF_SOURCES, key="mk_rf_src", horizontal=True,
                        help="Rate series: EUR → €STR (ECB), USD → ^IRX (13-week T-bill), the "
-                            "latest value on or before the end date; downloaded when missing "
-                            "and kept in the cache. Other currencies, or a series that cannot "
-                            "be downloaded: the manual rate.")
+                            "latest value on or before the end date, from the cache "
+                            "(updated by *Calculate frontier* when missing or older than a "
+                            "week). Other currencies, or no series: the manual rate.")
         manual = r2.number_input("Manual rate (% p.a., effective)", value=2.0, step=0.25,
                                  format="%.2f", key="mk_rf", disabled=src != "Manual")
         rf, rf_txt = fr.risk_free(base, end, src == RF_SOURCES[0], manual / 100.0)
@@ -137,6 +138,9 @@ def _data_block(titles: list):
         if st.button("Calculate frontier", type="primary", key="btn_frontier",
                      disabled=len(selected) < 2):
             st.session_state.pop("mk_loaded", None)
+            if src == RF_SOURCES[0]:          # explicit action: a stale rate series is updated
+                rf, rf_txt = fr.risk_free(base, end, True, manual / 100.0, download=True)
+                sig = sig[:4] + (rf.source, round(rf.rate, 12))
             _calculate(list(selected), start, end, base, rf, rf_txt, sig)
         elif auto is not None and len(selected) >= 2:
             _calculate(list(selected), start, end, base, rf, rf_txt, sig)
@@ -256,6 +260,7 @@ def chart_extent(front: fr.Frontier, names: dict) -> tuple:
 def frontier_chart(front: fr.Frontier, k: int, names: dict, sel=None, x_dom=None, y_dom=None):
     """x_dom / y_dom: zoomed axis ranges (decimals); marks outside are clipped."""
     import altair as alt
+
     from charts import _white
     titles, line, marks, cml = chart_frames(front, k, names, sel)
     color = alt.Color("Kind:N", scale=alt.Scale(domain=KINDS, range=COLORS),
@@ -463,7 +468,6 @@ def saved_report(res: dict, p, sel_kind: str, capital: float, alloc,
 
 
 TOL_KIND = 1e-9                      # alpha / return closer than this: the named point
-SEL_KEYS = ("mk_ret_bar", "mk_ret_num", "mk_vol_bar", "mk_vol_num")
 
 
 def _space(front: fr.Frontier) -> dict:
@@ -547,7 +551,7 @@ def _kind(front: fr.Frontier, sp: dict, p) -> str:
 
 
 @st.fragment
-def _results(ctx):
+def _results():
     """Efficient frontier + selected portfolio. The bars and the typed targets
     rerun only this block: on the capital market line the point is exact
     (alpha from the target), on the frontier it is solved for the exact target."""
@@ -577,8 +581,8 @@ def _results(ctx):
              if on_cml else "on the efficient frontier")
     if len(front.ok_points) > 1:
         (r0, r1), (v0, v1) = sp["ret"], sp["vol"]
-        fl = lambda v: np.floor(v * 1e4) / 100                         # noqa: E731
-        ce = lambda v: np.ceil(v * 1e4) / 100                          # noqa: E731
+        fl = lambda v: np.floor(v * 1e4) / 100
+        ce = lambda v: np.ceil(v * 1e4) / 100
         b1, b2 = st.columns([4, 1.3], vertical_alignment="bottom")
         b1.slider("Target annual return (estimated, %)", float(fl(r0)), float(ce(r1)),
                   step=0.01, key="mk_ret_bar", on_change=_on_target, args=("mk_ret_bar",),
@@ -612,7 +616,7 @@ def _results(ctx):
                        step=0.1, key=f"mk_zoom_y_{tag}", help="Range of the y axis.")
         st.altair_chart(frontier_chart(front, 0, names, p, x_dom=(zx[0] / 100, zx[1] / 100),
                                        y_dom=(zy[0] / 100, zy[1] / 100)),
-                        use_container_width=True, theme=None)
+                        width="stretch", theme=None)
         flat = fr.near_riskless(front.mu, front.sigma)
         if flat:
             st.info("Almost riskless title(s): " + ", ".join(
@@ -672,8 +676,7 @@ def _results(ctx):
                            "one share at a time where the gap is largest while cash allows). "
                            "Off: fractional shares, actual = target.")
     tab, alloc, alloc_note = weights_table(p, names, capital, res.get("prices"), whole, base)
-    cur = f" ({base})"
-    ctx.show_df(tab, hide_index=True, use_container_width=True,
+    show_df(tab, hide_index=True, width="stretch",
                 column_config=table_config(tab, whole))
     st.download_button("⬇️ Download this table (CSV)", tab.to_csv(index=False).encode("utf-8"),
                        file_name="selected_portfolio.csv", mime="text/csv",
@@ -684,7 +687,7 @@ def _results(ctx):
     ep = res.get("prices")
     if alloc is not None:
         d = ep.table["Date"].max() if ep is not None and not ep.table.empty else None
-        notes.append(f"Shares at the Close of the last date ≤ the end of the sample"
+        notes.append("Shares at the Close of the last date ≤ the end of the sample"
                      + (f" ({pd.Timestamp(d).date()})" if d is not None else "")
                      + f", converted to {base}; no transaction costs. Actual weight = actual "
                        "amount / capital.")
@@ -707,7 +710,7 @@ def _results(ctx):
     st.subheader("Save portfolio")
     s1, s2 = st.columns([3, 1], vertical_alignment="bottom")
     name = s1.text_input("Portfolio name", key="mk_save_name", placeholder="e.g. max_sharpe_5y")
-    if s2.button("💾 Save portfolio", key="btn_save_portfolio", use_container_width=True):
+    if s2.button("💾 Save portfolio", key="btn_save_portfolio", width="stretch"):
         import analyses
         if not name.strip():
             st.warning("Enter a name first.")
@@ -729,28 +732,28 @@ def portfolio_daily_returns(R: pd.DataFrame, p, rf: float | None) -> pd.Series:
 
 def _var_block(res: dict, p, capital: float):
     """VaR and CVaR of the selected portfolio (historical or parametric normal)."""
-    import portfolio as pf
+    import risk
     from charts import show, var_histogram
     st.subheader("VaR and CVaR")
     base = res["panel"].base
     v1, v2, v3, v4 = st.columns([1.3, 0.8, 0.8, 1.4])
-    method = v1.radio("Method", list(pf.VAR_METHODS.values()), key="mk_var_method",
+    method = v1.radio("Method", list(risk.VAR_METHODS.values()), key="mk_var_method",
                       help="Historical: the empirical loss quantile of the sample. Parametric "
                            "normal: from the mean and standard deviation of the daily returns.")
     conf = v2.selectbox("Confidence", ["90%", "95%", "99%"], index=1, key="mk_var_conf")
     h = int(v3.number_input("Horizon (days)", min_value=1, max_value=250, value=1, step=1,
                             key="mk_var_h"))
-    hm_lbl = v4.radio("Multi-day", list(pf.HORIZON_METHODS.values()), key="mk_var_hm",
+    hm_lbl = v4.radio("Multi-day", list(risk.HORIZON_METHODS.values()), key="mk_var_hm",
                       disabled=h == 1)
-    meth = next(k for k, v in pf.VAR_METHODS.items() if v == method)
-    hm = next(k for k, v in pf.HORIZON_METHODS.items() if v == hm_lbl)
+    meth = next(k for k, v in risk.VAR_METHODS.items() if v == method)
+    hm = next(k for k, v in risk.HORIZON_METHODS.items() if v == hm_lbl)
     r = portfolio_daily_returns(res["panel"].R, p, res["frontier"].rf)
     if r.std() <= 0:
         st.info("The selected portfolio has no risk (only the risk-free asset): VaR and CVaR "
                 "are zero.")
         return
     try:
-        v = pf.var_report(r, float(conf.rstrip("%")) / 100, h, meth, hm)
+        v = risk.var_report(r, float(conf.rstrip("%")) / 100, h, meth, hm)
     except ValueError as e:
         st.warning(str(e))
         return
@@ -773,7 +776,7 @@ def _var_block(res: dict, p, capital: float):
 
 
 # --- 4. data and method -----------------------------------------------------------------------------
-def _method(res: dict, ctx):
+def _method(res: dict):
     panel, front, names = res["panel"], res["frontier"], res["names"]
     with st.expander("Data and method", expanded=False):
         R = panel.R
@@ -798,12 +801,12 @@ def _method(res: dict, ctx):
             "Sharpe ratio": (front.mu.to_numpy(float) - front.rf) / np.where(vol > 0, vol,
                                                                              np.nan)})
         st.write("**Estimated return and volatility per title**")
-        ctx.show_df(per, hide_index=True, use_container_width=True, column_config={
+        show_df(per, hide_index=True, width="stretch", column_config={
             **{c: st.column_config.NumberColumn(format="percent")
                for c in ("Estimated annual return", "Estimated annual volatility")},
             "Sharpe ratio": st.column_config.NumberColumn(format="%.2f")})
         st.write("**Annualised covariance matrix Σ**")
-        ctx.show_df(front.sigma, use_container_width=True, column_config={
+        show_df(front.sigma, width="stretch", column_config={
             c: st.column_config.NumberColumn(format="%.6f") for c in front.sigma.columns})
         st.caption("Decimals per year (return²); the diagonal holds the estimated annual "
                    "variances σᵢ², whose square roots are the volatilities above.")
@@ -820,8 +823,7 @@ def _method(res: dict, ctx):
 
 
 # --- the tab -----------------------------------------------------------------------------------------
-def render(ctx):
-    """ctx: show_df (and, unused here, edit_df, fail_reason, show_euro_note, force)."""
+def render():
     st.write(f"### 📊 {TAB_TITLE}")
     st.caption("Which portfolio of these titles has the lowest estimated risk, how much more "
                "risk buys a higher estimated return, and which one is optimal for the "
@@ -838,5 +840,5 @@ def render(ctx):
     res = st.session_state.get("mk_frontier")
     if res is None:
         return
-    _method(res, ctx)
-    _results(ctx)
+    _method(res)
+    _results()

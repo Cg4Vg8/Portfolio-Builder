@@ -52,9 +52,3 @@ def test_end_prices_use_last_close_and_past_fx_only():
     assert "UK" in stale.missing                                       # 9 days old: refused
     later = al.end_prices(close, idx[2], {"UK": "GBp"}, "EUR", rates.get)
     assert later.table.loc["UK", "Price"] == pytest.approx(502 * 0.01 * 1.2)
-
-
-def test_concentration():
-    c = al.concentration(pd.Series({"A": 0.5, "B": 0.3, "C": 0.1, "D": 0.1}))
-    assert c["top"] == pytest.approx(0.9) and c["n_eff"] == pytest.approx(1 / 0.36)
-    assert al.concentration(pd.Series({"A": 1.2, "B": -0.2}))["n_eff"] is None

@@ -54,9 +54,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-import estimators as est
 import fx
-import optimizer as op
 import rates
 
 PPY = 252                 # trading days per year (annualisation, applied once)
@@ -115,8 +113,8 @@ def is_title(ticker: str) -> bool:
 def cache_rate(symbol: str):
     """FX Close from the local cache (None if not cached). Nothing is downloaded."""
     import cache_store as cs
-    df, _ = cs.load_cache(symbol)
-    return None if df is None or df.empty else df["Close"]
+    c = cs.load_column(symbol, "Close")
+    return None if c is None or c.empty else c
 
 
 def load_adjusted(tickers: list):
@@ -124,16 +122,15 @@ def load_adjusted(tickers: list):
     from the local cache."""
     import cache_store as cs
     cols, ccys, problems = {}, {}, {}
-    for t in tickers:
-        df, _ = cs.load_cache(t)
-        if df is None or df.empty:
-            problems[t] = "no history in the cache"
-            continue
-        if "Adj Close" not in df or not df["Adj Close"].notna().any():
-            problems[t] = ("no Adjusted Close in the cache (download it with 'Also download "
+    for t in tickers:                 # only the Adj Close column is read from each file
+        adj = cs.load_column(t, "Adj Close")
+        if adj is None or not adj.notna().any():
+            dates = cs.load_dates(t)
+            problems[t] = ("no history in the cache" if dates is None or not len(dates) else
+                           "no Adjusted Close in the cache (download it with 'Also download "
                            "Adj Close & Dividends'); Close is not used instead")
             continue
-        cols[t] = df["Adj Close"]
+        cols[t] = adj
         ccys[t] = cs.ticker_currency(t)
     prices = pd.DataFrame(cols).sort_index() if cols else pd.DataFrame()
     return prices, ccys, problems
@@ -213,7 +210,8 @@ def prepare_returns(prices: pd.DataFrame, currencies: dict, base: str, load_rate
                                                        .sort_values(ascending=False).items())
                      + "), e.g. different market holidays: they are left out for every title, "
                      "never filled, so the return across such a gap spans more than one day.")
-    R = op.returns_panel(common)
+    # linear returns between consecutive common dates; missing prices are never filled
+    R = common.sort_index().pct_change(fill_method=None).dropna(how="any")
     fx_tab = info[["Currency", "FX rate"]].copy()
     return Panel(prices=common, R=R, base=base, requested=(start, end), fx=fx_tab, notes=notes)
 
@@ -229,36 +227,49 @@ def build_panel(tickers: list, start, end, base: str) -> Panel:
 def eligible_assets(tickers: list, start, end, bench: str = "") -> tuple:
     """(titles with at least MIN_OBS_DEFAULT cached prices in [start, end] and a
     history covering it, {other ticker: reason}). Used for the default selection
-    only: every title stays selectable."""
+    only: every title stays selectable. The metadata (type, first and last date,
+    rows) rule most tickers out at once; for the others only the dates are read
+    to count the prices in the period exactly."""
     import cache_store as cs
     eligible, excluded = [], {}
     tol = pd.Timedelta(days=COVER_TOL_DAYS)
+    start = pd.Timestamp(start) if start is not None else None
+    end = pd.Timestamp(end) if end is not None else None
     for t in tickers:
         if t == bench:
             continue
         typ = cs.asset_info(t)["type"]
-        if typ == "Currency":
-            excluded[t] = "currency"
+        if typ in ("Currency", "Risk-free"):
+            excluded[t] = "currency" if typ == "Currency" else "risk-free rate"
             continue
         if typ == "Index":
             excluded[t] = "index (not investable; can be the benchmark)"
             continue
-        df, _ = cs.load_cache(t)
-        if df is None or df.empty:
+        meta = cs._read_meta_ro(t)
+        first, last = pd.to_datetime(meta.get("from")), pd.to_datetime(meta.get("to"))
+        if pd.notna(first) and pd.notna(last):          # metadata: no file read
+            if start is not None and first > start + tol:
+                excluded[t] = f"not enough data: starts {first.date()}, after the start date"
+                continue
+            if end is not None and last < end - tol:
+                excluded[t] = f"not enough data: ends {last.date()}, before the end date"
+                continue
+        idx = cs.load_dates(t)
+        if idx is None or not len(idx):
             excluded[t] = "no data"
             continue
-        idx = df.index
+        first, last = idx.min(), idx.max()
         if start is not None:
-            idx = idx[idx >= pd.Timestamp(start)]
+            idx = idx[idx >= start]
         if end is not None:
-            idx = idx[idx <= pd.Timestamp(end)]
+            idx = idx[idx <= end]
         if len(idx) < MIN_OBS_DEFAULT:
             excluded[t] = (f"not enough data: {len(idx)} days in the period, "
-                           f"from {df.index.min().date()}")
-        elif start is not None and df.index.min() > pd.Timestamp(start) + tol:
-            excluded[t] = f"not enough data: starts {df.index.min().date()}, after the start date"
-        elif end is not None and df.index.max() < pd.Timestamp(end) - tol:
-            excluded[t] = f"not enough data: ends {df.index.max().date()}, before the end date"
+                           f"from {first.date()}")
+        elif start is not None and first > start + tol:
+            excluded[t] = f"not enough data: starts {first.date()}, after the start date"
+        elif end is not None and last < end - tol:
+            excluded[t] = f"not enough data: ends {last.date()}, before the end date"
         else:
             eligible.append(t)
     return eligible, excluded
@@ -268,7 +279,9 @@ def eligible_assets(tickers: list, start, end, bench: str = "") -> tuple:
 def estimate(R: pd.DataFrame):
     """(mu, Sigma), annualised x252, decimals: historical mean and sample
     covariance (T - 1) of the daily returns. Same title order as R."""
-    return est.historical_mean(R, PPY), est.sample_cov(R, PPY)
+    mu = R.mean() * PPY                              # arithmetic mean x 252
+    Y = R - R.mean()
+    return mu, (Y.T @ Y) / (len(R) - 1) * PPY        # sample covariance (T - 1) x 252
 
 
 NEAR_RISKLESS_VOL = 0.01      # estimated annual volatility below 1%: almost riskless
@@ -570,37 +583,57 @@ def max_sharpe(mu: pd.Series, sigma: pd.DataFrame, rf: float) -> Point:
 
 
 RF_SERIES = {"EUR": "ESTR", "USD": "^IRX"}
+STALE_RATE_DAYS = 7           # a cached rate series ending earlier than this before the
+                              # end date is updated on "Calculate frontier"
 
 
-def rate_quotes(key: str):
+def rate_quotes(key: str, end=None, download: bool = False):
     """(quotes in % p.a. or None, where they come from). Both series are
     histories of the cache, of type Risk-free: ESTR (from the ECB) and ^IRX (from
-    Yahoo Finance); missing or out-of-date values are downloaded first."""
+    Yahoo Finance). Only the cache is read, unless `download` (an explicit user
+    action) AND the cached series is missing or ends more than STALE_RATE_DAYS
+    before `end`: then it is updated first (on failure the cached data is used)."""
     import cache_store as cs
-    try:
-        df, _ = cs.get_data(key)
-    except Exception as e:                                           # noqa: BLE001
-        df, _ = cs.load_cache(key)
-        if df is None or df.empty:
-            return None, f"not reachable ({e})"
-        return df["Close"], "from the cache (source not reachable)"
-    if df is None or df.empty:
-        return None, "no data from " + ("the ECB" if key in cs.ECB_SERIES else "Yahoo Finance")
-    return df["Close"], f"{key} in the cache"
+    q = cs.load_column(key, "Close")
+    have = q is not None and not q.dropna().empty
+    end = pd.Timestamp(end) if end is not None else pd.Timestamp.today().normalize()
+    stale = not have or q.dropna().index.max() < end - pd.Timedelta(days=STALE_RATE_DAYS)
+    if download and stale:
+        src = "the ECB" if key in cs.ECB_SERIES else "Yahoo Finance"
+        try:
+            df, _ = cs.get_data(key)
+            if df is not None and not df.empty:
+                return df["Close"], f"{key} updated from {src}"
+            note = f"no data from {src}"
+        except Exception as e:                                       # noqa: BLE001
+            note = f"{src} not reachable ({e})"
+        if not have:
+            return None, note
+        return q, f"{key} in the cache; update failed: {note}"
+    if not have:
+        return None, f"{key} is not in the cache"
+    return q, f"{key} in the cache"
 
 
-def risk_free(base: str, end, use_series: bool, manual_eff: float):
+def risk_free(base: str, end, use_series: bool, manual_eff: float, download: bool = False):
     """(rates.RiskFree, description). The latest cached quote on or before
-    `end` of the series of `base`, or the manual rate (annual effective)."""
+    `end` of the series of `base`, or the manual rate (annual effective).
+    `download`: see rate_quotes (only on an explicit user action)."""
     key = RF_SERIES.get(base)
     if use_series:
         if key is None:
             r = rates.manual(manual_eff)
             return r, (f"No rate series for {base}: the manual rate {manual_eff:.2%} is used.")
-        q, how = rate_quotes(key)
+        q, how = rate_quotes(key, end, download)
         name = rates.RATE_SERIES[key].name.split(" — ")[0]
         if q is None or q.dropna().empty:
             r = rates.manual(manual_eff)
+            if not download:
+                import cache_store as cs
+                src = "the ECB" if key in cs.ECB_SERIES else "Yahoo Finance"
+                return r, (f"{name} is not in the cache yet: it is downloaded from {src} "
+                           f"when you press Calculate (until then the manual rate "
+                           f"{manual_eff:.2%} is shown).")
             return r, (f"{name} not available ({how}): the manual rate {manual_eff:.2%} is "
                        "used.")
         try:
@@ -682,10 +715,6 @@ def _frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int = N_POINTS) -> F
 
 
 # --- 5. portfolios on the capital market line ----------------------------------------------------
-N_CML_LEND = 41           # points from r_f to the max-Sharpe portfolio (both included)
-N_CML_BORROW = 21         # points from it to the highest estimated return (borrowing)
-
-
 @dataclass
 class CMLPoint:
     """alpha in the max-Sharpe portfolio and 1 - alpha at r_f (cash; negative =
@@ -704,32 +733,6 @@ class CMLPoint:
         return (self.ret - rf) / self.vol if self.vol > 1e-12 else float("nan")
 
 
-def cml_points(front: Frontier) -> list:
-    """Portfolios on the capital market line: alpha from 0 (only r_f) to 1 (the
-    max-Sharpe portfolio, included exactly) and, with borrowing at r_f, up to the
-    alpha whose estimated return equals the highest of the titles. Empty when
-    there is no max-Sharpe portfolio."""
-    t, rf = front.tangency, front.rf
-    if t is None or rf is None or t.ret <= rf:
-        return []
-    top = float(front.mu.max())
-    a_max = (top - rf) / (t.ret - rf)
-    alphas = np.linspace(0.0, 1.0, N_CML_LEND)
-    if a_max > 1.0 + 1e-9:
-        alphas = np.r_[alphas, np.linspace(1.0, a_max, N_CML_BORROW)[1:]]
-    m = front.mu.to_numpy(float)
-    S = front.sigma.to_numpy(float)
-    wt = t.weights.reindex(front.mu.index).to_numpy(float)
-    out = []
-    for a in alphas:
-        w = a * wt
-        cash = 1.0 - a
-        out.append(CMLPoint(alpha=float(a), weights=pd.Series(w, index=front.mu.index),
-                            cash=float(cash), ret=float(m @ w + cash * rf),
-                            vol=float(np.sqrt(max(w @ S @ w, 0.0)))))
-    return out
-
-
 # --- 6. prices for share quantities ---------------------------------------------------------------
 def end_prices(tickers: list, end, base: str):
     """Close (not Adj Close) of each title on its last date on or before `end`,
@@ -739,9 +742,9 @@ def end_prices(tickers: list, end, base: str):
     import cache_store as cs
     close = {}
     for t in tickers:
-        df, _ = cs.load_cache(t)
-        if df is not None and not df.empty:
-            close[t] = df["Close"]
+        c = cs.load_column(t, "Close")
+        if c is not None and not c.empty:
+            close[t] = c
     cur = {t: cs.ticker_currency(t) for t in tickers}
     out = al.end_prices(pd.DataFrame(close), end, cur, base, cache_rate)
     for t in tickers:

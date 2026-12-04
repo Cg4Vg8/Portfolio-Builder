@@ -1,9 +1,15 @@
 """
 Local OHLCV cache for Yahoo Finance data.
 
-Storage: one Parquet file per ticker (cache/<TICKER>.parquet) plus a JSON
-metadata file (cache/<TICKER>.json). Legacy CSV caches are migrated on first
-read.
+Storage, two layers, same file layout (<TICKER>.parquet + <TICKER>.json):
+  seed/   shipped with the app, READ ONLY (index constituents, FX, risk-free
+          rates; rebuilt by tools/build_seed.py)
+  cache/  everything downloaded, updated, imported or edited here.
+A file in cache/ takes precedence over the same file in seed/; nothing is copied
+at start-up. Deleting a ticker that is also in seed/ writes a tombstone
+(cache/_deleted.json) so it does not come back; downloading it again removes the
+tombstone. OHLCV_NO_SEED=1 disables the seed layer (tests). Legacy CSV caches
+are migrated on first read. Writes are atomic (temporary file + os.replace).
 
 Columns: OHLCV is the base. "Adj Close" and "Dividends" are optional extras,
 stored only when requested (`extras=True`) or present in an imported file.
@@ -35,8 +41,9 @@ Data hygiene (save_cache), any market:
   * A dividend worth half the share price or more is ignored as a data error
     and Adj Close is rebuilt from Close + the remaining dividends.
 """
-import datetime
 import copy
+import datetime
+import importlib
 import json
 import logging
 import os
@@ -45,7 +52,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import importlib
 
 
 class _LazyModule:
@@ -64,9 +70,16 @@ class _LazyModule:
 
 yf = _LazyModule("yfinance")
 from pandas.tseries.holiday import (
-    AbstractHolidayCalendar, GoodFriday, Holiday, USLaborDay,
-    USMartinLutherKingJr, USMemorialDay, USPresidentsDay, USThanksgivingDay,
-    nearest_workday, sunday_to_monday,
+    AbstractHolidayCalendar,
+    GoodFriday,
+    Holiday,
+    USLaborDay,
+    USMartinLutherKingJr,
+    USMemorialDay,
+    USPresidentsDay,
+    USThanksgivingDay,
+    nearest_workday,
+    sunday_to_monday,
 )
 
 CACHE_DIR = Path(__file__).parent / "cache"
@@ -202,57 +215,114 @@ def ticker_of(stem: str) -> str:
 
 
 def _paths(ticker: str):
-    """(parquet, json, legacy csv). Extensions are appended, never substituted:
-    Path.with_suffix() would turn 'ENI.MI' into 'ENI.csv'."""
+    """Files in cache/ (where every write goes): (parquet, json, legacy csv).
+    Extensions are appended, never substituted: Path.with_suffix() would turn
+    'ENI.MI' into 'ENI.csv'."""
     s = file_stem(ticker)
     return (CACHE_DIR / f"{s}.parquet", CACHE_DIR / f"{s}.json", CACHE_DIR / f"{s}.csv")
 
 
+SEED_DIR = Path(__file__).parent / "seed"
+_TOMBSTONES = "_deleted.json"
+
+
+def _seed_dir():
+    """The read-only seed layer, or None (missing, or OHLCV_NO_SEED=1)."""
+    if os.environ.get("OHLCV_NO_SEED") == "1" or SEED_DIR is None:
+        return None
+    d = Path(SEED_DIR)
+    return d if d.is_dir() else None
+
+
+def _tombstones() -> set:
+    f = Path(CACHE_DIR) / _TOMBSTONES
+    try:
+        return set(_memo_read(f, lambda q: json.loads(q.read_text())) or [])
+    except Exception:
+        return set()
+
+
+def _set_tombstone(ticker: str, on: bool):
+    dead = _tombstones()
+    if (ticker in dead) == on:
+        return
+    dead = (dead | {ticker}) if on else (dead - {ticker})
+    _atomic_write(Path(CACHE_DIR) / _TOMBSTONES,
+                  lambda q: q.write_text(json.dumps(sorted(dead))))
+
+
+def _in_seed(ticker: str) -> bool:
+    d = _seed_dir()
+    return d is not None and (d / f"{file_stem(ticker)}.parquet").exists()
+
+
+def _read_paths(ticker: str):
+    """(parquet, json) to READ: cache/ first, else seed/ (unless deleted here)."""
+    pq, js, _ = _paths(ticker)
+    d = _seed_dir()
+    if d is None or ticker in _tombstones():
+        return pq, js
+    st = file_stem(ticker)
+    return (pq if pq.exists() else d / f"{st}.parquet",
+            js if js.exists() else d / f"{st}.json")
+
+
 def _atomic_write(path: Path, write_fn):
-    tmp = path.with_name(path.name + ".tmp")
-    write_fn(tmp)
-    os.replace(tmp, path)
+    """Write to a unique temporary file, then rename: a reader never sees a
+    partial file and two writers never share the temporary file."""
+    import time
+    import uuid
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        write_fn(tmp)
+        for attempt in range(20):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:     # Windows: the target is open in a reader
+                if attempt == 19:
+                    raise
+                time.sleep(0.01 * (attempt + 1))
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 # Files read once and kept in memory until they change on disk (key: path,
 # modification time and size): every Streamlit rerun reads the metadata of each
-# ticker many times, and re-reading JSON / Parquet from disk made clicks slow.
-# Callers get copies, so changing a returned object never alters the memory.
-_FILE_MEMO: dict = {}
+# ticker many times. Bounded (least recently used out): JSON metadata and date
+# indexes are small; whole histories are few.
+_MEMO_LIMITS = {"json": 1024, "frame": 48, "column": 512}
+_FILE_MEMO: dict = {k: {} for k in _MEMO_LIMITS}
 
 
-def _memo_read(path: Path, reader):
+def _memo_read(path: Path, reader, kind: str = "json"):
     try:
         st_ = path.stat()
     except OSError:
         return None
-    key = str(path)
+    memo = _FILE_MEMO[kind]
+    key = (str(path), reader if kind == "column" else None)
     stamp = (st_.st_mtime_ns, st_.st_size)
-    hit = _FILE_MEMO.get(key)
+    hit = memo.pop(key, None)
     if hit is None or hit[0] != stamp:
         hit = (stamp, reader(path))
-        _FILE_MEMO[key] = hit
+    memo[key] = hit                                   # most recent last
+    while len(memo) > _MEMO_LIMITS[kind]:
+        memo.pop(next(iter(memo)))
     return hit[1]
 
 
 def _read_meta_ro(ticker: str) -> dict:
     """The metadata as kept in memory: READ ONLY (no copy, so it is fast for the
     many label look-ups of a page; use _read_meta to change it)."""
-    meta_path = _paths(ticker)[1]
     try:
-        return _memo_read(meta_path, lambda q: json.loads(q.read_text())) or {}
+        return _memo_read(_read_paths(ticker)[1], lambda q: json.loads(q.read_text())) or {}
     except Exception:
         return {}
 
 
 def _read_meta(ticker: str) -> dict:
-    meta_path = _paths(ticker)[1]
-    if meta_path.exists():
-        try:
-            return copy.deepcopy(_memo_read(meta_path, lambda q: json.loads(q.read_text())) or {})
-        except Exception:
-            return {}
-    return {}
+    return copy.deepcopy(_read_meta_ro(ticker))
 
 
 def _write_meta(ticker: str, meta: dict):
@@ -351,15 +421,17 @@ def sanitize_extras(df: pd.DataFrame):
 
 
 def load_cache(ticker: str):
-    """Return (df, meta); (None, meta) if nothing is cached. Migrates legacy CSV."""
-    pq, _, legacy = _paths(ticker)
+    """Return (df, meta); (None, meta) if nothing is stored. Migrates legacy CSV.
+    The frame is a copy: changing it never alters the memory."""
+    pq, _ = _read_paths(ticker)
+    legacy = _paths(ticker)[2]
     meta = _read_meta(ticker)
     if pq.exists():
         try:
-            return _memo_read(pq, pd.read_parquet).copy(), meta
+            return _memo_read(pq, pd.read_parquet, "frame").copy(), meta
         except Exception:
             # unreadable (corrupt/partial) file: behave as if nothing was
-            # cached, so the next download rebuilds it instead of failing forever
+            # stored, so the next download rebuilds it instead of failing forever
             return None, {k: v for k, v in meta.items() if k == "imported"}
     if legacy.exists():
         df = _clean_frame(pd.read_csv(legacy, index_col=0, parse_dates=True))
@@ -368,6 +440,46 @@ def load_cache(ticker: str):
         legacy.unlink(missing_ok=True)
         return df, _read_meta(ticker)
     return None, meta
+
+
+def load_column(ticker: str, column: str):
+    """One column of the stored history (a Series, read-only: do not modify),
+    or None. Reads only that column from the Parquet file."""
+    pq, _ = _read_paths(ticker)
+    try:
+        df = _memo_read(pq, _COLUMN_READERS[column], "column")
+    except Exception:
+        return None
+    if df is None or column not in df:
+        return None
+    return df[column]
+
+
+def load_dates(ticker: str):
+    """The dates of the stored history (DatetimeIndex), or None. Reads only the
+    index from the Parquet file."""
+    pq, _ = _read_paths(ticker)
+    try:
+        df = _memo_read(pq, _read_index, "column")
+    except Exception:
+        return None
+    return None if df is None else df.index
+
+
+def _read_index(path):
+    return pd.read_parquet(path, columns=[])
+
+
+def _column_reader(column):
+    def read(path):
+        try:
+            return pd.read_parquet(path, columns=[column])
+        except Exception:                     # the column is not in the file
+            return pd.read_parquet(path, columns=[])
+    return read
+
+
+_COLUMN_READERS = {c: _column_reader(c) for c in PRICE_COLS}
 
 
 def save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
@@ -381,9 +493,10 @@ def save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
         meta["ignored_dividends"] = ignored
         meta["adj_close_recomputed"] = True
     _atomic_write(_paths(ticker)[0], lambda p: df.to_parquet(p))
+    _set_tombstone(ticker, False)                     # stored again: visible again
     meta.setdefault("schema", SCHEMA_VERSION)
     meta.update({
-        "rows": int(len(df)),
+        "rows": len(df),
         "from": str(df.index.min().date()) if len(df) else None,
         "to": str(df.index.max().date()) if len(df) else None,
         "last_close": float(df["Close"].iloc[-1]) if len(df) else None,
@@ -405,37 +518,27 @@ def data_notes(ticker: str) -> dict:
 
 
 def delete_cached_ticker(ticker: str):
+    """Remove the ticker: its files in cache/ and, if it is also in seed/, a
+    tombstone so the shipped copy is hidden too."""
     for p in _paths(ticker):
         p.unlink(missing_ok=True)
-
-
-SEED_DIR = Path(__file__).parent / "seed"
-
-
-def seed_cache(seed_dir: Path | None = None) -> int:
-    """Copy the histories shipped in seed/ (index constituents, exchange and
-    risk-free rates) into the cache where missing: a restart that empties the
-    cache (Streamlit Cloud) gets them back. Files already in the cache are kept
-    (they are as recent or more). Returns the number of files copied."""
-    import shutil
-    src = Path(seed_dir or SEED_DIR)
-    if not src.is_dir():
-        return 0
-    n = 0
-    for f in src.rglob("*"):
-        if f.is_file() and f.suffix in (".parquet", ".json"):
-            dst = Path(CACHE_DIR) / f.relative_to(src)
-            if not dst.exists():
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(f, dst)
-                n += 1
-    return n
+    if _in_seed(ticker):
+        _set_tombstone(ticker, True)
 
 
 def cached_tickers() -> list:
-    stems = {p.stem for p in CACHE_DIR.glob("*.parquet")}
-    stems |= {p.stem for p in CACHE_DIR.glob("*.csv")}       # not yet migrated
-    return sorted({ticker_of(s) for s in stems})
+    """Tickers stored in cache/ or seed/ (minus those deleted here)."""
+    def stems(d, exts):
+        try:
+            return {e.name.rsplit(".", 1)[0] for e in os.scandir(d)
+                    if e.name.rsplit(".", 1)[-1] in exts}
+        except OSError:
+            return set()
+    found = stems(CACHE_DIR, ("parquet", "csv"))          # csv: not yet migrated
+    d = _seed_dir()
+    if d is not None:
+        found |= stems(d, ("parquet",))
+    return sorted({ticker_of(s) for s in found} - _tombstones())
 
 
 def export_frame(ticker: str, extended: bool = False) -> pd.DataFrame:
@@ -743,8 +846,8 @@ def cache_overview(now=None) -> pd.DataFrame:
     rows = []
     for tk in cached_tickers():
         try:
-            meta = _read_meta(tk)
-            if not _paths(tk)[0].exists() or "columns" not in meta:
+            meta = _read_meta_ro(tk)
+            if not _read_paths(tk)[0].exists() or "columns" not in meta:
                 df, meta = load_cache(tk)          # migrates legacy CSV
                 save_cache(tk, df, meta)           # stores rows/from/to/columns
                 meta = _read_meta(tk)
@@ -854,13 +957,11 @@ def set_user_info(ticker: str, **fields):
     _write_meta(ticker, meta)
 
 
-try:   # Yahoo's own sector list (the GICS-like names it uses in "sector")
-    from yfinance.const import SECTOR_INDUSTY_MAPPING as _YF_SECTOR_MAP
-    YF_SECTORS = sorted(_YF_SECTOR_MAP.keys())
-except Exception:
-    YF_SECTORS = ["Basic Materials", "Communication Services", "Consumer Cyclical",
-                  "Consumer Defensive", "Energy", "Financial Services", "Healthcare",
-                  "Industrials", "Real Estate", "Technology", "Utilities"]
+# Yahoo's sector names (the keys of yfinance.const.SECTOR_INDUSTY_MAPPING; a fixed
+# list, so that importing yfinance - ~0.4 s - is not needed to show the page)
+YF_SECTORS = ["Basic Materials", "Communication Services", "Consumer Cyclical",
+              "Consumer Defensive", "Energy", "Financial Services", "Healthcare",
+              "Industrials", "Real Estate", "Technology", "Utilities"]
 CURRENCY_CHOICES = sorted(ISO_CURRENCIES) + ["GBp", "ILA", "ZAc"]
 _FX_ON_YAHOO: dict = {}
 
@@ -931,8 +1032,3 @@ def display_name(ticker: str):
     ticker (file name and Yahoo symbol) never changes, so the history keeps
     updating from Yahoo."""
     return asset_info(ticker)["name"]
-
-
-def set_display_name(ticker: str, name: str):
-    """Set (or clear, with an empty string) the user's name for a ticker."""
-    set_user_info(ticker, name=name)

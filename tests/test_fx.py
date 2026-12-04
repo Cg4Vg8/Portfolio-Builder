@@ -4,7 +4,6 @@ import pandas as pd
 import pytest
 
 import fx
-import optimizer as op
 
 
 def test_major_currency():
@@ -45,23 +44,6 @@ def test_fx_rate_forward_filled_on_holidays():
     rate = pd.Series([0.9, 0.91, 0.92], index=idx[[0, 1, 4]])      # 2 missing days
     out, _ = fx.convert_prices(prices, {"US": "USD"}, "EUR", lambda s: rate)
     assert len(out) == 5 and out["US"].iloc[3] == 0.91
-
-
-def test_unconstrained_frontier_matches_numeric_optimizer():
-    rng = np.random.default_rng(3)
-    R = pd.DataFrame(rng.normal(0.0004, 0.01, size=(1000, 4)), columns=list("ABCD"))
-    mu, sigma = op.sample_estimates(R)
-    targets = np.linspace(mu.min(), mu.max(), 5)
-    f = op.unconstrained_frontier(mu, sigma, targets)
-    cons = op.Constraints(lower={t: -10 for t in mu.index}, upper={t: 10 for t in mu.index})
-    mv = op.MeanVariance(mu, sigma, cons=cons)
-    for k, v in zip(f["Return"], f["Volatility"]):
-        w = mv._solve(lambda w: w @ mv.S @ w,
-                      [({"type": "eq", "fun": lambda x, k=k: mv.mu @ mv._w(x) - k},
-                        "target return", lambda w, k=k: abs(mv.ret(w) - k))])
-        assert abs(mv.vol(w) - v) < 1e-4
-    gmv = op.min_variance_closed_form(sigma)
-    assert abs(f["Volatility"].min() - np.sqrt(gmv @ sigma @ gmv)) < 0.02
 
 
 def test_resolve_rate_direct_inverse_and_cross():

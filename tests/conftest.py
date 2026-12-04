@@ -102,3 +102,13 @@ def yahoo(tmp_path, monkeypatch):
         fx_hist[["Open", "High", "Low", "Close", "Adj Close"]] /= 10
         fake.data[pair] = fx_hist
     return fake
+
+
+def open_tab(at, name: str):
+    """Open the main tab whose label contains `name` and rerun: only the open
+    tab is executed, so a test first opens the tab it checks."""
+    label = next(t.label for t in at.tabs if name.lower() in t.label.lower())
+    at.session_state["main_tab"] = label
+    at.run()
+    assert not at.exception, at.exception
+    return at

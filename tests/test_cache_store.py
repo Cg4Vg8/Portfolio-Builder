@@ -337,7 +337,7 @@ def test_display_name_survives_updates_and_never_renames_the_ticker(yahoo):
     full = _drop_last_rows(yahoo, "^892400-USD-STRD", 3)
     cs.get_data("^892400-USD-STRD",
                 now=ts(str(yahoo.data["^892400-USD-STRD"].index[-1].date()) + " 23:00"))
-    cs.set_display_name("^892400-USD-STRD", "My world index")
+    cs.set_user_info("^892400-USD-STRD", name="My world index")
     yahoo.data["^892400-USD-STRD"] = full
     df, src = cs.get_data("^892400-USD-STRD")                  # incremental update
     assert src == "updated" and df.index.max() == full.index.max()
@@ -346,7 +346,7 @@ def test_display_name_survives_updates_and_never_renames_the_ticker(yahoo):
     ov = cs.cache_overview().set_index("Ticker")
     assert ov.at["^892400-USD-STRD", "Name"] == "My world index"
     assert (cs.CACHE_DIR / "^892400-USD-STRD.parquet").exists()
-    cs.set_display_name("^892400-USD-STRD", "")                # cleared -> known default
+    cs.set_user_info("^892400-USD-STRD", name="")              # cleared -> known default
     assert cs.display_name("^892400-USD-STRD") == "MSCI ACWI (USD, standard)"
 
 
@@ -471,21 +471,140 @@ def test_fetch_info_falls_back_when_yahoo_refuses_ticker_info(monkeypatch):
                     "industry": "Consumer Electronics", "exchange": "NMS", "currency": "USD"}
 
 
-def test_seed_cache_copies_only_missing(tmp_path, monkeypatch):
-    seed, cache = tmp_path / "seed", tmp_path / "cache"
-    (seed / "rates").mkdir(parents=True)
-    cache.mkdir()
-    for name in ("AAA.parquet", "AAA.json", "BBB.json", "rates/ESTR.parquet", "notes.txt"):
-        (seed / name).write_text("seed")
-    (cache / "BBB.json").write_text("newer")
-    monkeypatch.setattr(cs, "CACHE_DIR", cache)
-    assert cs.seed_cache(seed) == 3
-    assert (cache / "AAA.parquet").read_text() == "seed"
-    assert (cache / "rates" / "ESTR.parquet").exists()
-    assert (cache / "BBB.json").read_text() == "newer"       # kept
-    assert not (cache / "notes.txt").exists()
-    assert cs.seed_cache(seed) == 0
-    assert cs.seed_cache(tmp_path / "missing") == 0
+@pytest.fixture
+def seeded(yahoo, tmp_path, monkeypatch):
+    """A seed/ layer with AAPL and MSFT (built by the app itself), then an
+    empty cache/: the seed is read in place, never copied."""
+    for t in ("AAPL", "MSFT"):
+        cs.get_data(t)
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    for f in list(cs.CACHE_DIR.iterdir()):
+        if f.name.startswith(("AAPL.", "MSFT.")):
+            f.rename(seed / f.name)
+    monkeypatch.setattr(cs, "SEED_DIR", seed)
+    monkeypatch.delenv("OHLCV_NO_SEED", raising=False)
+    yahoo.calls.clear()
+    return seed
+
+
+def _snapshot(d):
+    return sorted((f.name, f.stat().st_mtime_ns) for f in d.iterdir())
+
+
+def test_seed_is_read_in_place_and_never_written(seeded):
+    before = _snapshot(seeded)
+    assert {"AAPL", "MSFT"} <= set(cs.cached_tickers())
+    assert not any(f.name.startswith(("AAPL.", "MSFT.")) for f in cs.CACHE_DIR.iterdir())
+    df, meta = cs.load_cache("AAPL")
+    assert df is not None and len(df) == meta["rows"]
+    assert cs.load_column("AAPL", "Close").equals(df["Close"])
+    assert cs.load_dates("MSFT").equals(cs.load_cache("MSFT")[0].index)
+    assert "AAPL" in set(cs.cache_overview()["Ticker"])
+    assert _snapshot(seeded) == before                      # nothing copied, nothing written
+
+
+def test_cache_has_priority_over_seed(seeded, yahoo):
+    cs.get_data("AAPL", force=True)                         # writes cache/AAPL.*
+    assert (cs.CACHE_DIR / "AAPL.parquet").exists()
+    cs.set_user_info("AAPL", name="Mine")
+    assert cs.asset_info("AAPL")["name"] == "Mine"
+    assert cs.load_cache("AAPL")[0] is not None
+
+
+def test_deleting_a_seed_ticker_leaves_a_tombstone(seeded):
+    before = _snapshot(seeded)
+    cs.delete_cached_ticker("AAPL")
+    assert "AAPL" not in cs.cached_tickers()
+    assert cs.load_cache("AAPL")[0] is None and cs.load_column("AAPL", "Close") is None
+    assert "AAPL" not in set(cs.cache_overview()["Ticker"])
+    assert _snapshot(seeded) == before                      # seed untouched
+    cs.get_data("AAPL")                                     # loaded again: visible again
+    assert "AAPL" in cs.cached_tickers()
+    assert (cs.CACHE_DIR / "AAPL.parquet").exists()
+
+
+def test_no_seed_env_hides_the_seed(seeded, monkeypatch):
+    monkeypatch.setenv("OHLCV_NO_SEED", "1")
+    assert "AAPL" not in cs.cached_tickers() and cs.load_cache("AAPL")[0] is None
+
+
+def test_missing_seed_dir_is_harmless(yahoo, tmp_path, monkeypatch):
+    monkeypatch.setattr(cs, "SEED_DIR", tmp_path / "nowhere")
+    monkeypatch.delenv("OHLCV_NO_SEED", raising=False)
+    assert cs.cached_tickers() == [] and cs.load_cache("AAPL")[0] is None
+
+
+def test_selective_parquet_reads(yahoo, monkeypatch):
+    cs.get_data("AAPL", extras=True)
+    calls = []
+    real = pd.read_parquet
+
+    def spy(path, *a, **k):
+        calls.append(k.get("columns"))
+        return real(path, *a, **k)
+    monkeypatch.setattr(pd, "read_parquet", spy)
+    cs._FILE_MEMO["column"].clear()
+    s = cs.load_column("AAPL", "Adj Close")
+    d = cs.load_dates("AAPL")
+    assert calls == [["Adj Close"], []]                      # one column, then the index only
+    assert s.name == "Adj Close" and len(s) == len(d)
+    cs.load_column("AAPL", "Adj Close")                      # memo: no new read
+    assert len(calls) == 2
+    assert cs.load_column("AAPL", "Nope") is None
+
+
+def test_memo_is_bounded_and_invalidated_on_change(yahoo, monkeypatch):
+    monkeypatch.setitem(cs._MEMO_LIMITS, "column", 2)
+    cs._FILE_MEMO["column"].clear()
+    for t in ("AAPL", "MSFT", "ENI.MI"):
+        cs.get_data(t)
+        cs.load_column(t, "Close")
+    assert len(cs._FILE_MEMO["column"]) <= 2
+    old = cs.load_column("AAPL", "Close")
+    df = cs.load_cache("AAPL")[0].iloc[:-5]
+    cs.save_cache("AAPL", df, {})
+    assert len(cs.load_column("AAPL", "Close")) == len(old) - 5   # new file read
+
+
+def test_concurrent_atomic_writes_never_leave_partial_files(tmp_path):
+    import threading
+    target = tmp_path / "x.json"
+    payloads = [json.dumps({"n": i, "pad": "x" * 20000}) for i in range(8)]
+
+    failures = []
+
+    def writer(text):
+        try:
+            for _ in range(20):
+                cs._atomic_write(target, lambda p, t=text: p.write_text(t))
+        except Exception as e:                              # noqa: BLE001
+            failures.append(e)
+    threads = [threading.Thread(target=writer, args=(t,)) for t in payloads]
+    for th in threads:
+        th.start()
+    errors = []
+    for _ in range(200):                                    # readers meanwhile
+        try:
+            if target.exists():
+                assert target.read_text() in payloads
+        except PermissionError:                             # Windows: file being replaced
+            pass
+        except AssertionError as e:
+            errors.append(e)
+    for th in threads:
+        th.join()
+    assert not errors and not failures
+    assert target.read_text() in payloads
+    assert not list(tmp_path.glob("*.tmp"))                 # no temporary left behind
+
+
+def test_corrupt_metadata_is_treated_as_missing(yahoo):
+    cs.get_data("AAPL")
+    (cs.CACHE_DIR / "AAPL.json").write_text("{not json")
+    cs._FILE_MEMO["json"].clear()
+    assert isinstance(cs._read_meta("AAPL"), dict)
+    cs.cache_overview()                                     # no exception
 
 
 def test_windows_reserved_ticker_names(yahoo):
@@ -499,3 +618,8 @@ def test_windows_reserved_ticker_names(yahoo):
     assert "CON.DE" in cs.cached_tickers()
     cs.delete_cached_ticker("CON.DE")
     assert "CON.DE" not in cs.cached_tickers()
+
+
+def test_sector_list_is_yahoos():
+    const = pytest.importorskip("yfinance.const")
+    assert cs.YF_SECTORS == sorted(const.SECTOR_INDUSTY_MAPPING)

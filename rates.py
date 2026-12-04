@@ -22,10 +22,8 @@ last X years up to the end date - never a later value.
 from __future__ import annotations
 
 import io
-import json
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Callable
 
 import numpy as np
 import pandas as pd
@@ -52,7 +50,6 @@ RATE_SERIES = {
     "^IRX": RateSeries("^IRX", "13-week US Treasury bill (^IRX)", "USD", "discount_91d",
                        "Yahoo Finance"),
 }
-AUTO_BY_CURRENCY = {"EUR": "ESTR", "USD": "^IRX"}
 CONVENTION_TEXT = {
     "overnight_act360": "overnight rate, simple interest act/360 → effective (1 + r/360)^365 − 1",
     "discount_91d": "bank discount yield on 91-day bills, act/360 → effective "
@@ -81,16 +78,11 @@ def effective_to_arithmetic(r_eff: float, ppy: int = PERIODS_PER_YEAR) -> float:
     return ((1.0 + r_eff) ** (1.0 / ppy) - 1.0) * ppy
 
 
-def daily_rate(r_eff: pd.Series | float, days) -> pd.Series | float:
-    """Return over `days` calendar days at the annual effective rate r_eff."""
-    return (1.0 + r_eff) ** (np.asarray(days, float) / 365.0) - 1.0
-
-
 # --- data ------------------------------------------------------------------------------
 def ecb_download(url: str = ECB_ESTR_URL, timeout: float = 20.0) -> pd.Series:
     """€STR from the ECB data portal (TIME_PERIOD, OBS_VALUE in % p.a.)."""
     req = urllib.request.Request(url, headers={"User-Agent": "portfolio-optimizer"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:        # noqa: S310
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = resp.read().decode("utf-8")
     df = pd.read_csv(io.StringIO(raw), usecols=["TIME_PERIOD", "OBS_VALUE"])
     s = pd.Series(df["OBS_VALUE"].astype(float).to_numpy(),
@@ -112,22 +104,7 @@ def load_estr(force: bool = False):
     return df["Close"].dropna(), how
 
 
-def load_series(key: str, yahoo_loader: Callable[[str], pd.Series | None],
-                force: bool = False):
-    """Quotes (% p.a.) of a rate series. Returns (series or None, message)."""
-    if key == "ESTR":
-        return load_estr(force)
-    s = yahoo_loader(key)
-    return (s, "Yahoo Finance") if s is not None and not s.dropna().empty \
-        else (None, f"{key} not available on Yahoo Finance")
-
-
 # --- choice of r_f -----------------------------------------------------------------------
-VALUE_RULES = {"latest": "Latest available as of the end date",
-               "period": "Average over the analysis period",
-               "years": "Average over the last X years"}
-
-
 @dataclass
 class RiskFree:
     rate: float                      # arithmetic annual, the scale of mu (used everywhere)
@@ -138,17 +115,6 @@ class RiskFree:
     rule: str                        # "manual" or a VALUE_RULES key
     convention: str
     notes: list = field(default_factory=list)
-    series_eff: pd.Series | None = None   # effective rates by date (for the backtest)
-
-    def describe(self) -> str:
-        if self.source == "manual":
-            return f"manual input: {self.effective:.2%} p.a. effective"
-        rs = RATE_SERIES[self.source]
-        how = {"latest": f"latest value ({self.asof.date()})",
-               "period": "average over the analysis period",
-               "years": "average over the last years"}.get(self.rule, self.rule)
-        return (f"{rs.name}, {rs.source}, {rs.currency} · {how}, up to {self.asof.date()} · "
-                f"{self.effective:.2%} p.a. effective · {CONVENTION_TEXT[rs.convention]}")
 
 
 def manual(rate_eff: float) -> RiskFree:
@@ -187,66 +153,4 @@ def from_series(key: str, quotes: pd.Series, end, start=None, rule: str = "lates
         notes.append(f"{rs.name} is a {rs.currency} rate while the analysis is in {base}: "
                      f"it is not riskless for a {base} investor.")
     return RiskFree(effective_to_arithmetic(r_eff), r_eff, key, rs.currency,
-                    window.index[-1], rule, rs.convention, notes, eff)
-
-
-def auto_key(base: str | None) -> str | None:
-    """Automatic series for the base currency (None if there is none)."""
-    return AUTO_BY_CURRENCY.get(base or "")
-
-
-
-# --- Causal use of a rate series (backtest, historical Sharpe) --------------------------------
-def effective_series(key: str, quotes: pd.Series) -> pd.Series:
-    rs = RATE_SERIES[key]
-    q = quotes.dropna().sort_index()
-    return pd.Series(to_effective(q.to_numpy(), rs.convention), index=q.index)
-
-
-def daily_cash_returns(index: pd.DatetimeIndex, key: str | None, quotes: pd.Series | None,
-                       fallback_eff: float):
-    """Cash return of each date of `index`: the annual effective rate KNOWN ON
-    THE PREVIOUS DATE (latest quote at most 7 calendar days old on that date),
-    compounded over the calendar days in between. Where no quote is known (e.g.
-    before the start of €STR, 2019-10-01) the explicit fallback `fallback_eff`
-    (the user's manual rate, an assumption, not data) is used and reported.
-    Without a series (manual input) the manual rate is used on every date, with
-    no note (the choice is already explicit). Returns (series, note or None)."""
-    idx = pd.DatetimeIndex(index)
-    days = idx.to_series().diff().dt.days.fillna(0).to_numpy()
-    if quotes is None or key not in RATE_SERIES or quotes.dropna().empty:
-        return pd.Series(daily_rate(np.full(len(idx), float(fallback_eff)), days),
-                         index=idx), None
-    import fx
-    eff = effective_series(key, quotes)
-    known = fx.as_of(eff, idx).shift(1)                # rate known on the previous date
-    missing = known.isna()
-    missing.iloc[0] = False                             # the first date earns nothing
-    note = None
-    if missing.any():
-        gap = idx[missing.to_numpy()]
-        name = RATE_SERIES[key].name if key in RATE_SERIES else "no rate series"
-        note = (f"Cash return: no {name} quote known for {int(missing.sum())} date(s) "
-                f"({gap[0].date()} → {gap[-1].date()}): the manual rate "
-                f"{fallback_eff:.2%} (effective) is used there.")
-    known = known.fillna(fallback_eff)
-    return pd.Series(daily_rate(known.to_numpy(), days), index=idx), note
-
-
-def rate_at(d, key: str | None, quotes: pd.Series | None, rule: str, years: float,
-            window_start, fallback_eff: float):
-    """r_f (arithmetic, scale of mu) to use in a signal at the close of date d,
-    from quotes dated STRICTLY BEFORE d (the euro short-term rate of day d is
-    published the next morning; the same rule is applied to every series).
-    Rules: 'latest' = last quote before d; 'period' = average over the
-    estimation window [window_start, d) of THIS signal; 'years' = average over
-    the last `years` years before d. Without a quote: the manual fallback,
-    reported in the second element (None otherwise)."""
-    if quotes is not None and key in RATE_SERIES:
-        try:
-            r = from_series(key, quotes, end=pd.Timestamp(d) - pd.Timedelta(days=1),
-                            start=window_start, rule=rule or "latest", years=years or 1.0)
-            return r.rate, None
-        except ValueError as e:
-            return effective_to_arithmetic(fallback_eff), f"{pd.Timestamp(d).date()}: {e}"
-    return effective_to_arithmetic(fallback_eff), None
+                    window.index[-1], rule, rs.convention, notes)

@@ -1,10 +1,10 @@
 """
 Rebuild seed/: download (or update) the index constituents, the exchange rates
-and the risk-free rates (ESTR, ^IRX) into the local cache, then copy them to seed/.
+and the risk-free rates (ESTR, ^IRX) into the local cache/ (incremental: the
+current seed/ is the starting point), then write them to seed/.
 
     python tools/build_seed.py
 """
-import shutil
 import sys
 from pathlib import Path
 
@@ -30,14 +30,16 @@ def main():
         if not ok:
             failed.append(tk)
     SEED.mkdir(exist_ok=True)
+    staged = {}                                  # read before seed/ is emptied
+    for tk in tickers:
+        if tk not in failed:
+            for path in cs._read_paths(tk):
+                staged[path.name] = path.read_bytes()
     for f in SEED.rglob("*"):                    # old files out (folders may be locked)
         if f.is_file():
             f.unlink()
-    for tk in tickers:
-        if tk in failed:
-            continue
-        for path in cs._paths(tk)[:2]:
-            shutil.copy2(path, SEED / path.name)
+    for name, data in staged.items():
+        (SEED / name).write_bytes(data)
     size = sum(f.stat().st_size for f in SEED.rglob("*") if f.is_file())
     print(f"seed/: {size / 1e6:.1f} MB; failed: {failed or 'none'}")
 
