@@ -77,6 +77,11 @@ def render():
                 results.append((ticker, source))
             elif source is not None:
                 failed.append((ticker, fail_reason(ticker)))
+                if cs.fetch_error(ticker)[0] == "rate_limited":   # still blocked after waiting
+                    failed += [(t, "not attempted: Yahoo rate limit — load them again in a "
+                                   "few minutes (the ones loaded are kept)")
+                               for t in tickers_in[n:]]
+                    break
             if bar is not None:
                 bar.progress(n / len(tickers_in), text=f"{n}/{len(tickers_in)} {ticker}")
         if bar is not None:

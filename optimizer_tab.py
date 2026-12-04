@@ -222,6 +222,8 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
     the result (or the reason of the failure) is kept for these inputs."""
     for k in ("mk_frontier", "mk_error", "mk_sel"):
         st.session_state.pop(k, None)
+    for k in [k for k in st.session_state if str(k).startswith("mk_zoom_")]:
+        del st.session_state[k]                       # zoom of an earlier result
     try:
         if start >= end:
             raise fr.DataError("The start date must be before the end date.")
@@ -232,6 +234,7 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
             prices = fr.end_prices(panel.titles, panel.prices.index[-1], base)
         st.session_state["mk_frontier"] = {
             "sig": sig, "panel": panel, "frontier": front, "rf": rf, "rf_txt": rf_txt,
+            "tag": __import__("uuid").uuid4().hex[:12],
             "names": {t: label(t) for t in panel.titles}, "prices": prices,
             "inputs": {"mk_assets": list(tickers), "mk_start": str(start),
                        "mk_end": str(end), "mk_base": base,
@@ -678,7 +681,8 @@ def _results():
     kind = _kind(front, sp, p)
     with chart_area:
         (x0, x1), (y0, y1) = chart_extent(front, names)
-        tag = id(front)                              # new result: zoom back to the full chart
+        # new result: zoom back to the full chart (a fresh key; id() could be reused)
+        tag = st.session_state.get("mk_frontier", {}).get("tag", id(front))
         z1, z2 = st.columns(2)
         zx = z1.slider("Zoom: estimated annual volatility (%)", 0.0, round(x1 * 100, 1),
                        (0.0, round(x1 * 100, 1)), step=0.1, key=f"mk_zoom_x_{tag}",

@@ -99,6 +99,10 @@ def _update_cached(selected: list, imported: set, full: bool, add_ext: bool) -> 
                 cs.refresh_info(tk)                 # name, type, currency, sector from Yahoo
                 if _df is None:
                     failed.append(tk)
+                    if cs.fetch_error(tk)[0] == "rate_limited":
+                        failed += [f"{t} (not attempted: Yahoo rate limit, retry later)"
+                                   for t in selected[n:]]
+                        break
                 else:
                     done.append(f"{tk} ({src})")
             except Exception as e:

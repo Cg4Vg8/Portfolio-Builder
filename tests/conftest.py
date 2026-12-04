@@ -86,6 +86,8 @@ def yahoo(tmp_path, monkeypatch):
     monkeypatch.setattr(rates, "ecb_download", lambda *a, **k: estr.copy())
     fake.estr = estr
     cs.LAST_ERRORS.clear()
+    monkeypatch.setattr(cs, "YAHOO_MIN_INTERVAL", 0.0)     # no throttling in tests
+    monkeypatch.setitem(cs._YAHOO, "info_off_until", 0.0)
     fake.data["AAPL"] = make_history("1990-01-02", cs.expected_last_session("AAPL"),
                                      base=30.0, dividends={"2020-02-07": 0.2})
     fake.data["UNI.MI"] = italian_history(cs.expected_last_session("UNI.MI"))

@@ -99,3 +99,34 @@ def test_cache_tab_monitor_and_update_button(yahoo, monkeypatch):
     assert not at.exception
     assert mu.read_status(cs.CACHE_DIR / mu.STATUS_NAME)["status"] == "ok"
     assert "MSFT" in cs.cached_tickers()
+
+
+def test_a_persistent_rate_limit_stops_the_run(yahoo, monkeypatch):
+    calls = []
+
+    def limited(t, **k):
+        calls.append(t)
+        cs.LAST_ERRORS[t] = ("rate_limited", "Too Many Requests")
+        return None, "rate_limited"
+    monkeypatch.setattr(cs, "get_data", limited)
+    s = mu.update(["AAPL", "MSFT", "KO"], retries=1, pause=0, sleep=lambda x: None)
+    assert calls == ["AAPL"]
+    assert s["failed"]["MSFT"].startswith("not attempted") and len(s["failed"]) == 3
+
+
+def test_download_tab_stops_on_a_persistent_rate_limit(yahoo, monkeypatch):
+    monkeypatch.setattr(cs, "_sleep", lambda s: None)
+    import logging
+
+    def limited(ticker, *a, **k):
+        logging.getLogger("yfinance").error(f"['{ticker}']: YFRateLimitError('Too Many Requests')")
+        return pd.DataFrame()
+    monkeypatch.setattr(cs.yf, "download", limited)
+    at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "ohlcv_app.py"),
+                           default_timeout=180)
+    at.run()
+    at.text_area(key="multi_text").set_value("AAPL, MSFT, KO")
+    at.button(key="btn_single").click().run()
+    assert not at.exception
+    failed = dict(at.session_state["single_failed"])
+    assert "rate limit" in failed["AAPL"].lower() and failed["KO"].startswith("not attempted")

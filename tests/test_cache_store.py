@@ -623,3 +623,60 @@ def test_windows_reserved_ticker_names(yahoo):
 def test_sector_list_is_yahoos():
     const = pytest.importorskip("yfinance.const")
     assert cs.YF_SECTORS == sorted(const.SECTOR_INDUSTY_MAPPING)
+
+
+# --- Yahoo rate limit ------------------------------------------------------------------------------
+def _rate_limited_then_ok(yahoo, monkeypatch, fails):
+    """yf.download answers 'Too Many Requests' `fails` times, then normally."""
+    import logging
+    real, n = yahoo.download, {"calls": 0}
+
+    def flaky(ticker, *a, **k):
+        n["calls"] += 1
+        if n["calls"] <= fails:
+            logging.getLogger("yfinance").error(
+                f"['{ticker}']: YFRateLimitError('Too Many Requests. Rate limited. "
+                "Try after a while.')")
+            return pd.DataFrame()
+        return real(ticker, *a, **k)
+    monkeypatch.setattr(cs.yf, "download", flaky)
+    waits = []
+    monkeypatch.setattr(cs, "_sleep", waits.append)
+    return n, waits
+
+
+def test_rate_limited_download_is_retried_after_waiting(yahoo, monkeypatch):
+    n, waits = _rate_limited_then_ok(yahoo, monkeypatch, fails=2)
+    df, src = cs.get_data("AAPL")
+    assert src == "downloaded" and not df.empty
+    assert n["calls"] == 3 and waits[:2] == list(cs.RATE_LIMIT_WAITS[:2])
+    assert cs._info_paused()                       # optional info calls paused meanwhile
+
+
+def test_rate_limit_that_persists_is_reported(yahoo, monkeypatch):
+    n, waits = _rate_limited_then_ok(yahoo, monkeypatch, fails=99)
+    df, src = cs.get_data("AAPL")
+    assert df is None
+    assert cs.fetch_error("AAPL")[0] == "rate_limited"
+    assert n["calls"] == len(cs.RATE_LIMIT_WAITS) + 1
+
+
+def test_yahoo_calls_are_spaced(monkeypatch):
+    t = {"now": 100.0}
+    waits = []
+    monkeypatch.setattr(cs, "_clock", lambda: t["now"])
+    monkeypatch.setattr(cs, "_sleep", lambda s: (waits.append(s), t.__setitem__("now", t["now"] + s)))
+    monkeypatch.setattr(cs, "YAHOO_MIN_INTERVAL", 0.6)
+    monkeypatch.setitem(cs._YAHOO, "last", 0.0)
+    cs._yahoo_gate()
+    cs._yahoo_gate()
+    t["now"] += 1.0
+    cs._yahoo_gate()
+    assert waits == [pytest.approx(0.6)]
+
+
+def test_info_is_skipped_while_rate_limited(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cs.yf, "Ticker", lambda t: calls.append(t))
+    monkeypatch.setitem(cs._YAHOO, "info_off_until", cs._clock() + 60)
+    assert cs.fetch_info("AAPL") == {} and not calls

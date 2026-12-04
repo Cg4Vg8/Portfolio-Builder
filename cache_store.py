@@ -48,6 +48,7 @@ import json
 import logging
 import os
 import re
+import time
 from pathlib import Path
 
 import numpy as np
@@ -586,6 +587,40 @@ class _ErrorCatcher(logging.Handler):
         self.messages.append(record.getMessage().strip())
 
 
+# --- Yahoo rate limit ---------------------------------------------------------------------
+# Yahoo answers "Too Many Requests" when many tickers are loaded in a short time
+# (each new ticker costs several requests: history, info, search, metadata).
+# Every Yahoo call goes through _yahoo_gate (a minimum interval between calls);
+# a rate-limited history download is retried after RATE_LIMIT_WAITS seconds,
+# and the optional info calls are skipped for INFO_COOLDOWN_S seconds.
+YAHOO_MIN_INTERVAL = 0.6
+RATE_LIMIT_WAITS = (5.0, 15.0, 30.0)
+INFO_COOLDOWN_S = 120.0
+_YAHOO = {"last": 0.0, "info_off_until": 0.0}
+_sleep = time.sleep
+_clock = time.monotonic
+
+
+def _yahoo_gate():
+    wait = _YAHOO["last"] + YAHOO_MIN_INTERVAL - _clock()
+    if wait > 0:
+        _sleep(wait)
+    _YAHOO["last"] = _clock()
+
+
+def _is_rate_limit(e: Exception) -> bool:
+    text = f"{type(e).__name__} {e}".lower()
+    return "ratelimit" in text or "too many requests" in text or "rate limit" in text
+
+
+def _info_paused() -> bool:
+    return _clock() < _YAHOO["info_off_until"]
+
+
+def _pause_info():
+    _YAHOO["info_off_until"] = _clock() + INFO_COOLDOWN_S
+
+
 def _classify_failure(messages: list) -> tuple:
     """(kind, detail): kind is not_found | rate_limited | error | no_data."""
     msgs = [m for m in messages if m and "failed download" not in m.lower()]
@@ -640,16 +675,31 @@ def download(ticker: str, start=None, now=None, extras: bool = False) -> pd.Data
     kw = dict(progress=False, auto_adjust=False, actions=extras, threads=False)
     requested = start
     start = download_start(ticker, start)
-    catcher = _ErrorCatcher()
     yf_logger = logging.getLogger("yfinance")
-    yf_logger.addHandler(catcher)
-    try:
-        if start is not None:
-            raw = yf.download(ticker, start=pd.Timestamp(start).strftime("%Y-%m-%d"), **kw)
-        else:
-            raw = yf.download(ticker, period="max", **kw)
-    finally:
-        yf_logger.removeHandler(catcher)
+    for attempt in range(len(RATE_LIMIT_WAITS) + 1):
+        catcher = _ErrorCatcher()
+        yf_logger.addHandler(catcher)
+        _yahoo_gate()
+        try:
+            if start is not None:
+                raw = yf.download(ticker, start=pd.Timestamp(start).strftime("%Y-%m-%d"),
+                                  **kw)
+            else:
+                raw = yf.download(ticker, period="max", **kw)
+        except Exception as e:                                       # noqa: BLE001
+            raw = None
+            catcher.messages.append(f"{type(e).__name__}: {e}")
+        finally:
+            yf_logger.removeHandler(catcher)
+        if raw is not None and not raw.empty:
+            break
+        kind, detail = _classify_failure(catcher.messages)
+        if kind != "rate_limited" and not any("ratelimit" in m.lower()
+                                              for m in catcher.messages):
+            break
+        _pause_info()                  # the optional info calls wait too
+        if attempt < len(RATE_LIMIT_WAITS):
+            _sleep(RATE_LIMIT_WAITS[attempt])
     cols = OHLCV_COLS + (EXTRA_COLS if extras else [])
     if raw is None or raw.empty:
         kind, detail = _classify_failure(catcher.messages)
@@ -681,7 +731,10 @@ def fetch_info(ticker: str) -> dict:
     if ticker in ECB_SERIES:
         return dict(RISK_FREE_INFO[ticker])
     out = {}
+    if _info_paused():                 # Yahoo is rate limiting: guessed from the symbol,
+        return out                     # asked again on the next update
     try:
+        _yahoo_gate()
         info = yf.Ticker(ticker).info or {}
         out = {
             "name": info.get("longName") or info.get("shortName"),
@@ -692,16 +745,19 @@ def fetch_info(ticker: str) -> dict:
             "industry": info.get("industry"),
             "exchange": info.get("exchange"),
         }
-    except Exception:
-        pass
+    except Exception as e:
+        if _is_rate_limit(e):
+            _pause_info()
+            return {}
     out = {k: v for k, v in out.items() if v}
     # Ticker.info needs a Yahoo "crumb" that servers (e.g. Streamlit Cloud) are often
     # refused (HTTP 401): fill the gaps from the search API and the chart metadata
     if not all(out.get(k) for k in ("name", "type", "currency")):
         for k, v in _info_fallback(ticker).items():
             out.setdefault(k, v)
-    if not out.get("currency"):
+    if not out.get("currency") and not _info_paused():
         try:
+            _yahoo_gate()
             out["currency"] = getattr(yf.Ticker(ticker).fast_info, "currency", None)
         except Exception:
             pass
@@ -713,7 +769,10 @@ def _info_fallback(ticker: str) -> dict:
     Yahoo's search API (no crumb) and the chart metadata (the source of the
     prices). Best effort, never raises."""
     out = {}
+    if _info_paused():
+        return out
     try:
+        _yahoo_gate()
         q = next((x for x in yf.Search(ticker, max_results=5, news_count=0).quotes
                   if str(x.get("symbol", "")).upper() == ticker.upper()), None)
         if q:
@@ -723,9 +782,13 @@ def _info_fallback(ticker: str) -> dict:
                    "sector": q.get("sectorDisp") or q.get("sector"),
                    "industry": q.get("industryDisp") or q.get("industry"),
                    "exchange": q.get("exchange")}
-    except Exception:
-        pass
+    except Exception as e:
+        if _is_rate_limit(e):
+            _pause_info()
+    if _info_paused():
+        return out
     try:
+        _yahoo_gate()
         m = yf.Ticker(ticker).get_history_metadata() or {}
         it = str(m.get("instrumentType", "")).upper()
         for k, v in (("name", m.get("longName") or m.get("shortName")),

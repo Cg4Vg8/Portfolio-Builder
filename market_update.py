@@ -83,6 +83,10 @@ def update(tickers: list, retries: int = RETRIES, backoff: float = BACKOFF_S,
         after = _last_date(tk)
         if err is not None:
             failed[tk] = err
+            if cs.fetch_error(tk)[0] == "rate_limited":      # blocked: try the rest next run
+                for t in tickers[i:]:
+                    failed[t] = "not attempted: Yahoo rate limit"
+                break
         elif before is None or (after is not None and after > before):
             updated.append(tk)
         else:
