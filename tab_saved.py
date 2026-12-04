@@ -45,7 +45,7 @@ def render(markowitz_label: str):
                     + (f" · data fingerprint {data['data_fingerprint']}"
                        if data.get("data_fingerprint") else ""))
                 tab_saved_pf = optimizer_tab.saved_table(data)
-                show_df(tab_saved_pf, hide_index=True, use_container_width=True,
+                show_df(tab_saved_pf, hide_index=True, width="stretch",
                         column_config=optimizer_tab.table_config(
                             tab_saved_pf, data.get("whole_shares", True)))
                 if data.get("constraints"):
@@ -66,9 +66,9 @@ def render(markowitz_label: str):
                 c_dl.download_button("⬇️ Table (CSV)",
                                      data=tab_saved_pf.to_csv(index=False).encode("utf-8"),
                                      file_name=f"{stem}.csv", mime="text/csv",
-                                     key=f"dl_{stem}", use_container_width=True)
+                                     key=f"dl_{stem}", width="stretch")
                 if c_load.button("🔁 Load", key=f"load_{stem}",
-                                 disabled=not data.get("settings"), use_container_width=True,
+                                 disabled=not data.get("settings"), width="stretch",
                                  help="Opens the Markowitz optimization tab with the saved "
                                       "titles, period, currency and risk-free choice, "
                                       "recalculates the frontier on the current data and, "
@@ -81,6 +81,6 @@ def render(markowitz_label: str):
                                    if data.get("kind") == "frontier" else {})}
                     st.session_state["_goto_tab"] = markowitz_label      # show the result
                     st.rerun()
-                if c_del.button("🗑️ Delete", key=f"del_{stem}", use_container_width=True):
+                if c_del.button("🗑️ Delete", key=f"del_{stem}", width="stretch"):
                     delete_allocation(stem)
                     st.rerun()

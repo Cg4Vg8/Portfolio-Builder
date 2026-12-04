@@ -59,7 +59,7 @@ def render():
                  "On: the whole history of these tickers is downloaded again (imported "
                  "CSVs excepted).")
         load_clicked = ck3.button("Load", key="btn_single", type="primary",
-                                  use_container_width=True)
+                                  width="stretch")
     if load_clicked and ticker_text.strip():
         tickers_in, invalid = cs.normalize_tickers(ticker_text)
         results = []                                      # (ticker, source)
@@ -127,7 +127,7 @@ def render():
                 rows.append({"File": fobj.name, "Ticker": ticker_from_filename(fobj.name),
                              "Adj Close": has_a, "Dividends": has_d})
             plan = edit_df(
-                pd.DataFrame(rows), hide_index=True, use_container_width=True,
+                pd.DataFrame(rows), hide_index=True, width="stretch",
                 disabled=["File"],
                 key="imp_plan_" + "_".join(f.file_id for f in imp_files),
                 column_config={
