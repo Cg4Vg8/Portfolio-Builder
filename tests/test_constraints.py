@@ -57,7 +57,7 @@ def test_min_and_max_weights_are_met_everywhere():
 
 def test_short_selling_respects_gross_exposure_and_beats_long_only():
     mu, sigma = problem()
-    lim = cn.make(6, -0.20, 1.0, gross=1.5)
+    lim = cn.make(6, -0.20, 1.0, gross=1.5, allow_short=True)
     f = fr.compute_frontier(mu, sigma, rf=0.02, limits=lim)
     w = f.tangency.weights
     e = cn.exposures(w)
@@ -77,9 +77,9 @@ def test_short_selling_respects_gross_exposure_and_beats_long_only():
 
 def test_borrow_cost_lowers_the_return_of_shorts():
     mu, sigma = problem()
-    free = fr.compute_frontier(mu, sigma, rf=0.02, limits=cn.make(6, -0.2, 1.0, gross=1.5))
+    free = fr.compute_frontier(mu, sigma, rf=0.02, limits=cn.make(6, -0.2, 1.0, gross=1.5, allow_short=True))
     paid = fr.compute_frontier(mu, sigma, rf=0.02,
-                               limits=cn.make(6, -0.2, 1.0, gross=1.5, borrow_cost=0.05))
+                               limits=cn.make(6, -0.2, 1.0, gross=1.5, borrow_cost=0.05, allow_short=True))
     assert paid.tangency.sharpe(0.02) <= free.tangency.sharpe(0.02) + 1e-9
 
 
@@ -87,7 +87,7 @@ def test_borrow_cost_lowers_the_return_of_shorts():
     (cn.make(3, 0.4, 1.0), "minimum weights add up"),
     (cn.make(3, 0.0, 0.3), "maximum weights add up"),
     (cn.make(3, 0.5, 0.2), "above maximum"),
-    (cn.make(3, -0.2, 1.0, gross=0.9), "below 100%"),
+    (cn.make(3, -0.2, 1.0, gross=0.9, allow_short=True), "force a gross exposure"),
 ])
 def test_infeasible_limits_are_refused(lim, text):
     mu, sigma = problem(3)
@@ -99,3 +99,65 @@ def test_infeasible_limits_are_refused(lim, text):
 def test_exposures():
     e = cn.exposures(pd.Series({"A": 1.2, "B": -0.2}))
     assert e == pytest.approx({"long": 1.2, "short": -0.2, "net": 1.0, "gross": 1.4})
+
+
+# --- regressions of the independent audit ---------------------------------------------------------
+def test_feasible_long_short_pair_is_accepted():
+    lim = cn.Limits((1.2, -0.2), (1.2, -0.2), 1.5, 0.0)          # [+1.2, −0.2]: gross 1.4
+    assert cn.feasibility(lim) == [] and cn.min_gross(lim) == pytest.approx(1.4)
+    assert cn.feasibility(cn.Limits((1.2, -0.2), (1.2, -0.2), 1.3, 0.0))
+
+
+def test_no_negative_weights_without_short_selling():
+    lim = cn.make(3, -0.2, 1.0, {"T0": (-0.5, None)}, ["T0", "T1", "T2"], gross=1.5,
+                  borrow_cost=0.1)
+    assert min(lim.lo) == 0.0 and lim.gross is None and lim.borrow_cost == 0.0
+
+
+def test_every_point_is_kkt_certified():
+    mu, sigma = problem(8, seed=3)
+    for lim in (cn.make(8, 0.02, 0.25), cn.make(8, -0.2, 0.6, gross=1.5, allow_short=True),
+                cn.make(8, -0.2, 0.6, gross=1.5, borrow_cost=0.03, allow_short=True)):
+        f = fr.compute_frontier(mu, sigma, rf=0.02, limits=lim)
+        assert f.ok_points and all(p.certified for p in f.ok_points)
+        assert all(p.checks["stationarity"] <= cn.KKT_TOL for p in f.ok_points)
+
+
+def test_borrow_cost_is_charged_on_real_shorts_only():
+    mu, sigma = problem()
+    lim = cn.make(6, -0.2, 1.0, gross=1.5, borrow_cost=0.05, allow_short=True)
+    f = fr.compute_frontier(mu, sigma, rf=0.02, limits=lim)
+    for p in f.ok_points:
+        w = p.weights.to_numpy()
+        net = mu.to_numpy() @ w - 0.05 * np.maximum(-w, 0).sum()
+        assert p.ret == pytest.approx(net, abs=1e-9)                # from w, not from u, v
+
+
+def test_limits_survive_on_the_frontier_and_its_points():
+    mu, sigma = problem()
+    lim = cn.make(6, 0.05, 0.30)
+    f = fr.compute_frontier(mu, sigma, rf=0.02, limits=lim)
+    assert f.limits is lim
+    mid = 0.5 * (f.gmv.ret + f.ok_points[-1].ret) + 1e-4
+    for p in (fr.frontier_point(f, mid), fr.frontier_point_for_vol(f, f.gmv.vol * 1.1)):
+        assert p.ok and p.weights.max() <= 0.30 + 1e-7 and p.weights.min() >= 0.05 - 1e-7
+
+
+def test_cml_matches_the_net_tangency_and_respects_gross_limit():
+    mu, sigma = problem()
+    lim = cn.make(6, -0.2, 1.0, gross=1.5, borrow_cost=0.04, allow_short=True)
+    f = fr.compute_frontier(mu, sigma, rf=0.02, limits=lim)
+    t = f.tangency
+    one = fr.cml_point(f, 1.0)
+    assert (one.ret, one.vol) == (t.ret, t.vol)
+    assert (one.weights == t.weights).all() and one.sharpe(0.02) == t.sharpe(0.02)
+    half = fr.cml_point(f, 0.5)
+    assert half.sharpe(0.02) == pytest.approx(t.sharpe(0.02), rel=1e-12)
+    assert fr.cml_bounds(f)[0] == 1.0                             # no borrowing with gross limit
+    assert fr.cml_bounds(fr.compute_frontier(mu, sigma, rf=0.02))[0] >= 1.0
+
+
+def test_long_only_engine_unchanged_by_the_limits_code():
+    mu, sigma = problem()
+    f = fr.compute_frontier(mu, sigma, rf=0.02)
+    assert f.limits is None and f.tangency.method == "active set (KKT)"

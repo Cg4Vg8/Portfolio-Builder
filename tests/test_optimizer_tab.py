@@ -251,7 +251,7 @@ def test_risk_free_rate_from_the_cached_series(app, yahoo):
     rates.load_estr()                                              # ESTR in the cache
     calculate(ready(app))
     f = app.session_state["mk_frontier"]["frontier"]
-    q = yahoo.estr[yahoo.estr.index <= pd.Timestamp(dt.date.today())]
+    q = yahoo.estr[yahoo.estr.index <= cs.expected_last_session("ESTR")]   # published T-1
     expect = rates.effective_to_arithmetic(rates.to_effective(q.iloc[-1], "overnight_act360"))
     assert f.rf == pytest.approx(expect)
     cap = " ".join(c.value for c in app.caption)

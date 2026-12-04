@@ -357,6 +357,7 @@ class Frontier:
     rf: float | None = None            # risk-free rate, scale of mu
     tangency: Point | None = None      # max-Sharpe portfolio (also among the points)
     tangency_note: str | None = None   # why there is none
+    limits: object = None              # constraints.Limits (None: long-only engine)
 
     @property
     def gmv(self) -> Point:
@@ -776,20 +777,30 @@ def cml_bounds(front: Frontier):
     t, rf = front.tangency, front.rf
     if t is None or rf is None or t.ret <= rf:
         return None
-    a_max = max(1.0, (float(front.mu.max()) - rf) / (t.ret - rf))
+    lim = front.limits
+    if lim is not None and lim.gross is not None:
+        a_max = 1.0                    # no borrowing: Σ|α w| ≤ L for the whole allocation
+    elif lim is not None:
+        top = max(p.ret for p in front.ok_points)
+        a_max = max(1.0, (top - rf) / (t.ret - rf))
+    else:
+        a_max = max(1.0, (float(front.mu.max()) - rf) / (t.ret - rf))
     return a_max, t.vol, t.ret
 
 
 def cml_point(front: Frontier, alpha: float) -> CMLPoint:
     """The portfolio alpha x (max-Sharpe portfolio) + (1 - alpha) at r_f, for any
-    alpha in [0, alpha_max] (recomputed from the weights)."""
+    alpha in [0, alpha_max]. Return and volatility are those of the max-Sharpe
+    portfolio scaled by alpha (its return is net of any short borrow cost), so
+    alpha = 1 is exactly that portfolio."""
     t, rf = front.tangency, front.rf
-    m = front.mu.to_numpy(float)
-    S = front.sigma.to_numpy(float)
-    w = float(alpha) * t.weights.reindex(front.mu.index).to_numpy(float)
-    cash = 1.0 - float(alpha)
-    return CMLPoint(alpha=float(alpha), weights=pd.Series(w, index=front.mu.index), cash=cash,
-                    ret=float(m @ w + cash * rf), vol=float(np.sqrt(max(w @ S @ w, 0.0))))
+    a = float(alpha)
+    w = a * t.weights.reindex(front.mu.index).to_numpy(float)
+    if a == 1.0:
+        return CMLPoint(alpha=1.0, weights=t.weights.reindex(front.mu.index).copy(),
+                        cash=0.0, ret=float(t.ret), vol=float(t.vol))
+    return CMLPoint(alpha=a, weights=pd.Series(w, index=front.mu.index), cash=1.0 - a,
+                    ret=float(a * t.ret + (1.0 - a) * rf), vol=float(abs(a) * t.vol))
 
 
 def frontier_point(front: Frontier, target: float) -> Point:
@@ -800,6 +811,10 @@ def frontier_point(front: Frontier, target: float) -> Point:
     near = min(pts, key=lambda p: abs(p.ret - m))
     if abs(near.ret - m) <= 1e-12:
         return near
+    if front.limits is not None:
+        import constraints
+        return constraints.point(front.mu, front.sigma, front.limits, target=m,
+                                 w0=near.weights.to_numpy())
     return min_variance(front.mu, front.sigma, target=m, w0=near.weights.to_numpy())
 
 

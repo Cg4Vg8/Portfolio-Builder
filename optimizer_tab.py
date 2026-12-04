@@ -209,7 +209,8 @@ def _limits_block(selected: list):
                 if pd.notna(a) or pd.notna(b):
                     per[r["Title"]] = (a / 100 if pd.notna(a) else None,
                                        b / 100 if pd.notna(b) else None)
-        lim = cn.make(len(selected), lo / 100, hi / 100, per, list(selected), gross, cost)
+        lim = cn.make(len(selected), lo / 100, hi / 100, per, list(selected), gross, cost,
+                      allow_short=short)
         why = cn.feasibility(lim, selected) if selected else []
         if why:
             st.error("No portfolio meets these limits: " + "; ".join(why) + ".")
@@ -780,8 +781,8 @@ def _results():
         notes.append("Other weights give the same variance (see Data and method): these "
                      "weights are one of several solutions.")
     if "weight limits" in (getattr(p, "method", "") or ""):
-        notes.append("Computed under the weight limits by SLSQP and verified (sum, limits, "
-                     "gross exposure, target); no KKT certificate under limits.")
+        notes.append("Computed under the weight limits (they apply to the risky portfolio) by "
+                     "a convex QP solver; optimality certified by the KKT conditions.")
     elif getattr(p, "certified", True) is False:
         notes.append("Optimality of this point is not certified: " + (p.message or "—") + ".")
     st.caption(" ".join(notes))

@@ -11,6 +11,7 @@ dependencies = [
     "altair>=5.0",            # risk-return charts
     "yfinance>=1.7.0",        # market data
     "pyarrow>=14",            # cache files (Parquet)
+    "clarabel>=0.9",       # convex QP solver for weight limits / short selling
 ]
 
 [dependency-groups]
