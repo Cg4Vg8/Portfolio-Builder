@@ -175,6 +175,9 @@ def test_calculation_selects_the_optimal_max_sharpe_portfolio(app):
     assert selected(app).alpha == 1.0
     spec = json.dumps(frontier_chart_data(app)["spec"])
     assert "Estimated annual return" in spec and '"format": ".0%"' in spec
+    assert "daily returns" not in " ".join(m.value for m in app.markdown)   # closed: not built
+    app.session_state["mk_method_open"] = True                    # lazy expander: open it
+    app.run()
     md = " ".join(m.value for m in app.markdown)
     assert f"T = {res['panel'].T:,} daily returns" in md
     assert any(e.label == "Data and method" for e in app.expander)
@@ -470,3 +473,28 @@ def test_weight_limits_and_short_selling_in_the_tab(app, tmp_path):
         assert "Exposure of the risky titles" in cap and "theoretical" in cap
     app.number_input(key="mk_hi").set_value(10.0).run()       # 4 x 10% < 100%: infeasible
     assert any("No portfolio meets these limits" in e.value for e in app.error)
+
+
+def test_saved_limits_are_restored_and_kept_across_tabs(app, tmp_path):
+    ready(app, titles=("AAPL", "MSFT", "ENI.MI", "UNI.MI"))
+    app.toggle(key="mk_cons_on").set_value(True).run()
+    app.session_state["mk_limits_per"] = {"AAPL": (None, 30.0)}
+    app.number_input(key="mk_hi").set_value(45.0).run()
+    open_tab(app, "README")                                    # per-title limits survive
+    open_tab(app, "Markowitz")
+    assert app.session_state["mk_limits_per"] == {"AAPL": (None, 30.0)}
+    calculate(app)
+    lim = app.session_state["mk_frontier"]["limits"]
+    assert lim.hi[list(app.session_state["mk_frontier"]["frontier"].mu.index).index("AAPL")] == 0.30
+    app.text_input(key="mk_save_name").set_value("capped").run()
+    app.button(key="btn_save_portfolio").click().run()
+    saved = json.loads((tmp_path / "portfolios" / "capped.json").read_text())
+    assert saved["settings"]["mk_cons_on"] is True and saved["settings"]["mk_hi"] == 45.0
+    app.toggle(key="mk_cons_on").set_value(False).run()
+    app.session_state["mk_limits_per"] = {}
+    open_tab(app, "Saved")
+    app.button(key="load_capped").click().run()
+    assert not app.exception
+    assert app.toggle(key="mk_cons_on").value is True and app.number_input(key="mk_hi").value == 45.0
+    assert app.session_state["mk_limits_per"] == {"AAPL": (None, 30.0)}
+    assert app.session_state["mk_frontier"]["limits"] == lim                 # same constraints

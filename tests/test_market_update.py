@@ -92,6 +92,7 @@ def test_cache_tab_monitor_and_update_button(yahoo, monkeypatch):
     at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "ohlcv_app.py"),
                            default_timeout=180)
     at.run()
+    at.session_state["cache_mon_open"] = True                     # lazy expander: open it
     open_tab(at, "Cache")
     labels = [m.label for m in at.metric]
     assert "Next scheduled update" in labels and "Last successful update" in labels

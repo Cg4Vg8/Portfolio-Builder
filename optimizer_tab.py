@@ -36,6 +36,10 @@ COLORS = ["#8a8f98", "#1f5fbf", "#2a9d8f", "#264653", "#d1495b", "#7b2cbf", "#f2
 SHAPES = {RF_KIND: "circle", GMV_KIND: "diamond", MS_KIND: "triangle-up", SEL_KIND: "square"}
 
 
+LIMIT_KEYS = ("mk_cons_on", "mk_short", "mk_lo", "mk_lo_s", "mk_hi", "mk_gross", "mk_borrow",
+              "mk_limits_per")
+
+
 def assumptions(base: str) -> str:
     return (f"Long-only, fully invested portfolio of the chosen titles (Σw = 1, w ≥ 0) · "
             f"Adjusted Close prices from the local cache, converted to {base} · expected "
@@ -69,6 +73,13 @@ def _apply_pending_load(titles: list):
     elif s.get("mk_rf_src") in ("Manual input", "Manual"):     # older versions
         st.session_state["mk_rf_sel"] = fr.CUSTOM_RF
         st.session_state["mk_rf_base"] = s.get("mk_base")
+    for k in LIMIT_KEYS:                     # weight limits and short selling
+        if k in s:
+            v = s[k]
+            st.session_state[k] = ({t: tuple(x) for t, x in v.items()}
+                                   if k == "mk_limits_per" else v)
+    if any(k in s for k in LIMIT_KEYS):
+        st.session_state["mk_limits_ver"] = st.session_state.get("mk_limits_ver", 0) + 1
     if isinstance(s.get("mk_rf"), (int, float)):
         st.session_state["mk_rf"] = float(s["mk_rf"])
     st.session_state["mk_loaded"] = {"name": load.get("name", ""),
@@ -125,7 +136,7 @@ def _data_block(titles: list):
             st.session_state.pop("mk_error", None)
         loaded = st.session_state.get("mk_loaded")
         if loaded:
-            st.info(f"Titles, period, currency and risk-free choice loaded from the saved "
+            st.info(f"Titles, period, currency, risk-free choice and weight limits loaded from the saved "
                     f"analysis '{loaded['name']}'"
                     + (f" (not in the cache: {', '.join(loaded['missing'])})"
                        if loaded["missing"] else "")
@@ -239,15 +250,27 @@ def _limits_block(selected: list):
                                         "lowers the expected return of short positions.") / 100
         per = {}
         if on and selected:
-            base = pd.DataFrame({"Title": selected, "Min (%)": [None] * len(selected),
-                                 "Max (%)": [None] * len(selected)})
-            ed = st.data_editor(base, key="mk_limits_editor", hide_index=True,
-                                disabled=["Title"], width="stretch")
+            saved = ss.get("mk_limits_per", {})          # kept across tabs and reruns
+            base = pd.DataFrame({"Title": selected,
+                                 "Min (%)": [saved.get(t, (None, None))[0] for t in selected],
+                                 "Max (%)": [saved.get(t, (None, None))[1] for t in selected]})
+            ed = st.data_editor(
+                base, key=f"mk_limits_editor_{ss.get('mk_limits_ver', 0)}", hide_index=True,
+                disabled=["Title"], width="stretch", column_config={
+                    "Min (%)": st.column_config.NumberColumn(
+                        min_value=-100.0 if short else 0.0, max_value=200.0),
+                    "Max (%)": st.column_config.NumberColumn(min_value=-100.0,
+                                                             max_value=200.0)})
+            keep = dict(saved)
             for _, r in ed.iterrows():
                 a, b = r["Min (%)"], r["Max (%)"]
-                if pd.notna(a) or pd.notna(b):
-                    per[r["Title"]] = (a / 100 if pd.notna(a) else None,
-                                       b / 100 if pd.notna(b) else None)
+                a = None if pd.isna(a) else float(a)
+                b = None if pd.isna(b) else float(b)
+                keep[r["Title"]] = (a, b)
+                if a is not None or b is not None:
+                    per[r["Title"]] = (a / 100 if a is not None else None,
+                                       b / 100 if b is not None else None)
+            ss["mk_limits_per"] = {t: v for t, v in keep.items() if v != (None, None)}
         lim = cn.make(len(selected), lo / 100, hi / 100, per, list(selected), gross, cost,
                       allow_short=short)
         why = cn.feasibility(lim, selected) if selected else []
@@ -279,6 +302,8 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
             "inputs": {"mk_assets": list(tickers), "mk_start": str(start),
                        "mk_end": str(end), "mk_base": base,
                        "mk_rf_sel": st.session_state.get("mk_rf_sel"),
+                       **{k: st.session_state.get(k) for k in LIMIT_KEYS
+                          if st.session_state.get(k) is not None},
                        "rf_used": {"source": rf.source, "rate": rf.rate,
                                    "effective": rf.effective,
                                    "asof": str(rf.asof.date()) if rf.asof is not None
@@ -902,7 +927,10 @@ def _var_block(res: dict, p, capital: float):
 # --- 4. data and method -----------------------------------------------------------------------------
 def _method(res: dict):
     panel, front, names = res["panel"], res["frontier"], res["names"]
-    with st.expander("Data and method", expanded=False):
+    exp = st.expander("Data and method", key="mk_method_open", on_change="rerun")
+    if not exp.open:                    # built only when opened
+        return
+    with exp:
         R = panel.R
         req0, req1 = panel.requested
         st.markdown(f"**Period.** Requested {req0.date()} → {req1.date()}. Effective: prices "

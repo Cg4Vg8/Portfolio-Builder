@@ -148,7 +148,10 @@ def _market_data_monitor(overview):
     next run, outcome, freshness; and the manual "Update market data now"."""
     import indices
     import market_update as mu
-    with st.expander("🕓 Market data updates", expanded=False):
+    exp = st.expander("🕓 Market data updates", key="cache_mon_open", on_change="rerun")
+    if not exp.open:                    # built only when opened
+        return
+    with exp:
         s = mu.latest_status()
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Last successful update",
