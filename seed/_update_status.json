@@ -1,9 +1,10 @@
 {
-  "started": "2026-12-04T23:34:50+01:00",
-  "finished": "2026-12-04T23:36:55+01:00",
-  "duration_s": 125.1,
+  "started": "2026-12-04T23:39:49+01:00",
+  "finished": "2026-12-04T23:40:46+01:00",
+  "duration_s": 56.3,
   "status": "ok",
-  "updated": [
+  "updated": [],
+  "unchanged": [
     "AAPL",
     "ABBV",
     "ABT",
@@ -190,10 +191,9 @@
     "ESTR",
     "^IRX"
   ],
-  "unchanged": [],
   "stale": [],
   "failed": {},
   "next_scheduled": "2026-12-07T16:00+01:00",
-  "last_success": "2026-12-04T23:36:55+01:00",
-  "last_attempt": "2026-12-04T23:36:55+01:00"
+  "last_success": "2026-12-04T23:40:46+01:00",
+  "last_attempt": "2026-12-04T23:40:46+01:00"
 }
