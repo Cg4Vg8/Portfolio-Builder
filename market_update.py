@@ -3,11 +3,15 @@ Daily market-data update: the shipped histories (indices, exchange rates,
 risk-free rates) brought up to the last COMPLETED session.
 
 Used by
-  - tools/update_seed.py, run by GitHub Actions on weekdays at 16:00
+  - tools/update_seed.py, run by GitHub Actions every day at 16:00
     Europe/Rome (.github/workflows/update-data.yml): updates seed/ and commits
-    it only when something changed;
+    it with the status file;
   - the "Update market data now" button of the Cache tab: updates cache/.
 Nothing runs at app startup and there is no scheduler inside the app.
+
+Weekends and holidays: a history that already ends at the last completed
+session of its market (cache_store.expected_last_session) is not requested at
+all, so on closed days no request is made and no observation is created.
 
 Per ticker: incremental download (cache_store.get_data: only the missing
 sessions, duplicates removed, today's incomplete bar never stored, atomic
@@ -26,7 +30,7 @@ from zoneinfo import ZoneInfo
 import cache_store as cs
 
 ROME = ZoneInfo("Europe/Rome")
-RUN_HOUR = 16                      # local time in Rome, Monday to Friday
+RUN_HOUR = 16                      # local time in Rome, every day
 RETRIES = 3
 BACKOFF_S = 2.0                    # 2 s, 4 s, ...
 PAUSE_S = 0.3                      # between tickers
@@ -34,33 +38,52 @@ STATUS_NAME = "_update_status.json"
 
 
 def next_scheduled(now: dt.datetime | None = None) -> dt.datetime:
-    """Next weekday at 16:00 Europe/Rome (CET or CEST, whichever applies)."""
+    """Next 16:00 Europe/Rome, every day (CET or CEST, whichever applies)."""
     now = (now or dt.datetime.now(ROME)).astimezone(ROME)
     day = now.date()
     while True:
         slot = dt.datetime.combine(day, dt.time(RUN_HOUR), ROME)
-        if slot.weekday() < 5 and slot > now:
+        if slot > now:
             return slot
         day += dt.timedelta(days=1)
 
 
 def is_due(now: dt.datetime | None = None, status: dict | None = None) -> bool:
-    """A weekday, 16:00 or later in Rome, and no completed run today: the job is
+    """16:00 or later in Rome (any day) and no completed run today: the job is
     triggered several times in the afternoon (UTC cron, CET/CEST, scheduler
     delays) and only the first trigger after 16:00 Rome does the update."""
     now = (now or dt.datetime.now(ROME)).astimezone(ROME)
-    if now.weekday() >= 5 or now.hour < RUN_HOUR:
+    if now.hour < RUN_HOUR:
         return False
     last = (status or {}).get("started", "")
     return not (last[:10] == now.date().isoformat() and status.get("status") != "failed")
 
 
 def is_run_hour(now: dt.datetime | None = None) -> bool:
-    """True in the 16:00 hour in Rome on a weekday: the workflow is triggered at
-    14:00 and 15:00 UTC and only the run that falls at 16:00 local time goes on,
-    so the schedule follows the CET/CEST change by itself."""
+    """True in the 16:00 hour in Rome (any day)."""
     now = (now or dt.datetime.now(ROME)).astimezone(ROME)
-    return now.weekday() < 5 and now.hour == RUN_HOUR
+    return now.hour == RUN_HOUR
+
+
+EXTRA_NAME = "extra_tickers.txt"
+
+
+def tickers_to_update(extra_file: Path | None = None) -> list:
+    """The shipped list, every other history kept in the store that comes from
+    Yahoo or the ECB (instruments the user added; CSV imports are never
+    downloaded), and the symbols of `extra_file` (one per line, # comments).
+    Only public symbols: no portfolio or personal data is involved."""
+    import indices
+    out = list(indices.seed_tickers())
+    for t in cs.cached_tickers():
+        if t not in out and not cs._read_meta_ro(t).get("imported"):
+            out.append(t)
+    if extra_file is not None and Path(extra_file).exists():
+        for line in Path(extra_file).read_text().splitlines():
+            t = line.split("#", 1)[0].strip()
+            if t and t not in out:
+                out.append(t)
+    return out
 
 
 def _last_date(ticker: str):

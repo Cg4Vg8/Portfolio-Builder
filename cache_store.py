@@ -281,7 +281,13 @@ def _seed_is_newer(js: Path, sjs: Path) -> bool:
     local, seed = meta(js), meta(sjs)
     if local.get("imported") or not seed.get("to"):
         return False
-    return str(seed["to"]) > str(local.get("to") or "")
+    s_to, l_to = str(seed["to"]), str(local.get("to") or "")
+    if s_to != l_to:
+        return s_to > l_to
+    # same last date: the seed wins if its data differ and were saved later
+    # (a correction of past values, e.g. a re-adjusted history)
+    return (seed.get("digest") != local.get("digest")
+            and str(seed.get("saved") or "") > str(local.get("saved") or ""))
 
 
 def _atomic_write(path: Path, write_fn):
@@ -526,6 +532,8 @@ def save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
         "to": str(df.index.max().date()) if len(df) else None,
         "last_close": float(df["Close"].iloc[-1]) if len(df) else None,
         "columns": list(df.columns),
+        "digest": f"{int(pd.util.hash_pandas_object(df).sum()) & (2**64 - 1):016x}",
+        "saved": pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%dT%H:%M:%S.%fZ"),   # UTC: comparable across machines
     })
     _write_meta(ticker, meta)
     return df
@@ -1110,6 +1118,25 @@ def refresh_info(ticker: str) -> dict:
         meta["info"] = info
         _write_meta(ticker, meta)
     return info
+
+
+def fingerprint(tickers) -> tuple:
+    """A light fingerprint of the data a result was computed from: for each
+    ticker the file actually read (cache/ or seed/), its modification time and
+    size, and the effective currency. Only file metadata is read (os.stat and
+    the in-memory metadata), never the history: any rewrite of the prices —
+    new sessions or corrections of past values with the same last date —
+    changes it, while edits of names or notes do not."""
+    out = []
+    for t in sorted(set(tickers)):
+        pq = _read_paths(t)[0]
+        try:
+            st_ = pq.stat()
+            stamp = (str(pq), st_.st_mtime_ns, st_.st_size)
+        except OSError:
+            stamp = None
+        out.append((t, stamp, ticker_currency(t)))
+    return tuple(out)
 
 
 def ticker_currency(ticker: str):

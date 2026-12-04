@@ -640,7 +640,7 @@ def rf_choices(base: str, end) -> list:
                 r = None
         out.append({"key": t, "name": rs.name.split(" — ")[0], "currency": rs.currency,
                     "rate": r, "asof": r.asof if r is not None else None,
-                    "default": rs.currency == base})
+                    "default": rs.currency == base and r is not None})   # usable only
     return sorted(out, key=lambda c: (not c["default"], c["currency"], c["key"]))
 
 
@@ -650,7 +650,10 @@ def risk_free_of(key: str | None, base: str, end, manual_eff: float, download: b
     effective). None when the series has no usable value: no silent fallback.
     `download`: see rate_quotes (only on an explicit user action)."""
     if key in (None, CUSTOM_RF):
-        r = rates.manual(manual_eff)
+        try:
+            r = rates.manual(manual_eff)
+        except (TypeError, ValueError) as ex:
+            return None, str(ex)
         return r, f"r_f = {r.rate:.2%} p.a. (custom: {manual_eff:.2%} effective)."
     name = rates.RATE_SERIES[key].name.split(" — ")[0]
     q, how = rate_quotes(key, end, download)

@@ -118,6 +118,12 @@ class RiskFree:
 
 
 def manual(rate_eff: float) -> RiskFree:
+    """A custom annual effective rate. It must be finite and above -100%: the
+    conversion to the arithmetic scale, ((1 + r)^(1/252) - 1) x 252, needs
+    1 + r > 0."""
+    r = float(rate_eff)
+    if not np.isfinite(r) or r <= -1.0:
+        raise ValueError(f"The custom rate must be a finite number above -100% (got {r:.2%}).")
     return RiskFree(effective_to_arithmetic(rate_eff), rate_eff, "manual", None, None,
                     "manual", "effective")
 
@@ -131,9 +137,10 @@ def from_series(key: str, quotes: pd.Series, end, start=None, rule: str = "lates
     q = quotes.dropna().sort_index()
     end = pd.Timestamp(end)
     q = q[q.index <= end]
-    if q.empty:
-        raise ValueError(f"No {rs.name} value on or before {end.date()}.")
-    eff = pd.Series(to_effective(q.to_numpy(), rs.convention), index=q.index)
+    eff = pd.Series(to_effective(q.to_numpy(float), rs.convention), index=q.index)
+    eff = eff[np.isfinite(eff.to_numpy(float)) & (eff.to_numpy(float) > -1.0)]
+    if eff.empty:                  # only valid observations count (finite, above -100%)
+        raise ValueError(f"No valid {rs.name} value on or before {end.date()}.")
     if rule == "latest":
         window = eff.iloc[-1:]
     elif rule == "period":

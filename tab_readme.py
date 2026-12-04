@@ -287,7 +287,10 @@ for a higher estimated return?
    analysis currency is chosen by default and again whenever the currency
    changes (€STR for EUR, ^IRX for USD); you can pick another one (a warning
    says when its currency differs from the analysis currency) or *Custom
-   Risk-Free Rate*. If the currency has no series nothing is chosen silently:
+   Risk-Free Rate* (annual effective, finite and above −100%, as the
+   conversion ((1 + r)^(1/252) − 1) × 252 requires). A series without a valid
+   value on or before the end date is not available and never the default.
+   If the currency has no series nothing is chosen silently:
    pick one, and *Calculate* stays disabled until you do. Choosing reads only
    the cache; a series older than a week is refreshed when you press
    *Calculate*. The series and the value used are saved with the portfolio — and
@@ -318,15 +321,20 @@ for a higher estimated return?
    confidence 90 / 95 / 99%, horizon in days (overlapping h-day returns or
    1-day × √h), in % and as an amount of the capital, with the loss
    distribution. VaR = loss not exceeded at that confidence; CVaR = average
-   loss beyond it. **Save portfolio** (at the end) stores the selected
+   loss beyond it. The daily returns are those of the Adjusted Close prices
+   (dividends already included, never added again), plus the part at $r_f$,
+   minus the short borrow cost (cost / 252 a day on the short notional). **Save portfolio** (at the end) stores the selected
    portfolio in *Saved portfolios*.
 4. **Data and method** (collapsible) — effective period and number of common
    returns, estimated return and volatility of each title, annualised covariance
    matrix, formulas and assumptions.
 
-Changing titles, period, currency or risk-free rate discards the frontier
-(press *Calculate frontier* again); moving the target only picks a point
-already computed.
+Changing titles, period, currency, weight limits or risk-free rate discards
+the frontier (press *Calculate frontier* again); so does any change of the
+cached data it was computed from — prices (also corrections of past values),
+exchange rates, the risk-free series, a title's currency — detected from the
+files' modification time and size only, without reading the histories again.
+Moving the target only picks a point already computed.
 """
     )
     st.markdown("**Formulas and assumptions** (summary; details below)")
@@ -478,9 +486,12 @@ exceptions are saved with the portfolio and restored by *Load*. Short positions
 are theoretical: share quantities are computed only for long-only portfolios;
 long, short, net and gross exposures are shown.
 
-**Daily market-data update.** On weekdays at 16:00 Europe/Rome a GitHub Actions
-job (`.github/workflows/update-data.yml`) brings the shipped histories (and the
-tickers listed in `seed/extra_tickers.txt`) up to the last completed session —
+**Daily market-data update.** Every day (weekends included) at 16:00
+Europe/Rome a GitHub Actions job (`.github/workflows/update-data.yml`) brings
+the shipped histories, every other history stored in `seed/` and the public
+symbols listed in `seed/extra_tickers.txt` (never portfolios or personal data)
+up to the last completed session of each market — a history already up to date
+(e.g. on a weekend or holiday) is not requested and no observation is created —
 incremental, with retries and backoff, today's incomplete session never stored
 — and commits `seed/` and its status file. GitHub's cron is in UTC and can run
 late, so the job is triggered every hour from 14:00 to 19:00 UTC and works only
@@ -490,7 +501,17 @@ run that day; a failed run is retried at the next trigger. Each history ends as
 *failed* (old data kept); the run is *ok*, *partial* or *failed*. The **Cache**
 tab shows the last successful update, the last attempt, the next one and these
 counts (in a collapsible panel built only when opened), and has an *Update
-market data now* button. A newer `seed/` history wins over an older local copy
-in `cache/` unless that copy was imported; your names and notes are kept.
+market data now* button, which also updates the instruments you added (CSV
+imports are left as they are). A `seed/` history wins over the local copy in
+`cache/` when it ends later or, with the same last date, when its data differ
+and were saved later (a correction); an imported copy always stays, and your
+names and notes are kept.
+
+**Solver performance** (5 years of daily data, 52 frontier points, this
+machine; Clarabel time / KKT certificate time, all points certified, no SLSQP
+fallback): caps 0–10% — 10 titles 0.12 / 0.20 s, 50: 0.08 / 0.02 s,
+100: 0.33 / 0.10 s, 180: 1.7 / 0.4 s; short −20%/100% with gross 150% and 1%
+borrow cost — 10: 0.03 / 0.01 s, 50: 0.32 / 0.04 s, 100: 2.0 / 0.2 s,
+180: 5.9 / 1.0 s.
 """
     )

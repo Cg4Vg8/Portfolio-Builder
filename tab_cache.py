@@ -146,7 +146,6 @@ def confirm_delete_dialog(tickers: list):
 def _market_data_monitor(overview):
     """Automatic daily update (GitHub Actions, 16:00 Europe/Rome): last run,
     next run, outcome, freshness; and the manual "Update market data now"."""
-    import indices
     import market_update as mu
     exp = st.expander("🕓 Market data updates", key="cache_mon_open", on_change="rerun")
     if not exp.open:                    # built only when opened
@@ -172,14 +171,16 @@ def _market_data_monitor(overview):
             if failed:
                 st.warning("Failed (last valid data kept): " + "; ".join(
                     f"{t} ({why})" for t, why in failed.items()))
-        st.caption("Every weekday at 16:00 Europe/Rome a scheduled job brings the shipped "
-                   "histories (indices, exchange rates, €STR, ^IRX) up to the last completed "
-                   "session; opening the app never downloads anything.")
+        st.caption("Every day at 16:00 Europe/Rome a scheduled job brings the shipped "
+                   "histories (indices, exchange rates, risk-free rates, and the symbols of "
+                   "seed/extra_tickers.txt) up to the last completed session; markets that "
+                   "are closed are not requested. Opening the app never downloads anything.")
         if st.button("🔄 Update market data now", key="btn_market_update",
-                     help="Download the missing sessions of the shipped histories now "
-                          "(incremental; today's incomplete session is never stored)."):
+                     help="Download the missing sessions of the shipped histories and of "
+                          "the instruments you added now (incremental; today's incomplete "
+                          "session is never stored; CSV imports are left as they are)."):
             bar = st.progress(0.0, text="Updating market data...")
-            status = mu.update(indices.seed_tickers(),
+            status = mu.update(mu.tickers_to_update(),
                                progress=lambda f, t: bar.progress(f, text=f"Updating... {t}"))
             mu.write_status(status)
             st.session_state["cache_msg"] = (

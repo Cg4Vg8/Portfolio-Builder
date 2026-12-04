@@ -1,0 +1,4 @@
+# Extra instruments for the daily update (tools/update_seed.py), one public
+# Yahoo Finance symbol per line, e.g. VWCE.DE. Lines starting with # are ignored.
+# Only symbols: never portfolios, quantities or personal data (the repository
+# may be public). Histories already stored in seed/ are updated anyway.

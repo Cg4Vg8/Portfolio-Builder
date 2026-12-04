@@ -128,6 +128,10 @@ def _data_block(titles: list):
         # a result or an error of other inputs is discarded
         res = st.session_state.get("mk_frontier")
         changed = res is not None and res["sig"] != sig
+        if res is not None and not changed and data_changed(res):
+            changed = True                    # prices, rates or currencies rewritten since
+            st.info("The data of these titles, exchange rates or risk-free rate changed "
+                    "since the calculation: calculate the frontier again.")
         if changed:
             for k in ("mk_frontier", "mk_sel"):
                 st.session_state.pop(k, None)
@@ -196,10 +200,11 @@ def _rf_block(base: str, end):
                             "date (annual effective). Default: the rate of the analysis "
                             "currency. Calculate frontier updates a series older than a week.")
     manual = r2.number_input("Custom rate (% p.a., effective)", value=2.0, step=0.25,
+                             min_value=-99.0, max_value=1000.0,
                              format="%.2f", key="mk_rf", disabled=sel != fr.CUSTOM_RF)
     if default is None:
-        st.warning(f"No {base} risk-free series is available: choose another series or a "
-                   "custom rate.")
+        st.warning(f"No {base} risk-free series with a value on or before the end date is "
+                   "available: choose another series or a custom rate.")
     if sel is None:
         return None, "", None, manual
     rf, txt = fr.risk_free_of(sel, base, end, manual / 100.0)
@@ -279,6 +284,29 @@ def _limits_block(selected: list):
         return lim
 
 
+def data_inputs(titles, currencies, base: str, rf_key) -> list:
+    """Every cached series a result depends on: the titles, each exchange rate
+    the conversion may use (direct, inverse or through USD) and the risk-free
+    series (none for a custom rate)."""
+    import fx
+    deps = set(titles)
+    for ccy in {fx.major_currency(c)[0] for c in currencies if c}:
+        if ccy and ccy != base:
+            for a, b in ((ccy, base), (ccy, "USD"), ("USD", base)):
+                if a != b:
+                    deps |= {fx.fx_symbol(a, b), fx.fx_symbol(b, a)}
+    if rf_key and rf_key != fr.CUSTOM_RF:
+        deps.add(rf_key)
+    return sorted(deps)
+
+
+def data_changed(res: dict) -> bool:
+    """True when a cached series behind `res` was rewritten (light check: file
+    metadata only, see cache_store.fingerprint)."""
+    import cache_store as cs
+    return "deps" in res and cs.fingerprint(res["deps"]) != res["fp"]
+
+
 def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple,
                limits=None):
     """Returns panel, estimates, frontier and max-Sharpe portfolio in one step;
@@ -295,7 +323,11 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
             mu, sigma = fr.estimate(panel.R)
             front = fr.compute_frontier(mu, sigma, rf=rf.rate, limits=limits)
             prices = fr.end_prices(panel.titles, panel.prices.index[-1], base)
+        import cache_store as cs
+        deps = data_inputs(panel.titles, panel.fx["Currency"].tolist(), base,
+                           st.session_state.get("mk_rf_sel"))
         st.session_state["mk_frontier"] = {
+            "deps": deps, "fp": cs.fingerprint(deps),
             "sig": sig, "panel": panel, "frontier": front, "rf": rf, "rf_txt": rf_txt,
             "tag": __import__("uuid").uuid4().hex[:12],
             "names": {t: label(t) for t in panel.titles}, "prices": prices,
@@ -370,13 +402,12 @@ def chart_frames(front: fr.Frontier, k: int, names: dict, sel=None) -> tuple:
         marks.append({"Label": "Selected portfolio", "Kind": SEL_KIND,
                       "Volatility": xy[0], "Return": xy[1]})
     cml = pd.DataFrame(columns=["Volatility", "Return", "Kind"])
-    if ti is not None and pts[ti].vol > 1e-12 and pts[ti].ret > front.rf:
-        t = pts[ti]
-        sr = t.sharpe(front.rf)
-        a_max = max(1.0, (float(front.mu.max()) - front.rf) / (t.ret - front.rf))
-        x_end = t.vol * a_max
-        cml = pd.DataFrame({"Volatility": [0.0, t.vol, x_end],
-                            "Return": [front.rf, t.ret, front.rf + sr * x_end],
+    bounds = fr.cml_bounds(front)                    # the single source of the line's extent
+    if bounds is not None and bounds[1] > 1e-12:
+        a_max, t_vol, t_ret = bounds
+        end = fr.cml_point(front, a_max)
+        cml = pd.DataFrame({"Volatility": [0.0, t_vol, end.vol],
+                            "Return": [front.rf, t_ret, end.ret],
                             "Kind": "Capital market line"})
     return titles, line, pd.DataFrame(marks), cml
 
@@ -870,13 +901,17 @@ def _results():
             st.success(f"Saved '{name.strip()}' ({stem}.json): see the Saved portfolios tab.")
 
 
-def portfolio_daily_returns(R: pd.DataFrame, p, rf: float | None) -> pd.Series:
+def portfolio_daily_returns(R: pd.DataFrame, p, rf: float | None,
+                            borrow_cost: float = 0.0) -> pd.Series:
     """Daily returns of the selected portfolio on the sample dates: titles at
-    their weights (held constant) plus the part at r_f (rf / 252 a day; negative
-    = borrowing)."""
+    their weights (held constant), plus the part at r_f (rf / 252 a day; negative
+    = borrowing), minus the short borrow cost (borrow_cost / 252 a day on the
+    short notional), on the same scale as the optimizer. R comes from Adjusted
+    Close prices, which already include dividends: none are added."""
     w = p.weights.reindex(R.columns).fillna(0.0).to_numpy(float)
     cash = float(getattr(p, "cash", 0.0) or 0.0)
-    return pd.Series(R.to_numpy(float) @ w + cash * (rf or 0.0) / 252.0, index=R.index)
+    daily = cash * (rf or 0.0) - borrow_cost * float(np.maximum(-w, 0.0).sum())
+    return pd.Series(R.to_numpy(float) @ w + daily / 252.0, index=R.index)
 
 
 def _var_block(res: dict, p, capital: float):
@@ -896,7 +931,9 @@ def _var_block(res: dict, p, capital: float):
                       disabled=h == 1)
     meth = next(k for k, v in risk.VAR_METHODS.items() if v == method)
     hm = next(k for k, v in risk.HORIZON_METHODS.items() if v == hm_lbl)
-    r = portfolio_daily_returns(res["panel"].R, p, res["frontier"].rf)
+    lim = res["frontier"].limits
+    r = portfolio_daily_returns(res["panel"].R, p, res["frontier"].rf,
+                                lim.borrow_cost if lim is not None else 0.0)
     if r.std() <= 0:
         st.info("The selected portfolio has no risk (only the risk-free asset): VaR and CVaR "
                 "are zero.")

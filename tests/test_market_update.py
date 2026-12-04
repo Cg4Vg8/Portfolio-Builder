@@ -23,10 +23,10 @@ def test_schedule_follows_cet_and_cest():
     assert mu.is_run_hour(summer) and mu.is_run_hour(winter)
     assert not mu.is_run_hour(dt.datetime(2026, 7, 1, 15, 0, tzinfo=dt.timezone.utc))
     assert not mu.is_run_hour(dt.datetime(2026, 12, 1, 14, 0, tzinfo=dt.timezone.utc))
-    sat = dt.datetime(2026, 12, 5, 15, 0, tzinfo=dt.timezone.utc)
-    assert not mu.is_run_hour(sat)
+    sat = dt.datetime(2026, 12, 5, 15, 0, tzinfo=dt.timezone.utc)      # every day, weekends too
+    assert mu.is_run_hour(sat) and mu.is_due(sat, None)
     nxt = mu.next_scheduled(sat)
-    assert nxt.weekday() == 0 and nxt.hour == 16 and nxt.tzinfo == ROME
+    assert nxt.weekday() == 6 and nxt.day == 6 and nxt.hour == 16 and nxt.tzinfo == ROME
     assert mu.next_scheduled(dt.datetime(2026, 12, 1, 10, 0, tzinfo=ROME)).day == 1
     assert mu.next_scheduled(dt.datetime(2026, 12, 1, 16, 30, tzinfo=ROME)).day == 2
 
