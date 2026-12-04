@@ -88,6 +88,7 @@ class Allocation:
     cash_weight: float           # remaining cash / value
     mode: str                    # "fractional" | "whole"
 
+
 def allocate(weights: pd.Series, prices: pd.Series, capital: float, cash_share: float = 0.0,
              cost_rate: float = 0.0, mode: str = "whole") -> Allocation:
     """Share quantities for the risky weights `weights` (sum 1) with a cash share

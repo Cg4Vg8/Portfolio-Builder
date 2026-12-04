@@ -428,3 +428,26 @@ def test_var_and_cvar_of_the_selected_portfolio(app):
     assert any(m.label == "VaR (99%, 10-day)" for m in app.metric)
     typed(app, "mk_vol_num", 0.0)                                            # only r_f
     assert any("no risk" in i.value for i in app.info)
+
+
+def test_weight_limits_and_short_selling_in_the_tab(app, tmp_path):
+    ready(app, titles=("AAPL", "MSFT", "ENI.MI", "UNI.MI"))
+    assert app.toggle(key="mk_cons_on").value is False and app.toggle(key="mk_short").value is False
+    app.toggle(key="mk_cons_on").set_value(True).run()
+    app.number_input(key="mk_hi").set_value(40.0).run()
+    calculate(app)
+    f = app.session_state["mk_frontier"]["frontier"]
+    for p in f.ok_points:
+        assert p.weights.max() <= 0.40 + 1e-7 and p.weights.min() >= -1e-7
+    assert any("weight limits" in c.value for c in app.caption)
+    app.toggle(key="mk_short").set_value(True).run()
+    assert "mk_frontier" not in app.session_state             # limits changed: discarded
+    calculate(app)
+    f = app.session_state["mk_frontier"]["frontier"]
+    w = f.tangency.weights
+    assert w.min() >= -0.20 - 1e-7 and w.abs().sum() <= 1.5 + 1e-7
+    cap = " ".join(c.value for c in app.caption)
+    if (w < -1e-9).any():
+        assert "Exposure of the risky titles" in cap and "theoretical" in cap
+    app.number_input(key="mk_hi").set_value(10.0).run()       # 4 x 10% < 100%: infeasible
+    assert any("No portfolio meets these limits" in e.value for e in app.error)

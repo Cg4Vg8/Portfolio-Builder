@@ -113,9 +113,14 @@ def _data_block(titles: list):
                                  format="%.2f", key="mk_rf", disabled=src != "Manual")
         rf, rf_txt = fr.risk_free(base, end, src == RF_SOURCES[0], manual / 100.0)
         st.caption(rf_txt)
-        st.caption(assumptions(base))
+        limits = _limits_block(list(selected))
+        st.caption(assumptions(base) if limits is None or limits.is_default
+                   else assumptions(base).replace(
+                       "Long-only, fully invested portfolio of the chosen titles (Σw = 1, w ≥ 0)",
+                       "Portfolio of the chosen titles with weight limits: "
+                       + limits.describe()))
         sig = (tuple(sorted(selected)), str(start), str(end), base, rf.source,
-               round(rf.rate, 12))
+               round(rf.rate, 12), limits)
         # a result or an error of other inputs is discarded
         res = st.session_state.get("mk_frontier")
         changed = res is not None and res["sig"] != sig
@@ -140,10 +145,10 @@ def _data_block(titles: list):
             st.session_state.pop("mk_loaded", None)
             if src == RF_SOURCES[0]:          # explicit action: a stale rate series is updated
                 rf, rf_txt = fr.risk_free(base, end, True, manual / 100.0, download=True)
-                sig = sig[:4] + (rf.source, round(rf.rate, 12))
-            _calculate(list(selected), start, end, base, rf, rf_txt, sig)
+                sig = sig[:4] + (rf.source, round(rf.rate, 12), limits)
+            _calculate(list(selected), start, end, base, rf, rf_txt, sig, limits)
         elif auto is not None and len(selected) >= 2:
-            _calculate(list(selected), start, end, base, rf, rf_txt, sig)
+            _calculate(list(selected), start, end, base, rf, rf_txt, sig, limits)
             if auto and "mk_frontier" in st.session_state:
                 st.session_state["_mk_pick"] = auto                 # restore the saved point
         if len(selected) < 2:
@@ -154,11 +159,65 @@ def _data_block(titles: list):
             for t, why in err["problems"].items():
                 st.markdown(f"- **{t}** — {why}")
         elif changed:
-            st.info("Titles, period, currency or risk-free rate changed: the previous frontier "
-                    "was discarded. Press **Calculate frontier**.")
+            st.info("Titles, period, currency, weight limits or risk-free rate changed: the "
+                    "previous frontier was discarded. Press **Calculate frontier**.")
 
 
-def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple):
+def _limits_block(selected: list):
+    """Weight limits and short selling (appendix A/B). Defaults: 0%-100%, no
+    short selling -> None (the original long-only engine)."""
+    import constraints as cn
+    ss = st.session_state
+    with st.expander("Weight limits and short selling", expanded=bool(
+            ss.get("mk_cons_on") or ss.get("mk_short"))):
+        c1, c2 = st.columns(2)
+        on = c1.toggle("Enable individual asset constraints", key="mk_cons_on", value=False,
+                       help="Minimum and maximum weight of every title (global), with "
+                            "per-title exceptions below.")
+        short = c2.toggle("Allow short selling", key="mk_short", value=False,
+                          help="Negative weights down to the minimum weight, with a maximum "
+                               "gross exposure Σ|w|. Short positions are theoretical: "
+                               "borrow availability, margin and recalls are not modelled.")
+        if not on and not short:
+            st.caption("Defaults: every weight between 0% and 100%, no short selling "
+                       "(the original long-only frontier).")
+            return None
+        g1, g2, g3, g4 = st.columns(4)
+        lo = g1.number_input("Min weight (%)", value=-20.0 if short else 0.0, step=1.0,
+                             min_value=-100.0 if short else 0.0, max_value=100.0,
+                             key="mk_lo_s" if short else "mk_lo")
+        hi = g2.number_input("Max weight (%)", value=100.0, step=1.0, min_value=-100.0,
+                             max_value=200.0, key="mk_hi")
+        gross = None
+        cost = 0.0
+        if short:
+            gross = g3.number_input("Max gross exposure Σ|w| (%)", value=150.0, step=5.0,
+                                    min_value=100.0, max_value=500.0, key="mk_gross") / 100
+            cost = g4.number_input("Short borrow cost (% p.a.)", value=0.0, step=0.25,
+                                   min_value=0.0, max_value=50.0, key="mk_borrow",
+                                   help="Annual cost of the short notional (borrow fee, "
+                                        "dividends paid on shorts can be added here); it "
+                                        "lowers the expected return of short positions.") / 100
+        per = {}
+        if on and selected:
+            base = pd.DataFrame({"Title": selected, "Min (%)": [None] * len(selected),
+                                 "Max (%)": [None] * len(selected)})
+            ed = st.data_editor(base, key="mk_limits_editor", hide_index=True,
+                                disabled=["Title"], width="stretch")
+            for _, r in ed.iterrows():
+                a, b = r["Min (%)"], r["Max (%)"]
+                if pd.notna(a) or pd.notna(b):
+                    per[r["Title"]] = (a / 100 if pd.notna(a) else None,
+                                       b / 100 if pd.notna(b) else None)
+        lim = cn.make(len(selected), lo / 100, hi / 100, per, list(selected), gross, cost)
+        why = cn.feasibility(lim, selected) if selected else []
+        if why:
+            st.error("No portfolio meets these limits: " + "; ".join(why) + ".")
+        return lim
+
+
+def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple,
+               limits=None):
     """Returns panel, estimates, frontier and max-Sharpe portfolio in one step;
     the result (or the reason of the failure) is kept for these inputs."""
     for k in ("mk_frontier", "mk_error", "mk_sel"):
@@ -169,7 +228,7 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
         with st.spinner("Estimating μ and Σ and computing the frontier..."):
             panel = fr.build_panel(tickers, start, end, base)
             mu, sigma = fr.estimate(panel.R)
-            front = fr.compute_frontier(mu, sigma, rf=rf.rate)
+            front = fr.compute_frontier(mu, sigma, rf=rf.rate, limits=limits)
             prices = fr.end_prices(panel.titles, panel.prices.index[-1], base)
         st.session_state["mk_frontier"] = {
             "sig": sig, "panel": panel, "frontier": front, "rf": rf, "rf_txt": rf_txt,
@@ -177,7 +236,12 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
             "inputs": {"mk_assets": list(tickers), "mk_start": str(start),
                        "mk_end": str(end), "mk_base": base,
                        "mk_rf_src": st.session_state.get("mk_rf_src"),
-                       "mk_rf": float(st.session_state.get("mk_rf", 2.0))}}
+                       "mk_rf": float(st.session_state.get("mk_rf", 2.0)),
+                       **({"limits": {"lo": list(limits.lo), "hi": list(limits.hi),
+                                      "gross": limits.gross,
+                                      "borrow_cost": limits.borrow_cost}}
+                          if limits is not None and not limits.is_default else {})},
+            "limits": limits}
     except fr.DataError as e:                       # the problems are listed per title
         st.session_state["mk_error"] = {"sig": sig, "message": e.message,
                                         "problems": e.problems}
@@ -315,7 +379,7 @@ def weights_table(p, names: dict, capital: float | None = None, prices=None,
     share quantities and the actual amounts and weights. Full-precision values:
     only the display rounds them."""
     import allocation as al
-    held = p.weights[p.weights > ZERO_W]
+    held = p.weights[p.weights.abs() > ZERO_W]        # negative: short (limits)
     cash = float(getattr(p, "cash", 0.0) or 0.0)
     rows = [{"Title": _title(x, names), "Ticker": x, "Weight": float(v)} for x, v in held.items()]
     if abs(cash) > ZERO_W:
@@ -348,6 +412,13 @@ def weights_table(p, names: dict, capital: float | None = None, prices=None,
                                                  f"Actual amount{cur}": left}])],
                               ignore_index=True)
             t["Actual weight"] = t[f"Actual amount{cur}"] / capital
+    if (held < 0).any():
+        import constraints as cn
+        e = cn.exposures(held)
+        note = (note + " " if note else "") + (
+            f"Exposure of the risky titles: long {e['long']:.2%}, short {e['short']:.2%}, "
+            f"net {e['net']:.2%}, gross {e['gross']:.2%}. Short weights are theoretical "
+            "positions (borrow availability, margin and recalls not modelled).")
     t = t.sort_values("Weight", ascending=False, kind="mergesort").reset_index(drop=True)
     total = {"Title": "Total", "Ticker": "", "Weight": float(t["Weight"].sum())}
     for c in t.columns:
@@ -424,7 +495,7 @@ def saved_report(res: dict, p, sel_kind: str, capital: float, alloc,
     """The selected portfolio as a saved analysis (read by the Saved tab)."""
     panel, front = res["panel"], res["frontier"]
     rf = front.rf
-    held = p.weights[p.weights > ZERO_W]
+    held = p.weights[p.weights.abs() > ZERO_W]        # negative: short (limits)
     cash = float(getattr(p, "cash", 0.0) or 0.0)
     sr = p.sharpe(rf) if rf is not None else float("nan")
     rep = {
@@ -443,7 +514,9 @@ def saved_report(res: dict, p, sel_kind: str, capital: float, alloc,
         "effective_period": [str(panel.prices.index[0].date()),
                              str(panel.prices.index[-1].date())],
         "observations": panel.T,
-        "constraints": ["Long-only, fully invested risky portfolio: Σw = 1, w ≥ 0.",
+        "constraints": ["Long-only, fully invested risky portfolio: Σw = 1, w ≥ 0."
+                        if res.get("limits") is None or res["limits"].is_default
+                        else "Risky portfolio with weight limits: " + res["limits"].describe(),
                         "Rest of the capital at r_f (negative = borrowing)."
                         if abs(cash) > ZERO_W else "No position at r_f."],
         "estimation": "μ = 252 × mean, Σ = 252 × sample covariance (T − 1) of daily "
@@ -702,7 +775,10 @@ def _results():
     if getattr(p, "unique", None) is False:
         notes.append("Other weights give the same variance (see Data and method): these "
                      "weights are one of several solutions.")
-    if getattr(p, "certified", True) is False:
+    if "weight limits" in (getattr(p, "method", "") or ""):
+        notes.append("Computed under the weight limits by SLSQP and verified (sum, limits, "
+                     "gross exposure, target); no KKT certificate under limits.")
+    elif getattr(p, "certified", True) is False:
         notes.append("Optimality of this point is not certified: " + (p.message or "—") + ".")
     st.caption(" ".join(notes))
     _var_block(res, p, capital)

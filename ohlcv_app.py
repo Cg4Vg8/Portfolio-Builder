@@ -25,7 +25,8 @@ MARKOWITZ = TAB_LABELS[2]
 # every run keeps them (selections, dates, currency, risk-free rate, filters...).
 # Buttons, download buttons, file uploaders and editors cannot be set: excluded.
 _KEEP_PREFIXES = ("mk_", "cache_", "single_", "multi_text", "info_autosave_")
-_NOT_SETTABLE = ("btn_", "dl_", "mk_dl_", "cache_table", "info_editor_", "imp_")
+_NOT_SETTABLE = ("btn_", "dl_", "mk_dl_", "cache_table", "info_editor_", "imp_",
+                 "mk_limits_editor")
 
 
 def _keep_widget_state():

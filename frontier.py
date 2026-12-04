@@ -649,9 +649,16 @@ def risk_free(base: str, end, use_series: bool, manual_eff: float, download: boo
 
 
 def compute_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int = N_POINTS,
-                     rf: float | None = None) -> Frontier:
+                     rf: float | None = None, limits=None) -> Frontier:
     """GMV, then the efficient branch on a grid of targets from mu_GMV to max(mu);
-    with r_f, also the max-Sharpe portfolio, inserted among the points."""
+    with r_f, also the max-Sharpe portfolio, inserted among the points.
+    `limits` (constraints.Limits): weight limits / short selling; None or the
+    defaults (0 <= w <= 1) use the long-only engine below, unchanged."""
+    if limits is not None and not limits.is_default:
+        import constraints
+        if len(mu) < 2:
+            raise FrontierError("At least two titles are needed.")
+        return constraints.compute(mu, sigma, limits, n_points, rf)
     front = _frontier(mu, sigma, n_points)
     if rf is None:
         return front
