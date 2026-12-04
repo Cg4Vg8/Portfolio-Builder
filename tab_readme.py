@@ -34,7 +34,7 @@ PORTFOLIO OPTIMIZER
 │   │   ├── Titles from the cache
 │   │   ├── Start date · end date
 │   │   ├── Analysis currency
-│   │   ├── Risk-free rate: series (€STR / ^IRX, downloaded if missing) or manual
+│   │   ├── Risk-free rate: cached series (default for the currency) or Custom
 │   │   └── ▶ Calculate frontier (reason shown here if it fails)
 │   ├── Data and method (collapsible)
 │   │   ├── Effective period · common returns · r_f
@@ -282,9 +282,15 @@ for a higher estimated return?
 **One page, four blocks**
 1. **Data** — titles from the cache (exchange rates and indices are not titles),
    start and end date (default: the last 5 years), analysis currency (default
-   EUR), **risk-free rate** (the latest value up to the end date of the rate
-   series — €STR from the ECB for EUR, ^IRX from Yahoo for USD, downloaded when
-   missing and kept in the cache — or a manual rate) and
+   EUR), **risk-free rate** — a list of the rate series in the cache (name,
+   currency, latest value up to the end date, its date): the series of the
+   analysis currency is chosen by default and again whenever the currency
+   changes (€STR for EUR, ^IRX for USD); you can pick another one (a warning
+   says when its currency differs from the analysis currency) or *Custom
+   Risk-Free Rate*. If the currency has no series nothing is chosen silently:
+   pick one, and *Calculate* stays disabled until you do. Choosing reads only
+   the cache; a series older than a week is refreshed when you press
+   *Calculate*. The series and the value used are saved with the portfolio — and
    **Calculate frontier**, which estimates the parameters and computes the whole
    frontier and the optimal portfolio in one step. If the data cannot be used,
    the title and the problem are shown right there.
@@ -419,7 +425,8 @@ titles share the highest return, the point is their minimum-variance combination
 
 **Checks.** Each point is solved with SciPy SLSQP or, along the frontier, from
 the titles held at the previous point, and polished by solving the optimality
-(KKT) conditions exactly; it is accepted only if the weights are finite, sum to 1
+(KKT) conditions exactly (this long-only engine is used whenever no weight
+limits are set); it is accepted only if the weights are finite, sum to 1
 within $10^{-9}$, are $\ge 0$ and meet the target within $10^{-9}$. Return and
 volatility are recomputed from the weights. A point that fails is reported and
 the line is interrupted there. If all titles have the same estimated return the
@@ -431,8 +438,8 @@ the weights are flagged as one of several equivalent solutions.
 - $\mu$ and $\Sigma$ are noisy estimates from the sample: the frontier describes
   the past, not the future, and the weights of high-return points are usually
   concentrated in few titles.
-- No short selling, costs or other constraints are modelled; the capital market
-  line assumes lending and borrowing at $r_f$.
+- Without weight limits no short selling, costs or other constraints are
+  modelled; the capital market line assumes lending and borrowing at $r_f$.
 - Euro-area histories start in 2002, so does the common sample if one is included.
 
 **Saved portfolios.** Analyses saved by earlier versions of this tab stay
@@ -453,20 +460,37 @@ constraints* sets a global minimum and maximum weight and per-title exceptions;
 *Allow short selling* allows negative weights (default minimum −20%, maximum
 100%) with a maximum gross exposure Σ|w| (default 150%) and an optional short
 borrow cost. Every portfolio (minimum variance, frontier targets, max Sharpe)
-then satisfies Σw = 1, w_min ≤ w ≤ w_max and Σ|w| ≤ L. The gross limit is made
-convex by writing w = u − v with u, v ≥ 0 and Σ(u + v) ≤ L; the max-Sharpe
-portfolio uses the homogeneous transform y = κw (κ > 0), which keeps the
-problem convex. Limits that no portfolio can meet are reported before any
-calculation. Short positions are theoretical: share quantities are computed
-only for long-only portfolios; long, short, net and gross exposures are shown.
+then satisfies Σw = 1, w_min ≤ w ≤ w_max and Σ|w| ≤ L; the limits apply to the
+risky portfolio. The gross limit is made convex by writing w = u − v with
+u, v ≥ 0 and Σ(u + v) ≤ L, and the borrow cost c is charged on the short side
+(return μᵀw − c·Σv); the max-Sharpe portfolio uses the homogeneous transform
+y = κw (κ ≥ 0), with no artificial bounds. Every problem is a convex QP solved
+by Clarabel (interior point; SciPy SLSQP as fallback) and a point is accepted
+only with a KKT certificate: feasibility within 10⁻⁸, stationarity within 10⁻⁶
+(relative) with non-negative multipliers on the active limits, complementarity.
+With weight limits the capital market line stops at the optimal portfolio when
+a gross limit is set (no borrowing at $r_f$ beyond 100%), otherwise at the
+highest certified point. Without short selling minimums below 0% are ignored
+and no weight is negative. Limits that no portfolio can meet (e.g. Σw_min > 1,
+or a gross limit below the smallest possible Σ|w|) are reported before any
+calculation. Limits, short selling, gross limit, borrow cost and per-title
+exceptions are saved with the portfolio and restored by *Load*. Short positions
+are theoretical: share quantities are computed only for long-only portfolios;
+long, short, net and gross exposures are shown.
 
 **Daily market-data update.** On weekdays at 16:00 Europe/Rome a GitHub Actions
-job (`.github/workflows/update-data.yml`) brings the shipped histories up to the
-last completed session — incremental, with retries and backoff, today's
-incomplete session never stored — and commits `seed/` only when data changed.
-GitHub's cron is in UTC, so the job fires at 14:00 and 15:00 UTC and goes on only
-at 16:00 in Rome (CEST or CET). The **Cache** tab shows the last successful
-update, the next one, the outcome and how many histories are stale, and has an
-*Update market data now* button; on failure the last valid data is kept.
+job (`.github/workflows/update-data.yml`) brings the shipped histories (and the
+tickers listed in `seed/extra_tickers.txt`) up to the last completed session —
+incremental, with retries and backoff, today's incomplete session never stored
+— and commits `seed/` and its status file. GitHub's cron is in UTC and can run
+late, so the job is triggered every hour from 14:00 to 19:00 UTC and works only
+on the first trigger at or after 16:00 in Rome (CEST or CET) without a completed
+run that day; a failed run is retried at the next trigger. Each history ends as
+*updated*, *up to date*, *stale* (no error but the last session is missing) or
+*failed* (old data kept); the run is *ok*, *partial* or *failed*. The **Cache**
+tab shows the last successful update, the last attempt, the next one and these
+counts (in a collapsible panel built only when opened), and has an *Update
+market data now* button. A newer `seed/` history wins over an older local copy
+in `cache/` unless that copy was imported; your names and notes are kept.
 """
     )
