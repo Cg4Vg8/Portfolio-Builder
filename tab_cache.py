@@ -96,7 +96,9 @@ def _update_cached(selected: list, imported: set, full: bool, add_ext: bool) -> 
         else:
             try:
                 _df, src = cs.get_data(tk, force=full, extras=add_ext)
-                cs.refresh_info(tk)                 # name, type, currency, sector from Yahoo
+                info = cs._read_meta(tk).get("info") or {}
+                if full or not all(info.get(k) for k in ("name", "type", "currency")):
+                    cs.refresh_info(tk)             # name, type, currency, sector from Yahoo
                 if _df is None:
                     failed.append(tk)
                     if cs.fetch_error(tk)[0] == "rate_limited":
