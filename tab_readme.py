@@ -446,5 +446,27 @@ brings it back. Opening the app reads nothing from the network and only the open
 tab runs; the risk-free series is updated, if older than a week, when you press
 *Calculate frontier*. Long price charts are thinned for drawing only: tables and
 every calculation use all the data.
+
+**Weight limits and short selling.** Off by default (every weight between 0% and
+100%: the long-only frontier above, unchanged). *Enable individual asset
+constraints* sets a global minimum and maximum weight and per-title exceptions;
+*Allow short selling* allows negative weights (default minimum −20%, maximum
+100%) with a maximum gross exposure Σ|w| (default 150%) and an optional short
+borrow cost. Every portfolio (minimum variance, frontier targets, max Sharpe)
+then satisfies Σw = 1, w_min ≤ w ≤ w_max and Σ|w| ≤ L. The gross limit is made
+convex by writing w = u − v with u, v ≥ 0 and Σ(u + v) ≤ L; the max-Sharpe
+portfolio uses the homogeneous transform y = κw (κ > 0), which keeps the
+problem convex. Limits that no portfolio can meet are reported before any
+calculation. Short positions are theoretical: share quantities are computed
+only for long-only portfolios; long, short, net and gross exposures are shown.
+
+**Daily market-data update.** On weekdays at 16:00 Europe/Rome a GitHub Actions
+job (`.github/workflows/update-data.yml`) brings the shipped histories up to the
+last completed session — incremental, with retries and backoff, today's
+incomplete session never stored — and commits `seed/` only when data changed.
+GitHub's cron is in UTC, so the job fires at 14:00 and 15:00 UTC and goes on only
+at 16:00 in Rome (CEST or CET). The **Cache** tab shows the last successful
+update, the next one, the outcome and how many histories are stale, and has an
+*Update market data now* button; on failure the last valid data is kept.
 """
     )

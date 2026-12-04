@@ -137,6 +137,45 @@ def confirm_delete_dialog(tickers: list):
 
 
 
+def _market_data_monitor(overview):
+    """Automatic daily update (GitHub Actions, 16:00 Europe/Rome): last run,
+    next run, outcome, freshness; and the manual "Update market data now"."""
+    import indices
+    import market_update as mu
+    with st.expander("🕓 Market data updates", expanded=False):
+        s = mu.latest_status()
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Last successful update",
+                  (s or {}).get("last_success", "—")[:16].replace("T", " ") if s else "—")
+        c2.metric("Next scheduled update",
+                  mu.next_scheduled().strftime("%Y-%m-%d %H:%M") + " (Rome)")
+        c3.metric("Last run status", (s or {}).get("status", "never run"))
+        stale = int(overview["Stale"].sum()) if "Stale" in overview else 0
+        c4.metric("Stale histories", f"{stale} of {len(overview)}")
+        if s:
+            failed = s.get("failed") or {}
+            st.caption(f"{s.get('origin', '')} · finished {s.get('finished', '—')} · "
+                       f"{s.get('duration_s', '—')} s · updated {len(s.get('updated', []))}, "
+                       f"unchanged {len(s.get('unchanged', []))}, failed {len(failed)}")
+            if failed:
+                st.warning("Failed (last valid data kept): " + "; ".join(
+                    f"{t} ({why})" for t, why in failed.items()))
+        st.caption("Every weekday at 16:00 Europe/Rome a scheduled job brings the shipped "
+                   "histories (indices, exchange rates, €STR, ^IRX) up to the last completed "
+                   "session; opening the app never downloads anything.")
+        if st.button("🔄 Update market data now", key="btn_market_update",
+                     help="Download the missing sessions of the shipped histories now "
+                          "(incremental; today's incomplete session is never stored)."):
+            bar = st.progress(0.0, text="Updating market data...")
+            status = mu.update(indices.seed_tickers(),
+                               progress=lambda f, t: bar.progress(f, text=f"Updating... {t}"))
+            mu.write_status(status)
+            st.session_state["cache_msg"] = (
+                f"Market data: {len(status['updated'])} updated, "
+                f"{len(status['unchanged'])} unchanged, {len(status['failed'])} failed.")
+            st.rerun()
+
+
 def render():
     st.write("### Histories saved in cache")
     # result of the last update / delete: shown below the actions box
@@ -309,6 +348,7 @@ def render():
         if cache_msg:
             st.success(cache_msg)
 
+        _market_data_monitor(overview)
         # --- Whole cache (kept apart from the per-selection actions) ----------
         _, c_clear = st.columns([3, 1])
         if c_clear.button("🧨 Clear entire cache", width="stretch",

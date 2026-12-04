@@ -1,0 +1,101 @@
+"""
+Daily market-data update (market_update.py, tools/update_seed.py, the Cache
+tab monitor): schedule in Europe/Rome across CET/CEST, incremental and
+idempotent updates, retries with backoff, last valid data kept on failure,
+status file.
+"""
+import datetime as dt
+from pathlib import Path
+
+import pandas as pd
+from streamlit.testing.v1 import AppTest
+
+import cache_store as cs
+import market_update as mu
+from conftest import open_tab
+
+ROME = mu.ROME
+
+
+def test_schedule_follows_cet_and_cest():
+    summer = dt.datetime(2026, 7, 1, 14, 0, tzinfo=dt.timezone.utc)      # 16:00 CEST
+    winter = dt.datetime(2026, 12, 1, 15, 0, tzinfo=dt.timezone.utc)     # 16:00 CET
+    assert mu.is_run_hour(summer) and mu.is_run_hour(winter)
+    assert not mu.is_run_hour(dt.datetime(2026, 7, 1, 15, 0, tzinfo=dt.timezone.utc))
+    assert not mu.is_run_hour(dt.datetime(2026, 12, 1, 14, 0, tzinfo=dt.timezone.utc))
+    sat = dt.datetime(2026, 12, 5, 15, 0, tzinfo=dt.timezone.utc)
+    assert not mu.is_run_hour(sat)
+    nxt = mu.next_scheduled(sat)
+    assert nxt.weekday() == 0 and nxt.hour == 16 and nxt.tzinfo == ROME
+    assert mu.next_scheduled(dt.datetime(2026, 12, 1, 10, 0, tzinfo=ROME)).day == 1
+    assert mu.next_scheduled(dt.datetime(2026, 12, 1, 16, 30, tzinfo=ROME)).day == 2
+
+
+def test_update_is_incremental_idempotent_and_reports(yahoo):
+    full = yahoo.data["AAPL"]
+    yahoo.data["AAPL"] = full.iloc[:-3]
+    cs.get_data("AAPL", now=pd.Timestamp(str(full.index[-4].date()) + " 23:00"))
+    yahoo.data["AAPL"] = full
+    s = mu.update(["AAPL", "MSFT"], sleep=lambda x: None)
+    assert s["status"] == "ok" and set(s["updated"]) == {"AAPL", "MSFT"}
+    df = cs.load_cache("AAPL")[0]
+    assert df.index.is_unique and df.index.max() == full.index.max()
+    yahoo.calls.clear()
+    s2 = mu.update(["AAPL", "MSFT"], sleep=lambda x: None)               # again: nothing new
+    assert s2["unchanged"] == ["AAPL", "MSFT"] and not s2["updated"]
+    assert cs.load_cache("AAPL")[0].equals(df)
+
+
+def test_failures_retry_with_backoff_and_keep_the_last_valid_data(yahoo, monkeypatch):
+    cs.get_data("AAPL")
+    before = cs.load_cache("AAPL")[0]
+    waits = []
+
+    def boom(*a, **k):
+        raise ConnectionError("network down")
+    monkeypatch.setattr(cs, "get_data", boom)
+    s = mu.update(["AAPL"], retries=3, backoff=2.0, pause=0, sleep=waits.append)
+    assert waits == [2.0, 4.0]
+    assert s["status"] == "failed" and "network down" in s["failed"]["AAPL"]
+    assert cs.load_cache("AAPL")[0].equals(before)                       # untouched
+
+
+def test_status_keeps_the_last_success(tmp_path):
+    ok = {"status": "ok", "finished": "2026-12-01T16:05:00+01:00", "updated": [],
+          "unchanged": [], "failed": {}}
+    mu.write_status(ok, tmp_path)
+    bad = {**ok, "status": "failed", "finished": "2026-12-02T16:05:00+01:00",
+           "failed": {"X": "down"}}
+    path = mu.write_status(bad, tmp_path)
+    s = mu.read_status(path)
+    assert s["status"] == "failed" and s["last_success"] == ok["finished"]
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_update_script_waits_for_the_run_hour(monkeypatch):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "update_seed", Path(__file__).resolve().parents[1] / "tools" / "update_seed.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    monkeypatch.setattr(mu, "is_run_hour", lambda now=None: False)
+    called = []
+    monkeypatch.setattr(mu, "update", lambda *a, **k: called.append(1))
+    assert mod.main([]) == 0 and not called
+
+
+def test_cache_tab_monitor_and_update_button(yahoo, monkeypatch):
+    import indices
+    monkeypatch.setattr(indices, "seed_tickers", lambda: ["AAPL", "MSFT"])
+    monkeypatch.setattr(mu, "PAUSE_S", 0)
+    cs.get_data("AAPL")
+    at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "ohlcv_app.py"),
+                           default_timeout=180)
+    at.run()
+    open_tab(at, "Cache")
+    labels = [m.label for m in at.metric]
+    assert "Next scheduled update" in labels and "Last successful update" in labels
+    at.button(key="btn_market_update").click().run()
+    assert not at.exception
+    assert mu.read_status(cs.CACHE_DIR / mu.STATUS_NAME)["status"] == "ok"
+    assert "MSFT" in cs.cached_tickers()
