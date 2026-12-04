@@ -19,6 +19,10 @@ APP = str(Path(__file__).resolve().parents[1] / "ohlcv_app.py")
 @pytest.fixture
 def app(yahoo, tmp_path, monkeypatch):
     monkeypatch.setenv("OHLCV_PORTFOLIOS_DIR", str(tmp_path / "portfolios"))
+    import rates
+    rates.load_estr()                       # €STR and ^IRX in the cache, as shipped in seed/
+    import cache_store as cs
+    cs.get_data("^IRX")
     at = AppTest.from_file(APP, default_timeout=300)
     at.run()
     assert not at.exception
@@ -114,16 +118,31 @@ def test_before_calculation_only_inputs_assumptions_and_button(app):
     assert "USDEUR=X" not in app.multiselect(key="mk_assets").options     # not a title
     cap = " ".join(c.value for c in app.caption)
     assert "Long-only, fully invested" in cap and "converted to EUR" in cap
-    assert app.radio(key="mk_rf_src").value == "Rate series"
-    assert "downloaded from the ECB when you press Calculate" in cap   # nothing downloaded yet
+    assert app.selectbox(key="mk_rf_sel").value == "ESTR"          # default: EUR rate
+    assert "€STR, latest value up to the end date" in cap
     assert app.button(key="btn_frontier")
     with pytest.raises(KeyError):
         app.number_input(key="mk_ret_num")
     assert not any(m.label == "Estimated annual return" for m in app.metric)
     assert not any(e.label == "Data and method" for e in app.expander)
-    calculate(app).run()                            # Calculate downloads €STR (fake ECB)
-    cap = " ".join(c.value for c in app.caption)
-    assert "€STR, latest value up to the end date" in cap
+
+def test_risk_free_selection_follows_the_currency_and_never_falls_back(app, yahoo):
+    ready(app)
+    sb = app.selectbox(key="mk_rf_sel")
+    assert "€STR" in sb.options[0] and "| EUR |" in sb.options[0] and "Default" in sb.options[0]
+    assert sb.options[-1] == "Custom Risk-Free Rate"
+    yahoo.calls.clear()
+    app.selectbox(key="mk_base").set_value("USD").run()          # default follows: ^IRX
+    assert app.selectbox(key="mk_rf_sel").value == "^IRX"
+    app.selectbox(key="mk_base").set_value("GBP").run()          # no GBP series
+    assert app.selectbox(key="mk_rf_sel").value is None
+    assert any("No GBP risk-free series" in w.value for w in app.warning)
+    assert app.button(key="btn_frontier").disabled                # no silent fallback
+    app.selectbox(key="mk_rf_sel").set_value("ESTR").run()        # another currency: flagged
+    assert any("mix currencies" in w.value for w in app.warning)
+    assert not yahoo.calls                                        # no HTTP on selection
+    app.selectbox(key="mk_base").set_value("EUR").run()           # back: default again
+    assert app.selectbox(key="mk_rf_sel").value == "ESTR"
 
 
 # --- after the calculation --------------------------------------------------------------------
@@ -199,7 +218,7 @@ def test_typed_targets_are_exact_on_the_capital_market_line(app):
 
 def test_typed_targets_on_the_frontier_without_a_risk_free_portfolio(app):
     ready(app)
-    app.radio(key="mk_rf_src").set_value("Manual").run()
+    app.selectbox(key="mk_rf_sel").set_value("custom").run()
     app.number_input(key="mk_rf").set_value(99.0).run()                  # no title beats r_f
     calculate(app)
     f = app.session_state["mk_frontier"]["frontier"]
@@ -233,7 +252,7 @@ def test_zoom_changes_the_axes_only(app):
 
 def test_changing_the_risk_free_rate_discards_the_result(app):
     calculate(ready(app))
-    app.radio(key="mk_rf_src").set_value("Manual").run()          # same 2% manual rate
+    app.selectbox(key="mk_rf_sel").set_value("custom").run()     # custom 2% rate
     assert "mk_frontier" not in app.session_state or \
         app.session_state["mk_frontier"]["frontier"].rf is not None
     calculate(app)

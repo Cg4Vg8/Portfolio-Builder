@@ -278,22 +278,33 @@ def test_no_title_above_the_risk_free_rate_means_no_optimal_portfolio():
     assert len(f.ok_points) == fr.N_POINTS                         # the frontier is still there
 
 
-def test_risk_free_rate_from_the_cache_or_manual(yahoo):
+def test_risk_free_rate_from_the_cache_or_custom(yahoo):
     import rates
     rates.load_estr()                                              # ESTR in the cache
     end = yahoo.estr.index[-10]
-    r, txt = fr.risk_free("EUR", end, True, 0.02)
+    r, txt = fr.risk_free_of("ESTR", "EUR", end, 0.02)
     expect = rates.effective_to_arithmetic(rates.to_effective(yahoo.estr.loc[end],
                                                               "overnight_act360"))
     assert r.source == "ESTR" and r.rate == pytest.approx(expect) and r.asof == end
     assert "latest value up to the end date" in txt
-    r, txt = fr.risk_free("USD", end, True, 0.03)                  # ^IRX not on (fake) Yahoo
-    assert r.source == "manual" and r.rate == pytest.approx(rates.effective_to_arithmetic(0.03))
-    assert "not in the cache yet" in txt
-    r, txt = fr.risk_free("GBP", end, True, 0.03)
-    assert r.source == "manual" and "No rate series for GBP" in txt
-    r, _ = fr.risk_free("EUR", end, False, 0.04)
+    r, txt = fr.risk_free_of("^IRX", "USD", end, 0.03)            # not in the cache: no fallback
+    assert r is None and "Choose another rate" in txt
+    r, _ = fr.risk_free_of(fr.CUSTOM_RF, "EUR", end, 0.04)
     assert r.source == "manual" and r.effective == pytest.approx(0.04)
+    r, txt = fr.risk_free_of("ESTR", "USD", end, 0.02)            # other currency: flagged
+    assert any("not riskless" in n for n in r.notes)
+
+
+def test_rf_choices_are_local_causal_and_default_by_currency(yahoo):
+    import rates
+    assert fr.rf_choices("EUR", yahoo.estr.index[-1]) == []         # nothing cached yet
+    rates.load_estr()
+    yahoo.calls.clear()
+    end = yahoo.estr.index[-20]
+    c = fr.rf_choices("EUR", end)
+    assert [x["key"] for x in c] == ["ESTR"] and c[0]["default"] and c[0]["asof"] == end
+    assert not fr.rf_choices("USD", end)[0]["default"]
+    assert not yahoo.calls                                          # local data only
 
 
 def test_no_long_only_portfolio_lies_left_of_the_frontier():

@@ -28,7 +28,6 @@ from ui import show_df
 TAB_TITLE = "Markowitz optimization"
 DEFAULT_YEARS = 5
 BASE_CURRENCIES = ["EUR", "USD", "GBP", "CHF", "JPY"]
-RF_SOURCES = ["Rate series", "Manual"]
 GMV_KIND, MS_KIND, SEL_KIND, RF_KIND = ("Global minimum variance", "Max Sharpe (optimal)",
                                         "Selected portfolio", "Risk-free rate")
 KINDS = ["Title", "Efficient frontier", "Capital market line", RF_KIND, GMV_KIND, MS_KIND,
@@ -64,9 +63,12 @@ def _apply_pending_load(titles: list):
             st.session_state[k] = pd.Timestamp(s[k]).date()
     if s.get("mk_base") in BASE_CURRENCIES:
         st.session_state["mk_base"] = s["mk_base"]
-    if s.get("mk_rf_src"):                   # older versions: Automatic / Rate series / Manual input
-        st.session_state["mk_rf_src"] = ("Manual" if s["mk_rf_src"] in ("Manual input", "Manual")
-                                         else RF_SOURCES[0])
+    if s.get("mk_rf_sel"):
+        st.session_state["mk_rf_sel"] = s["mk_rf_sel"]
+        st.session_state["mk_rf_base"] = s.get("mk_base")
+    elif s.get("mk_rf_src") in ("Manual input", "Manual"):     # older versions
+        st.session_state["mk_rf_sel"] = fr.CUSTOM_RF
+        st.session_state["mk_rf_base"] = s.get("mk_base")
     if isinstance(s.get("mk_rf"), (int, float)):
         st.session_state["mk_rf"] = float(s["mk_rf"])
     st.session_state["mk_loaded"] = {"name": load.get("name", ""),
@@ -103,24 +105,15 @@ def _data_block(titles: list):
                             help="Prices in other currencies are converted with the exchange "
                                  "rates in the cache (latest past rate, at most 7 days old), "
                                  "so returns include the currency effect.")
-        r1, r2 = st.columns([2, 1.2])
-        src = r1.radio("Risk-free rate", RF_SOURCES, key="mk_rf_src", horizontal=True,
-                       help="Rate series: EUR → €STR (ECB), USD → ^IRX (13-week T-bill), the "
-                            "latest value on or before the end date, from the cache "
-                            "(updated by *Calculate frontier* when missing or older than a "
-                            "week). Other currencies, or no series: the manual rate.")
-        manual = r2.number_input("Manual rate (% p.a., effective)", value=2.0, step=0.25,
-                                 format="%.2f", key="mk_rf", disabled=src != "Manual")
-        rf, rf_txt = fr.risk_free(base, end, src == RF_SOURCES[0], manual / 100.0)
-        st.caption(rf_txt)
+        rf, rf_txt, sel, manual = _rf_block(base, end)
         limits = _limits_block(list(selected))
         st.caption(assumptions(base) if limits is None or limits.is_default
                    else assumptions(base).replace(
                        "Long-only, fully invested portfolio of the chosen titles (Σw = 1, w ≥ 0)",
                        "Portfolio of the chosen titles with weight limits: "
                        + limits.describe()))
-        sig = (tuple(sorted(selected)), str(start), str(end), base, rf.source,
-               round(rf.rate, 12), limits)
+        sig = (tuple(sorted(selected)), str(start), str(end), base,
+               rf.source if rf else None, round(rf.rate, 12) if rf else None, limits)
         # a result or an error of other inputs is discarded
         res = st.session_state.get("mk_frontier")
         changed = res is not None and res["sig"] != sig
@@ -141,13 +134,15 @@ def _data_block(titles: list):
                        else ". Its objective and constraints are not used here."))
         auto = st.session_state.pop("_mk_autocalc", None)       # just loaded: compute now
         if st.button("Calculate frontier", type="primary", key="btn_frontier",
-                     disabled=len(selected) < 2):
+                     disabled=len(selected) < 2 or rf is None):
             st.session_state.pop("mk_loaded", None)
-            if src == RF_SOURCES[0]:          # explicit action: a stale rate series is updated
-                rf, rf_txt = fr.risk_free(base, end, True, manual / 100.0, download=True)
-                sig = sig[:4] + (rf.source, round(rf.rate, 12), limits)
-            _calculate(list(selected), start, end, base, rf, rf_txt, sig, limits)
-        elif auto is not None and len(selected) >= 2:
+            if sel != fr.CUSTOM_RF:           # explicit action: a stale rate series is updated
+                rf, rf_txt = fr.risk_free_of(sel, base, end, manual / 100.0, download=True)
+                sig = sig[:4] + (rf.source if rf else None,
+                                 round(rf.rate, 12) if rf else None, limits)
+            if rf is not None:
+                _calculate(list(selected), start, end, base, rf, rf_txt, sig, limits)
+        elif auto is not None and len(selected) >= 2 and rf is not None:
             _calculate(list(selected), start, end, base, rf, rf_txt, sig, limits)
             if auto and "mk_frontier" in st.session_state:
                 st.session_state["_mk_pick"] = auto                 # restore the saved point
@@ -161,6 +156,50 @@ def _data_block(titles: list):
         elif changed:
             st.info("Titles, period, currency, weight limits or risk-free rate changed: the "
                     "previous frontier was discarded. Press **Calculate frontier**.")
+
+
+def _rf_block(base: str, end):
+    """Risk-free rate: a series available locally (default: the one of the base
+    currency, re-selected when the currency changes) or a custom rate. Nothing
+    is downloaded here. Returns (RiskFree or None, text, selection, custom %)."""
+    ss = st.session_state
+    choices = {c["key"]: c for c in fr.rf_choices(base, end)}
+    default = next((k for k, c in choices.items() if c["default"]), None)
+    options = list(choices) + [fr.CUSTOM_RF]
+    if ss.get("mk_rf_base") != base or ss.get("mk_rf_sel") not in options + [None]:
+        ss["mk_rf_sel"] = default                 # the base currency's rate (None: none)
+        ss["mk_rf_base"] = base
+
+    def label(k):
+        if k == fr.CUSTOM_RF:
+            return "Custom Risk-Free Rate"
+        c = choices[k]
+        val = f"{c['rate'].effective:.2%}" if c["rate"] is not None else "no value"
+        asof = f" | {c['asof'].date()}" if c["asof"] is not None else ""
+        return (f"{c['name']} | {c['currency']} | {val}{asof}"
+                + (" | Default" if c["default"] else ""))
+    r1, r2 = st.columns([2, 1.2])
+    sel = r1.selectbox("Risk-free rate", options, key="mk_rf_sel", format_func=label,
+                       index=None, placeholder="Choose a risk-free rate",
+                       help="Series available locally, latest value on or before the end "
+                            "date (annual effective). Default: the rate of the analysis "
+                            "currency. Calculate frontier updates a series older than a week.")
+    manual = r2.number_input("Custom rate (% p.a., effective)", value=2.0, step=0.25,
+                             format="%.2f", key="mk_rf", disabled=sel != fr.CUSTOM_RF)
+    if default is None:
+        st.warning(f"No {base} risk-free series is available: choose another series or a "
+                   "custom rate.")
+    if sel is None:
+        return None, "", None, manual
+    rf, txt = fr.risk_free_of(sel, base, end, manual / 100.0)
+    if rf is None:
+        st.warning(txt)
+    else:
+        st.caption(txt)
+        if sel != fr.CUSTOM_RF and choices[sel]["currency"] != base:
+            st.warning(f"The selected rate is in {choices[sel]['currency']}, the analysis in "
+                       f"{base}: the Sharpe ratio and the capital market line mix currencies.")
+    return rf, txt, sel, manual
 
 
 def _limits_block(selected: list):
@@ -239,7 +278,11 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
             "names": {t: label(t) for t in panel.titles}, "prices": prices,
             "inputs": {"mk_assets": list(tickers), "mk_start": str(start),
                        "mk_end": str(end), "mk_base": base,
-                       "mk_rf_src": st.session_state.get("mk_rf_src"),
+                       "mk_rf_sel": st.session_state.get("mk_rf_sel"),
+                       "rf_used": {"source": rf.source, "rate": rf.rate,
+                                   "effective": rf.effective,
+                                   "asof": str(rf.asof.date()) if rf.asof is not None
+                                   else None},
                        "mk_rf": float(st.session_state.get("mk_rf", 2.0)),
                        **({"limits": {"lo": list(limits.lo), "hi": list(limits.hi),
                                       "gross": limits.gross,

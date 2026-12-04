@@ -616,37 +616,54 @@ def rate_quotes(key: str, end=None, download: bool = False):
     return q, f"{key} in the cache"
 
 
-def risk_free(base: str, end, use_series: bool, manual_eff: float, download: bool = False):
-    """(rates.RiskFree, description). The latest cached quote on or before
-    `end` of the series of `base`, or the manual rate (annual effective).
+CUSTOM_RF = "custom"
+
+
+def rf_choices(base: str, end) -> list:
+    """The risk-free series available locally (cache/seed histories of type
+    Risk-free with a known quoting convention), each with its latest value on or
+    before `end` (causal). Default first: the series of the base currency.
+    Nothing is downloaded. [{key, name, currency, rate (RiskFree or None),
+    asof, default}]."""
+    import cache_store as cs
+    out = []
+    for t in cs.cached_tickers():
+        if t not in rates.RATE_SERIES or cs.asset_info(t).get("type") != "Risk-free":
+            continue
+        rs = rates.RATE_SERIES[t]
+        q = cs.load_column(t, "Close")
+        r = None
+        if q is not None and not q.dropna().empty:
+            try:
+                r = rates.from_series(t, q, end=end, rule="latest", base=base)
+            except ValueError:
+                r = None
+        out.append({"key": t, "name": rs.name.split(" — ")[0], "currency": rs.currency,
+                    "rate": r, "asof": r.asof if r is not None else None,
+                    "default": rs.currency == base})
+    return sorted(out, key=lambda c: (not c["default"], c["currency"], c["key"]))
+
+
+def risk_free_of(key: str | None, base: str, end, manual_eff: float, download: bool = False):
+    """(rates.RiskFree or None, description) for the series `key` (latest value
+    on or before `end`) or, with key None / CUSTOM_RF, the custom rate (annual
+    effective). None when the series has no usable value: no silent fallback.
     `download`: see rate_quotes (only on an explicit user action)."""
-    key = RF_SERIES.get(base)
-    if use_series:
-        if key is None:
-            r = rates.manual(manual_eff)
-            return r, (f"No rate series for {base}: the manual rate {manual_eff:.2%} is used.")
-        q, how = rate_quotes(key, end, download)
-        name = rates.RATE_SERIES[key].name.split(" — ")[0]
-        if q is None or q.dropna().empty:
-            r = rates.manual(manual_eff)
-            if not download:
-                import cache_store as cs
-                src = "the ECB" if key in cs.ECB_SERIES else "Yahoo Finance"
-                return r, (f"{name} is not in the cache yet: it is downloaded from {src} "
-                           f"when you press Calculate (until then the manual rate "
-                           f"{manual_eff:.2%} is shown).")
-            return r, (f"{name} not available ({how}): the manual rate {manual_eff:.2%} is "
-                       "used.")
-        try:
-            r = rates.from_series(key, q, end=end, rule="latest", base=base)
-        except ValueError as ex:
-            r = rates.manual(manual_eff)
-            return r, f"{ex} The manual rate {manual_eff:.2%} is used."
-        txt = (f"r_f = {r.rate:.2%} p.a.: {name}, latest value up to the end date "
-               f"({r.asof.date()}), {r.effective:.2%} effective ({how}).")
-        return r, " ".join([txt] + list(r.notes))
-    r = rates.manual(manual_eff)
-    return r, f"r_f = {r.rate:.2%} p.a. (manual: {manual_eff:.2%} effective)."
+    if key in (None, CUSTOM_RF):
+        r = rates.manual(manual_eff)
+        return r, f"r_f = {r.rate:.2%} p.a. (custom: {manual_eff:.2%} effective)."
+    name = rates.RATE_SERIES[key].name.split(" — ")[0]
+    q, how = rate_quotes(key, end, download)
+    if q is None or q.dropna().empty:
+        return None, (f"{name} is not available ({how}). Choose another rate or a custom "
+                      "rate.")
+    try:
+        r = rates.from_series(key, q, end=end, rule="latest", base=base)
+    except ValueError as ex:
+        return None, f"{ex} Choose another rate or a custom rate."
+    txt = (f"r_f = {r.rate:.2%} p.a.: {name}, latest value up to the end date "
+           f"({r.asof.date()}), {r.effective:.2%} effective ({how}).")
+    return r, " ".join([txt] + list(r.notes))
 
 
 def compute_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int = N_POINTS,
