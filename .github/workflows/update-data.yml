@@ -1,14 +1,15 @@
 # Daily market-data update of seed/ at 16:00 Europe/Rome, Monday to Friday.
-# GitHub cron is in UTC and ignores daylight saving: it fires at 14:00 and
-# 15:00 UTC and tools/update_seed.py goes on only in the run that falls at
-# 16:00 in Rome (CEST: 14:00 UTC, CET: 15:00 UTC). A commit is made only when
-# seed/ data changed (the status file alone does not trigger one).
+# GitHub cron is in UTC, ignores daylight saving and may start late: the job
+# is triggered hourly from 14:00 to 19:00 UTC and tools/update_seed.py runs the
+# update only on the first trigger at or after 16:00 Rome (CET or CEST) of a
+# weekday; later triggers that day do nothing. Instruments added by the user:
+# seed/extra_tickers.txt (one per line). The status file is committed with the
+# data, so runs without price changes are visible in the Cache tab too.
 name: Update market data
 
 on:
   schedule:
-    - cron: "0 14 * * 1-5"
-    - cron: "0 15 * * 1-5"
+    - cron: "0 14-19 * * 1-5"
   workflow_dispatch: {}
 
 concurrency:
@@ -39,8 +40,8 @@ jobs:
       - name: Commit changed data only
         run: |
           git add seed/
-          if git diff --cached --quiet -- seed/ ':!seed/_update_status.json'; then
-            echo "No data changed: no commit."
+          if git diff --cached --quiet -- seed/; then
+            echo "Nothing ran or changed: no commit."
             exit 0
           fi
           git config user.name "github-actions[bot]"

@@ -44,6 +44,17 @@ def next_scheduled(now: dt.datetime | None = None) -> dt.datetime:
         day += dt.timedelta(days=1)
 
 
+def is_due(now: dt.datetime | None = None, status: dict | None = None) -> bool:
+    """A weekday, 16:00 or later in Rome, and no completed run today: the job is
+    triggered several times in the afternoon (UTC cron, CET/CEST, scheduler
+    delays) and only the first trigger after 16:00 Rome does the update."""
+    now = (now or dt.datetime.now(ROME)).astimezone(ROME)
+    if now.weekday() >= 5 or now.hour < RUN_HOUR:
+        return False
+    last = (status or {}).get("started", "")
+    return not (last[:10] == now.date().isoformat() and status.get("status") != "failed")
+
+
 def is_run_hour(now: dt.datetime | None = None) -> bool:
     """True in the 16:00 hour in Rome on a weekday: the workflow is triggered at
     14:00 and 15:00 UTC and only the run that falls at 16:00 local time goes on,
@@ -62,18 +73,25 @@ def update(tickers: list, retries: int = RETRIES, backoff: float = BACKOFF_S,
     """Update `tickers` in the current cache_store.CACHE_DIR. Returns the status."""
     t0 = time.perf_counter()
     started = dt.datetime.now(ROME)
-    updated, unchanged, failed = [], [], {}
+    updated, unchanged, stale, failed = [], [], [], {}
     for i, tk in enumerate(tickers, 1):
         before = _last_date(tk)
         err = None
+        cs.LAST_ERRORS.pop(tk, None)
         for attempt in range(retries):
             try:
                 df, src = cs.get_data(tk, extras=True)
-                if df is not None and not df.empty:
+                if df is not None and not df.empty and tk not in cs.LAST_ERRORS:
                     if not (df.index.is_monotonic_increasing and df.index.is_unique):
                         raise ValueError("dates not increasing or duplicated")
                     err = None
                     break
+                if tk in cs.LAST_ERRORS:       # download failed, old data returned: a failure
+                    kind, detail = cs.fetch_error(tk)
+                    err = detail or kind
+                    if attempt < retries - 1:
+                        sleep(backoff * 2 ** attempt)
+                    continue
                 kind, detail = cs.fetch_error(tk)
                 err = detail or kind or "no data"
             except Exception as e:                                   # noqa: BLE001
@@ -87,10 +105,12 @@ def update(tickers: list, retries: int = RETRIES, backoff: float = BACKOFF_S,
                 for t in tickers[i:]:
                     failed[t] = "not attempted: Yahoo rate limit"
                 break
-        elif before is None or (after is not None and after > before):
+        elif after is None or after < cs.expected_last_session(tk):
+            stale.append(tk)                   # no error, but the last session is missing
+        elif before is None or after > before:
             updated.append(tk)
         else:
-            unchanged.append(tk)
+            unchanged.append(tk)               # already up to date
         if progress:
             progress(i / len(tickers), tk)
         if pause and i < len(tickers):
@@ -99,9 +119,9 @@ def update(tickers: list, retries: int = RETRIES, backoff: float = BACKOFF_S,
         "started": started.isoformat(timespec="seconds"),
         "finished": dt.datetime.now(ROME).isoformat(timespec="seconds"),
         "duration_s": round(time.perf_counter() - t0, 1),
-        "status": "ok" if not failed else ("failed" if not (updated or unchanged)
-                                           else "partial"),
-        "updated": updated, "unchanged": unchanged, "failed": failed,
+        "status": ("ok" if not (failed or stale) else
+                   "failed" if not (updated or unchanged or stale) else "partial"),
+        "updated": updated, "unchanged": unchanged, "stale": stale, "failed": failed,
         "next_scheduled": next_scheduled().isoformat(timespec="minutes"),
     }
     return status
@@ -114,8 +134,9 @@ def write_status(status: dict, folder: Path | None = None) -> Path:
     path = folder / STATUS_NAME
     prev = read_status(path) or {}
     status = dict(status)
-    status["last_success"] = (status["finished"] if status["status"] != "failed"
+    status["last_success"] = (status["finished"] if status["status"] == "ok"
                               else prev.get("last_success"))
+    status["last_attempt"] = status["finished"]
     cs._atomic_write(path, lambda p: p.write_text(json.dumps(status, indent=2)))
     return path
 

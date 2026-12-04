@@ -78,7 +78,7 @@ def test_update_script_waits_for_the_run_hour(monkeypatch):
         "update_seed", Path(__file__).resolve().parents[1] / "tools" / "update_seed.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    monkeypatch.setattr(mu, "is_run_hour", lambda now=None: False)
+    monkeypatch.setattr(mu, "is_due", lambda now=None, status=None: False)
     called = []
     monkeypatch.setattr(mu, "update", lambda *a, **k: called.append(1))
     assert mod.main([]) == 0 and not called
@@ -130,3 +130,26 @@ def test_download_tab_stops_on_a_persistent_rate_limit(yahoo, monkeypatch):
     assert not at.exception
     failed = dict(at.session_state["single_failed"])
     assert "rate limit" in failed["AAPL"].lower() and failed["KO"].startswith("not attempted")
+
+
+def test_due_after_16_rome_once_per_day_despite_delays():
+    late = dt.datetime(2026, 12, 1, 18, 40, tzinfo=dt.timezone.utc)      # 19:40 CET, delayed
+    assert mu.is_due(late, None)
+    done = {"started": "2026-12-01T16:05:00+01:00", "status": "partial"}
+    assert not mu.is_due(late, done)                                     # once a day
+    assert mu.is_due(late, {**done, "status": "failed"})                 # retried after a failure
+    assert not mu.is_due(dt.datetime(2026, 7, 1, 13, 59, tzinfo=dt.timezone.utc), None)
+    assert mu.is_due(dt.datetime(2026, 7, 1, 14, 0, tzinfo=dt.timezone.utc), None)   # CEST
+
+
+def test_failed_download_with_cached_fallback_is_a_failure(yahoo, monkeypatch):
+    cs.get_data("AAPL")
+    real = cs.get_data
+
+    def fallback(t, **k):                     # the download fails, old data returned
+        df, _ = real(t)
+        cs.LAST_ERRORS[t] = ("error", "timeout")
+        return df, "cache"
+    monkeypatch.setattr(cs, "get_data", fallback)
+    s = mu.update(["AAPL"], retries=2, pause=0, sleep=lambda x: None)
+    assert s["failed"] == {"AAPL": "timeout"} and not s["unchanged"] and s["status"] == "failed"

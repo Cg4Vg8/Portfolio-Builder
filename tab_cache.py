@@ -152,7 +152,9 @@ def _market_data_monitor(overview):
         s = mu.latest_status()
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Last successful update",
-                  (s or {}).get("last_success", "—")[:16].replace("T", " ") if s else "—")
+                  ((s or {}).get("last_success") or "—")[:16].replace("T", " "),
+                  help="Last run with every history updated or already up to date. "
+                       "Last attempt: " + ((s or {}).get("last_attempt") or "—")[:16])
         c2.metric("Next scheduled update",
                   mu.next_scheduled().strftime("%Y-%m-%d %H:%M") + " (Rome)")
         c3.metric("Last run status", (s or {}).get("status", "never run"))
@@ -162,7 +164,8 @@ def _market_data_monitor(overview):
             failed = s.get("failed") or {}
             st.caption(f"{s.get('origin', '')} · finished {s.get('finished', '—')} · "
                        f"{s.get('duration_s', '—')} s · updated {len(s.get('updated', []))}, "
-                       f"unchanged {len(s.get('unchanged', []))}, failed {len(failed)}")
+                       f"up to date {len(s.get('unchanged', []))}, "
+                       f"stale {len(s.get('stale', []))}, failed {len(failed)}")
             if failed:
                 st.warning("Failed (last valid data kept): " + "; ".join(
                     f"{t} ({why})" for t, why in failed.items()))

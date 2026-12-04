@@ -25,8 +25,8 @@ SEED = ROOT / "seed"
 
 
 def main(argv):
-    if "--now" not in argv and not mu.is_run_hour():
-        print("Not 16:00 in Rome on a weekday: nothing to do.")
+    if "--now" not in argv and not mu.is_due(status=mu.read_status(SEED / mu.STATUS_NAME)):
+        print("Not due (before 16:00 Rome, weekend, or already done today): nothing to do.")
         return 0
     lock = SEED / "_update.lock"
     try:
@@ -37,11 +37,16 @@ def main(argv):
     try:
         os.close(fd)
         cs.CACHE_DIR = SEED
-        status = mu.update(indices.seed_tickers(),
+        extra = SEED / "extra_tickers.txt"          # instruments added by the user, one per line
+        more = ([t.strip() for t in extra.read_text().splitlines() if t.strip()
+                 and not t.startswith("#")] if extra.exists() else [])
+        tickers = indices.seed_tickers() + [t for t in more if t not in indices.seed_tickers()]
+        status = mu.update(tickers,
                            progress=lambda f, t: print(f"[{f:5.0%}] {t}", flush=True))
         mu.write_status(status, SEED)
         print(f"{status['status']}: {len(status['updated'])} updated, "
-              f"{len(status['unchanged'])} unchanged, {len(status['failed'])} failed "
+              f"{len(status['unchanged'])} up to date, {len(status['stale'])} stale, "
+              f"{len(status['failed'])} failed "
               f"in {status['duration_s']} s")
         for t, why in status["failed"].items():
             print(f"  failed {t}: {why}")
