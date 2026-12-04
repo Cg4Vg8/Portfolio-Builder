@@ -6,13 +6,13 @@
   "exchange": "CGI"
  },
  "schema": 3,
- "last_checked": "2026-12-03 17:33:57",
+ "last_checked": "2026-12-04 22:36:55",
  "last_full_download": "2026-11-30 16:53:59",
  "full_download_reason": "new ticker",
- "rows": 16715,
+ "rows": 16717,
  "from": "1960-01-04",
- "to": "2026-12-02",
- "last_close": 4.215000152587891,
+ "to": "2026-12-04",
+ "last_close": 4.2179999351501465,
  "columns": [
   "Open",
   "High",

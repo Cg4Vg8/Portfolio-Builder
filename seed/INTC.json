@@ -8,13 +8,13 @@
   "exchange": "NMS"
  },
  "schema": 3,
- "last_checked": "2026-12-03 17:33:56",
+ "last_checked": "2026-12-04 22:35:23",
  "last_full_download": "2026-11-30 21:12:23",
  "full_download_reason": "new ticker",
- "rows": 11774,
+ "rows": 11776,
  "from": "1980-03-17",
- "to": "2026-12-02",
- "last_close": 60.5,
+ "to": "2026-12-04",
+ "last_close": 58.5099983215332,
  "columns": [
   "Open",
   "High",

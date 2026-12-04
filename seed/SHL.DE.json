@@ -8,13 +8,13 @@
   "exchange": "GER"
  },
  "schema": 3,
- "last_checked": "2026-12-03 17:33:56",
+ "last_checked": "2026-12-04 22:36:22",
  "last_full_download": "2026-12-03 16:51:56",
  "full_download_reason": "new ticker",
- "rows": 2197,
+ "rows": 2199,
  "from": "2018-04-12",
- "to": "2026-12-02",
- "last_close": 43.25,
+ "to": "2026-12-04",
+ "last_close": 44.619998931884766,
  "columns": [
   "Open",
   "High",

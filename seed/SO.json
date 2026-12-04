@@ -8,13 +8,13 @@
   "exchange": "NYQ"
  },
  "schema": 3,
- "last_checked": "2026-12-03 17:33:56",
+ "last_checked": "2026-12-04 22:35:51",
  "last_full_download": "2026-12-03 16:51:01",
  "full_download_reason": "new ticker",
- "rows": 11321,
+ "rows": 11323,
  "from": "1981-12-31",
- "to": "2026-12-02",
- "last_close": 95.88999938964844,
+ "to": "2026-12-04",
+ "last_close": 95.81999969482422,
  "columns": [
   "Open",
   "High",

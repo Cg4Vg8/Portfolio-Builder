@@ -8,13 +8,13 @@
   "exchange": "MIL"
  },
  "schema": 3,
- "last_checked": "2026-12-03 17:33:56",
+ "last_checked": "2026-12-04 22:36:38",
  "last_full_download": "2026-12-03 16:52:22",
  "full_download_reason": "new ticker",
- "rows": 5433,
+ "rows": 5435,
  "from": "2005-07-18",
- "to": "2026-12-02",
- "last_close": 53.56999969482422,
+ "to": "2026-12-04",
+ "last_close": 55.63999938964844,
  "columns": [
   "Open",
   "High",
