@@ -264,8 +264,24 @@ def _read_paths(ticker: str):
     if d is None or ticker in _tombstones():
         return pq, js
     st = file_stem(ticker)
-    return (pq if pq.exists() else d / f"{st}.parquet",
-            js if js.exists() else d / f"{st}.json")
+    spq, sjs = d / f"{st}.parquet", d / f"{st}.json"
+    if pq.exists() and spq.exists() and _seed_is_newer(js, sjs):
+        return spq, sjs                     # an older local copy never hides newer seed data
+    return (pq if pq.exists() else spq, js if js.exists() else sjs)
+
+
+def _seed_is_newer(js: Path, sjs: Path) -> bool:
+    """True when the seed history ends later than the local copy of a Yahoo
+    ticker (imported histories always stay local)."""
+    def meta(p):
+        try:
+            return _memo_read(p, lambda q: json.loads(q.read_text())) or {}
+        except Exception:
+            return {}
+    local, seed = meta(js), meta(sjs)
+    if local.get("imported") or not seed.get("to"):
+        return False
+    return str(seed["to"]) > str(local.get("to") or "")
 
 
 def _atomic_write(path: Path, write_fn):
@@ -316,8 +332,16 @@ def _memo_read(path: Path, reader, kind: str = "json"):
 def _read_meta_ro(ticker: str) -> dict:
     """The metadata as kept in memory: READ ONLY (no copy, so it is fast for the
     many label look-ups of a page; use _read_meta to change it)."""
+    reader = lambda q: json.loads(q.read_text())                    # noqa: E731
     try:
-        return _memo_read(_read_paths(ticker)[1], lambda q: json.loads(q.read_text())) or {}
+        js = _read_paths(ticker)[1]
+        meta = _memo_read(js, reader) or {}
+        local = _paths(ticker)[1]
+        if js != local and local.exists():          # newer seed data in use: keep the
+            user = (_memo_read(local, reader) or {}).get("user")   # user's own values
+            if user:
+                meta = {**meta, "user": user}
+        return meta
     except Exception:
         return {}
 
@@ -1016,6 +1040,9 @@ def set_user_info(ticker: str, **fields):
             user.pop(f, None)
             if f == "name":
                 meta.pop("name", None)                   # legacy display name
+    pq = _paths(ticker)[0]
+    if pq.exists() and _read_paths(ticker)[0] != pq:    # local copy older than the seed:
+        pq.unlink(missing_ok=True)                       # obsolete, the seed data is used
     meta["user"] = user
     _write_meta(ticker, meta)
 

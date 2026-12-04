@@ -680,3 +680,16 @@ def test_info_is_skipped_while_rate_limited(monkeypatch):
     monkeypatch.setattr(cs.yf, "Ticker", lambda t: calls.append(t))
     monkeypatch.setitem(cs._YAHOO, "info_off_until", cs._clock() + 60)
     assert cs.fetch_info("AAPL") == {} and not calls
+
+
+def test_newer_seed_wins_over_an_older_local_copy(seeded, yahoo):
+    full = cs.load_cache("AAPL")[0]
+    cs.save_cache("AAPL", full.iloc[:-10], {"user": {"name": "Mine"}})   # old local copy
+    assert len(cs.load_cache("AAPL")[0]) == len(full)                   # seed is newer: used
+    assert cs.asset_info("AAPL")["name"] == "Mine"                      # user's name kept
+    cs.set_user_info("AAPL", sector="Tech")                            # edit: still the seed data
+    assert len(cs.load_cache("AAPL")[0]) == len(full)
+    assert cs.asset_info("AAPL")["name"] == "Mine"
+    imp = full.iloc[:-10]
+    cs.save_cache("AAPL", imp, {"imported": True})                      # imported: stays local
+    assert len(cs.load_cache("AAPL")[0]) == len(imp)
