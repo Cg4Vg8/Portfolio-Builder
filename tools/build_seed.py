@@ -19,7 +19,7 @@ SEED = ROOT / "seed"
 
 def main():
     failed = []
-    tickers = indices.seed_tickers()
+    tickers = indices.core_tickers()
     for i, tk in enumerate(tickers, 1):
         try:
             df, src = cs.get_data(tk, extras=True)

@@ -27,10 +27,11 @@ def test_universe_lists_are_consistent():
     assert len(top) == 50 == len(set(top)) and all(t.endswith(".L") for t in top)
     others = set(indices.SP100) | set(indices.DAX40) | set(indices.FTSEMIB40)
     assert not set(top) & others                                   # no duplicates
-    seed = indices.seed_tickers()
-    assert len(seed) == len(set(seed))
-    assert {"^FTSE", "SONIA", "GBPUSD=X", "GBPEUR=X", "GBPCHF=X", "GBPJPY=X"} <= set(seed)
-    assert "EURGBP=X" not in seed                                  # inverse: derived, not stored
+    core, every = indices.core_tickers(), indices.catalog_tickers()
+    assert len(every) == len(set(every)) and set(core) <= set(every) and set(top) <= set(every)
+    assert {"^FTSE", "SONIA", "GBPUSD=X", "GBPEUR=X", "GBPCHF=X", "GBPJPY=X"} <= set(core)
+    assert not {"EURGBP=X", "USDEUR=X"} & set(core)                # inverses: derived, not stored
+    assert not set(top) & set(core)                                # stocks: on demand only
     assert indices.membership("AZN.L") == "FTSE 100 (top 50)" and indices.membership("X") == ""
     assert cs._exchange("^FTSE")[0] == "L"                          # London calendar
 
@@ -107,9 +108,32 @@ def test_multi_currency_optimization_gbp_base():
 
 def test_daily_update_includes_the_new_instruments(yahoo):
     lst = mu.tickers_to_update()
-    assert set(indices.FTSE100_TOP50) <= set(lst)
+    assert not set(indices.FTSE100_TOP50) & set(lst)               # catalog only: not updated
     assert {"^FTSE", "SONIA", "GBPUSD=X", "GBPJPY=X"} <= set(lst)
+    cs.get_data("AZN.L") if "AZN.L" in yahoo.data else None
     # at 16:00 Rome (15:00 London) today's LSE session is not closed: not expected
     now = pd.Timestamp("2026-12-03 15:00", tz="Europe/London")
     assert cs.expected_last_session("AZN.L", now) == pd.Timestamp("2026-12-02")
     assert cs.expected_last_session("^FTSE", now) == pd.Timestamp("2026-12-02")
+
+
+def test_catalog_period_and_extension(yahoo):
+    import catalog
+    cat = catalog.load()
+    assert len(cat) == len(indices.catalog_tickers()) and cat["Ticker"].is_unique
+    assert set(catalog.filter_frame(cat, "", Index=["DAX 40"])["Ticker"]) == set(indices.DAX40)
+    assert "AZN.L" in set(catalog.filter_frame(cat, "astrazeneca")["Ticker"])
+    st = catalog.with_status()
+    assert st.set_index("Ticker").loc["AAPL", "Cache"] == "Not cached"
+    s10 = cs.history_start("10 years")
+    df, _ = cs.get_data("AAPL", start=s10)                         # 10 years by default
+    assert df.index.min() >= s10 and catalog.with_status().set_index("Ticker").loc["AAPL", "Cache"] == "Cached"
+    df2, src = cs.get_data("AAPL", start=cs.history_start("5 years"))
+    assert src == "cache" and df2.index.min() == df.index.min()   # never truncated
+    df3, src = cs.get_data("AAPL", start=cs.history_start("20 years"))
+    assert src == "extended" and df3.index.min() < df.index.min()  # extended
+    assert pd.read_parquet(cs._paths("AAPL")[0]).equals(df3)       # lossless ZSTD round trip
+    import pyarrow.parquet as pq
+    assert pq.ParquetFile(cs._paths("AAPL")[0]).metadata.row_group(0).column(0).compression == "ZSTD"
+    cs.set_auto_update("AAPL", False)
+    assert "AAPL" not in mu.tickers_to_update()

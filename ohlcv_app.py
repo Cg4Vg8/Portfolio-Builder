@@ -16,7 +16,7 @@ import CSV histories), keep them in a local cache and compute the Markowitz
 efficient frontier of the titles you choose. See the **README** tab for details
 and formulas.
 """
-TAB_LABELS = ["🔎 Download ticker(s)", "🗂️ Cache", "📊 Markowitz optimization",
+TAB_LABELS = ["🔎 Catalog", "🗂️ Cache", "📊 Markowitz optimization",
               "💼 Saved portfolios", "📖 README"]
 MARKOWITZ = TAB_LABELS[2]
 

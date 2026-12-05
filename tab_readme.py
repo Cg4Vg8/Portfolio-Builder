@@ -5,7 +5,7 @@ import streamlit as st
 APP_MAP = """\
 PORTFOLIO OPTIMIZER
 │
-├── 🔎 DOWNLOAD TICKER(S)
+├── 🔎 CATALOG
 │   ├── Tickers: typed and/or a CSV list (one per row)
 │   ├── Also download Adj Close & Dividends (on)
 │   ├── Force refresh — ignore cache (off)
@@ -70,7 +70,7 @@ PORTFOLIO OPTIMIZER
 │
 └── 📖 README
     ├── 1. Map of the app (this tree)
-    ├── 2. Download ticker(s) — how it works
+    ├── 2. Catalog — how it works
     ├── 3. Adj Close — backward adjustment
     ├── 4. Cache — how it works
     └── 5. Markowitz optimization — how it works
@@ -83,7 +83,7 @@ def render():
         """
 **Contents**
 1. [🗺️ Map of the app](#readme-map) — every tab and its sections, as a tree
-2. [🔎 Download ticker(s) — how it works](#readme-download) — downloading one or
+2. [🔎 Catalog — how it works](#readme-download) — downloading one or
    more tickers, what you see, columns, euro-area tickers, CSV import
 3. [🧮 Adj Close — backward adjustment](#readme-adj-close) — notation, construction,
    returns, data check
@@ -99,7 +99,7 @@ def render():
     st.code(APP_MAP, language=None)
     st.divider()
 
-    st.subheader("🔎 Download ticker(s) — how it works", anchor="readme-download")
+    st.subheader("🔎 Catalog — how it works", anchor="readme-download")
     st.markdown(
         """
 **Downloading data**
@@ -228,7 +228,7 @@ matter**. Names are case-insensitive:
 - **Yahoo re-adjusted the history** (a split, or a dividend for Adj Close): one
   overlapping day is compared and, if it changed, the whole history is
   downloaded again.
-- **Force refresh** (Download ticker(s) tab, next to *Also download Adj Close & Dividends*, off by default) → the whole history of the tickers being loaded is downloaded again.
+- **Force refresh** (Catalog tab, next to *Also download Adj Close & Dividends*, off by default) → the whole history of the tickers being loaded is downloaded again.
 - **Never refreshed**: CSV-imported histories (they are not on Yahoo).
 - A file that cannot be read (corrupt) is rebuilt with a fresh download.
 - If Yahoo has nothing new for a session (e.g. an unlisted holiday), it is not
@@ -453,10 +453,21 @@ the weights are flagged as one of several equivalent solutions.
 **Saved portfolios.** Analyses saved by earlier versions of this tab stay
 readable: results, export, and *Load* to recompute their frontier here.
 
-**Data storage and speed.** The shipped histories (S&P 100, DAX 40, FTSE MIB
-40, the 50 largest FTSE 100 constituents and the ^FTSE index, the exchange rates
-EURUSD, USDEUR, GBPUSD, GBPEUR, GBPCHF, GBPJPY, and the risk-free rates €STR,
-^IRX and SONIA) are read in place from the read-only `seed/` folder; everything you download or edit goes to `cache/`, which takes priority.
+**Data storage and speed.** Three layers. The **catalog**
+(`catalog/assets.csv`, metadata only: ticker, name, type, index, sector,
+industry, country, exchange, currency, first date) lists the 240 known
+instruments — S&P 100, DAX 40, FTSE MIB 40, the 50 largest FTSE 100
+constituents and the core series — and is browsed, filtered and selected in the
+**Catalog** tab without reading any history. The **core data** (the ^FTSE index,
+the exchange rates EURUSD, GBPUSD, GBPEUR, GBPCHF, GBPJPY — inverses and USD
+crosses are derived — and the risk-free rates €STR, ^IRX, SONIA, 1.8 MB) are
+read in place from the read-only `seed/` folder; single stocks are no longer
+shipped: select them in the Catalog and press *Download selected* (default 10
+years; 1, 3, 5, 20 years or the full history; an earlier start re-downloads the
+history from that date so Adjusted Close stays on one adjustment basis, a later
+one never truncates it). Parquet files use lossless ZSTD level 3 (29% smaller
+than Snappy, same read speed, Float64 kept). Everything you download or edit
+goes to `cache/`, which takes priority; everything you download or edit goes to `cache/`, which takes priority.
 Deleting a shipped ticker hides it (a tombstone in `cache/`), loading it again
 brings it back. Opening the app reads nothing from the network and only the open
 tab runs; the risk-free series is updated, if older than a week, when you press

@@ -86,7 +86,7 @@ def test_update_script_waits_for_the_run_hour(monkeypatch):
 
 def test_cache_tab_monitor_and_update_button(yahoo, monkeypatch):
     import indices
-    monkeypatch.setattr(indices, "seed_tickers", lambda: ["AAPL", "MSFT"])
+    monkeypatch.setattr(indices, "core_tickers", lambda: ["AAPL", "MSFT"])
     monkeypatch.setattr(mu, "PAUSE_S", 0)
     cs.get_data("AAPL")
     at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "ohlcv_app.py"),

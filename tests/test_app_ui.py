@@ -3,7 +3,7 @@ UI tests: run the real Streamlit app headlessly (streamlit.testing) against
 the fake Yahoo from conftest.py and check that the euro-history note
 ("downloaded from 2002-01-01") is shown wherever a euro-area history appears.
 
-The CSV list upload of the "Download ticker(s)" tab cannot be driven here
+The CSV list upload of the "Catalog" tab cannot be driven here
 (AppTest has no file upload); the tickers it reads are parsed by
 parse_tickers_csv / normalize_tickers and then follow the same path as the
 typed list, which is tested below.
@@ -52,7 +52,7 @@ def app(yahoo):
 
 
 def load(at, tickers, extras=True):
-    """Load tickers from the Download ticker(s) tab."""
+    """Load tickers from the Catalog tab."""
     open_tab(at, "Download")
     if not extras:
         at.checkbox(key="single_ext").uncheck()
@@ -84,6 +84,7 @@ def test_single_us_ticker_has_no_note(app):
 
 
 def test_multiple_tickers_summary_shows_note_and_failures(app):
+    app.session_state["single_period"] = "Full history"            # euro cutoff vs full US
     load(app, "AAPL, UNI.MI, ENI.MI, XXXNOTREAL")
     assert has_note(app, "UNI.MI") and has_note(app, "ENI.MI")
     page = " ".join(m.value for m in app.markdown)
@@ -135,16 +136,16 @@ def test_readme_tab_has_guide_and_backward_adjustment_formula(app):
     assert "📖 README" in [t.label for t in app.tabs]
     open_tab(app, "README")
     text = " ".join(m.value for m in app.markdown)
-    assert "Download ticker(s)" in text and "backward adjustment" in text
+    assert "Catalog" in text and "backward adjustment" in text
     formulas = " ".join(l.value for l in app.latex)
     assert r"AP'_t \;=\; P_t \cdot \prod_{\tau=t}^{T}\left(1 - \frac{D_{\tau+1}}{P_\tau}\right)" in formulas
     assert r"\frac{P_t}{P_{t-1} - D_t} - 1" in formulas
-    assert "Download ticker(s) — how it works" in text
+    assert "Catalog — how it works" in text
 
 
 def test_single_box_for_one_or_many_tickers(app):
     labels = [t.label for t in app.tabs]
-    assert labels[:2] == ["🔎 Download ticker(s)", "🗂️ Cache"]
+    assert labels[:2] == ["🔎 Catalog", "🗂️ Cache"]
     assert not any("Ticker CSV" in l for l in labels)
     assert len(app.radio) == 0 or all(r.key != "single_mode" for r in app.radio)
     assert not app.text_area(key="multi_text").value          # empty by default
@@ -370,7 +371,7 @@ def test_excel_style_column_filters_unit():
 def test_readme_has_a_map_of_all_tabs(app):
     open_tab(app, "README")
     code = " ".join(c.value for c in app.code)
-    for tab in ("DOWNLOAD TICKER(S)", "CACHE", "MARKOWITZ OPTIMIZATION", "SAVED PORTFOLIOS",
+    for tab in ("CATALOG", "CACHE", "MARKOWITZ OPTIMIZATION", "SAVED PORTFOLIOS",
                 "README", "Calculate frontier", "Efficient frontier", "Data and method",
                 "Filter by column"):
         assert tab in code, tab

@@ -56,15 +56,23 @@ INDICES = {"S&P 100": SP100, "DAX 40": DAX40, "FTSE MIB 40": FTSEMIB40,
 INDEX_SYMBOLS = ["^FTSE"]
 # exchange rates for the analysis currencies. One direction per pair: the inverse
 # (e.g. EURGBP = 1 / GBPEUR) and crosses through USD are derived by fx.resolve_rate.
-FX = ["EURUSD=X", "USDEUR=X", "GBPUSD=X", "GBPEUR=X", "GBPCHF=X", "GBPJPY=X"]
+FX = ["EURUSD=X", "GBPUSD=X", "GBPEUR=X", "GBPCHF=X", "GBPJPY=X"]
 # risk-free rates (type Risk-free): €STR (ECB) for EUR, ^IRX for USD, SONIA (Bank
 # of England) for GBP
 RATES = ["ESTR", "^IRX", "SONIA"]
 
 
-def seed_tickers() -> list:
+def core_tickers() -> list:
+    """The core data shipped in seed/ and always updated: index levels,
+    exchange rates, risk-free rates. Single stocks are in the catalog only and
+    are downloaded on demand."""
+    return INDEX_SYMBOLS + FX + RATES
+
+
+def catalog_tickers() -> list:
+    """Every instrument of the shipped lists (catalog/assets.csv is built from them)."""
     out = []
-    for tks in list(INDICES.values()) + [INDEX_SYMBOLS, FX, RATES]:
+    for tks in list(INDICES.values()) + [core_tickers()]:
         out += [t for t in tks if t not in out]
     return out
 

@@ -69,14 +69,15 @@ EXTRA_NAME = "extra_tickers.txt"
 
 
 def tickers_to_update(extra_file: Path | None = None) -> list:
-    """The shipped list, every other history kept in the store that comes from
-    Yahoo or the ECB (instruments the user added; CSV imports are never
-    downloaded), and the symbols of `extra_file` (one per line, # comments).
-    Only public symbols: no portfolio or personal data is involved."""
+    """Core data (always), the histories kept in the store with automatic
+    updates enabled (downloaded instruments: on by default; CSV imports never),
+    and the symbols of `extra_file` (one per line, # comments). Instruments
+    only in the catalog are never downloaded. Only public symbols: no
+    portfolio or personal data is involved."""
     import indices
-    out = list(indices.seed_tickers())
+    out = list(indices.core_tickers())
     for t in cs.cached_tickers():
-        if t not in out and not cs._read_meta_ro(t).get("imported"):
+        if t not in out and cs.auto_update_enabled(t):
             out.append(t)
     if extra_file is not None and Path(extra_file).exists():
         for line in Path(extra_file).read_text().splitlines():

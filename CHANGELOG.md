@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-05 — Catalog-first storage (first step)
+
+- `catalog/assets.csv` + `catalog.py`: metadata of all 240 known instruments, filtered
+  without reading histories; Download tab renamed **Catalog** with search, filters
+  (index, country, currency, sector, type, cache status), selection kept across
+  filters, *Select all filtered*, *Clear selection*, *Download selected*.
+- Minimal seed: only core data (^FTSE, 5 FX pairs, €STR, ^IRX, SONIA); seed/ from 75 MB
+  to 1.8 MB. Single stocks are downloaded on demand; their metadata moved to the catalog
+  first (no ticker lost). USDEUR=X dropped (inverse of EURUSD=X).
+- History period for downloads (default 10 years; 1/3/5/20 years, full); earlier starts
+  extend a cached history, later ones never truncate it.
+- Parquet with lossless ZSTD level 3 (benchmark: Snappy 77.2 MB, ZSTD-3 55.0, -6 53.4,
+  -9 53.3; write 2.3 / 2.9 / 3.8 / 6.5 s; read 0.72 / 0.83 / 0.80 / 0.81 s).
+- Daily update: core data always, cached histories with automatic updates enabled
+  (`cache_store.set_auto_update`), never catalog-only instruments.
+
 ## 2026-12-05 — FTSE 100, GBP and SONIA
 
 - 50 largest FTSE 100 constituents (December 2026 composition, ranked by Yahoo market

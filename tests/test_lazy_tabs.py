@@ -32,7 +32,7 @@ def test_startup_reads_nothing_from_the_network(yahoo, monkeypatch):
 def test_only_the_open_tab_runs(yahoo):
     at = AppTest.from_file(APP, default_timeout=180)
     at.run()
-    assert at.session_state["main_tab"].endswith("Download ticker(s)")
+    assert at.session_state["main_tab"].endswith("Catalog")
     assert not any(m.value.lstrip().startswith("**Contents**") for m in at.markdown)
     open_tab(at, "README")
     assert any(m.value.lstrip().startswith("**Contents**") for m in at.markdown)

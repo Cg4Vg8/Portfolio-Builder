@@ -100,6 +100,9 @@ RISK_FREE_INFO = {
 CB_SERIES = {"ESTR": "ECB", "SONIA": "Bank of England"}
 
 SCHEMA_VERSION = 3          # 3 = Parquet storage
+# lossless ZSTD level 3: 29% smaller than Snappy on the shipped data, same read
+# speed; levels 6 and 9 save 1-3% more at 1.3-2.2x the write time
+PARQUET_OPTS = {"compression": "zstd", "compression_level": 3}
 OHLCV_COLS = ["Open", "High", "Low", "Close", "Volume"]
 EXTRA_COLS = ["Adj Close", "Dividends"]                  # optional
 PRICE_COLS = ["Open", "High", "Low", "Close", "Adj Close", "Volume", "Dividends"]
@@ -539,7 +542,7 @@ def save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
     if ignored:
         meta["ignored_dividends"] = ignored
         meta["adj_close_recomputed"] = True
-    _atomic_write(_paths(ticker)[0], lambda p: df.to_parquet(p))
+    _atomic_write(_paths(ticker)[0], lambda p: df.to_parquet(p, **PARQUET_OPTS))
     _set_tombstone(ticker, False)                     # stored again: visible again
     meta.setdefault("schema", SCHEMA_VERSION)
     meta.update({
@@ -866,14 +869,31 @@ def _adjusted_since_cache(cached: pd.DataFrame, new: pd.DataFrame) -> bool:
     return False
 
 
+HISTORY_PERIODS = {"1 year": 1, "3 years": 3, "5 years": 5, "10 years": 10,
+                   "20 years": 20, "Full history": None}
+DEFAULT_PERIOD = "10 years"
+
+
+def history_start(period: str, now=None):
+    """First date requested for a history period (None = full history)."""
+    years = HISTORY_PERIODS[period]
+    if years is None:
+        return None
+    return (_utc(now).tz_localize(None).normalize() - pd.DateOffset(years=years))
+
+
 def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None):
-    new = download(ticker, now=now, extras=extras)
+    """The whole history from meta["history_start"] (None: everything Yahoo has).
+    One download, so Adjusted Close is on a single adjustment basis."""
+    start = meta.get("history_start")
+    new = download(ticker, start=start, now=now, extras=extras)
     if new.empty:
         return None
     info = fetch_info(ticker)
     # keep: the user's overrides, Yahoo info already known (if this fetch fails)
     meta = {k: v for k, v in meta.items()
-            if k in ("currency", "exchange", "name", "user", "info")}
+            if k in ("currency", "exchange", "name", "user", "info", "history_start",
+                     "auto_update")}
     if info:
         meta["info"] = {**meta.get("info", {}), **info}
     meta.update({"schema": SCHEMA_VERSION, "last_checked": _now_str(),
@@ -881,10 +901,15 @@ def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None)
     return save_cache(ticker, new, meta)
 
 
-def get_data(ticker: str, force: bool = False, extras: bool = False, now=None):
+def get_data(ticker: str, force: bool = False, extras: bool = False, now=None,
+             start=None):
     """
     Return (df, source). `extras=True` also fetches Adj Close + Dividends
-    (kept from then on). source is one of:
+    (kept from then on). `start`: first date wanted (None: the full history for
+    a new ticker, the stored range otherwise); a start earlier than the stored
+    one extends the history (downloaded again from `start`, so Adjusted Close
+    stays on one adjustment basis); a later one never truncates it. source is
+    one of:
       "cache", "updated", "downloaded", "extended" (re-downloaded to add the
       extras), "redownloaded" (Yahoo re-adjusted the history: split/dividend),
       "empty" (no data on Yahoo).
@@ -907,8 +932,17 @@ def get_data(ticker: str, force: bool = False, extras: bool = False, now=None):
     keep_extras = extras or (cached and has_extras(df))
 
     pre_euro = has_pre_euro_rows(ticker, df, meta)
-    if not cached or force or (extras and not has_extras(df)) or pre_euro:
+    longer = False
+    if start is not None:
+        s = str(pd.Timestamp(start).date())
+        have = meta.get("history_start", "") if cached else None
+        if not cached:
+            meta["history_start"] = s
+        elif have and s < have:             # an extension (None/"" = full history kept)
+            meta["history_start"], longer = s, True
+    if not cached or force or (extras and not has_extras(df)) or pre_euro or longer:
         reason = ("forced" if force else "new ticker" if not cached
+                  else "history extended" if longer
                   else "pre-2002 history from an older version" if pre_euro
                   else "Adj Close & Dividends requested")
         new = _full_download(ticker, meta, reason, keep_extras, now)
@@ -1141,6 +1175,19 @@ def refresh_info(ticker: str) -> dict:
         meta["info"] = info
         _write_meta(ticker, meta)
     return info
+
+
+def auto_update_enabled(ticker: str) -> bool:
+    """Daily updates: on for downloaded histories unless the user turned them
+    off (Cache tab); never for CSV imports."""
+    meta = _read_meta_ro(ticker)
+    return not meta.get("imported") and meta.get("auto_update", True) is not False
+
+
+def set_auto_update(ticker: str, on: bool):
+    meta = _read_meta(ticker)
+    meta["auto_update"] = bool(on)
+    _write_meta(ticker, meta)
 
 
 def fingerprint(tickers) -> tuple:

@@ -110,6 +110,7 @@ def yahoo(tmp_path, monkeypatch):
 def open_tab(at, name: str):
     """Open the main tab whose label contains `name` and rerun: only the open
     tab is executed, so a test first opens the tab it checks."""
+    name = {"download": "catalog"}.get(name.lower(), name)       # the Download tab is now Catalog
     label = next(t.label for t in at.tabs if name.lower() in t.label.lower())
     at.session_state["main_tab"] = label
     at.run()
