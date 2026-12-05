@@ -103,7 +103,7 @@ def test_seed_correction_with_the_same_last_date_wins(tmp_path, yahoo, monkeypat
 
 def test_daily_schedule_includes_weekends_without_requests(yahoo):
     sun = dt.datetime(2026, 12, 6, 16, 5, tzinfo=mu.ROME)
-    assert mu.is_due(sun, None) and mu.is_run_hour(sun)
+    assert mu.is_due(sun, None)
     assert not mu.is_due(sun, {"started": "2026-12-06T16:01:00+01:00", "status": "ok"})
     assert mu.is_due(sun, {"started": "2026-12-06T16:01:00+01:00", "status": "failed"})
     cs.get_data("AAPL", extras=True)                      # up to the last completed session
@@ -139,7 +139,7 @@ def test_custom_rate_must_be_finite_and_above_minus_100(bad):
 
 
 def test_series_without_a_valid_value_is_not_available(yahoo, monkeypatch):
-    rates.load_estr()
+    __import__("cache_store").get_data("ESTR")
     first = cs.load_column("ESTR", "Close").dropna().index.min()
     before = first - pd.Timedelta(days=30)
     c = {x["key"]: x for x in fr.rf_choices("EUR", before)}["ESTR"]

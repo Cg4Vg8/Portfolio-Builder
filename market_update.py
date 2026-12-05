@@ -59,12 +59,6 @@ def is_due(now: dt.datetime | None = None, status: dict | None = None) -> bool:
     return not (last[:10] == now.date().isoformat() and status.get("status") != "failed")
 
 
-def is_run_hour(now: dt.datetime | None = None) -> bool:
-    """True in the 16:00 hour in Rome (any day)."""
-    now = (now or dt.datetime.now(ROME)).astimezone(ROME)
-    return now.hour == RUN_HOUR
-
-
 EXTRA_NAME = "extra_tickers.txt"
 
 
@@ -93,8 +87,11 @@ def _last_date(ticker: str):
 
 
 def update(tickers: list, retries: int = RETRIES, backoff: float = BACKOFF_S,
-           pause: float = PAUSE_S, sleep=time.sleep, progress=None) -> dict:
-    """Update `tickers` in the current cache_store.CACHE_DIR. Returns the status."""
+           pause: float = PAUSE_S, sleep=time.sleep, progress=None, start=None) -> dict:
+    """Update (or download) `tickers` in the current cache_store.CACHE_DIR: the
+    single download path of the app (scheduled job, Cache and Watchlists
+    buttons). `start`: first date wanted (see cache_store.get_data: new
+    histories from there, earlier starts extend). Returns the status."""
     t0 = time.perf_counter()
     started = dt.datetime.now(ROME)
     updated, unchanged, stale, failed = [], [], [], {}
@@ -104,7 +101,7 @@ def update(tickers: list, retries: int = RETRIES, backoff: float = BACKOFF_S,
         cs.LAST_ERRORS.pop(tk, None)
         for attempt in range(retries):
             try:
-                df, src = cs.get_data(tk, extras=True)
+                df, src = cs.get_data(tk, extras=True, start=start)
                 if df is not None and not df.empty and tk not in cs.LAST_ERRORS:
                     if not (df.index.is_monotonic_increasing and df.index.is_unique):
                         raise ValueError("dates not increasing or duplicated")

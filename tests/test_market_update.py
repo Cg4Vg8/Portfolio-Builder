@@ -20,11 +20,11 @@ ROME = mu.ROME
 def test_schedule_follows_cet_and_cest():
     summer = dt.datetime(2026, 7, 1, 14, 0, tzinfo=dt.timezone.utc)      # 16:00 CEST
     winter = dt.datetime(2026, 12, 1, 15, 0, tzinfo=dt.timezone.utc)     # 16:00 CET
-    assert mu.is_run_hour(summer) and mu.is_run_hour(winter)
-    assert not mu.is_run_hour(dt.datetime(2026, 7, 1, 15, 0, tzinfo=dt.timezone.utc))
-    assert not mu.is_run_hour(dt.datetime(2026, 12, 1, 14, 0, tzinfo=dt.timezone.utc))
+    assert mu.is_due(summer, None) and mu.is_due(winter, None)
+    assert not mu.is_due(dt.datetime(2026, 7, 1, 13, 0, tzinfo=dt.timezone.utc), None)
+    assert not mu.is_due(dt.datetime(2026, 12, 1, 14, 0, tzinfo=dt.timezone.utc), None)
     sat = dt.datetime(2026, 12, 5, 15, 0, tzinfo=dt.timezone.utc)      # every day, weekends too
-    assert mu.is_run_hour(sat) and mu.is_due(sat, None)
+    assert mu.is_due(sat, None)
     nxt = mu.next_scheduled(sat)
     assert nxt.weekday() == 6 and nxt.day == 6 and nxt.hour == 16 and nxt.tzinfo == ROME
     assert mu.next_scheduled(dt.datetime(2026, 12, 1, 10, 0, tzinfo=ROME)).day == 1

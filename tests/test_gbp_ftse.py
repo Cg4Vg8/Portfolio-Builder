@@ -70,7 +70,7 @@ def test_gbp_rates_direct_inverse_and_cross():
 
 def test_sonia_convention_and_default_for_gbp(yahoo, monkeypatch):
     assert rates.to_effective(5.0, "overnight_act365") == pytest.approx((1 + 0.05 / 365) ** 365 - 1)
-    assert rates.RATE_SERIES["SONIA"].currency == "GBP" and fr.RF_SERIES["GBP"] == "SONIA"
+    assert rates.RATE_SERIES["SONIA"].currency == "GBP"
     idx = pd.bdate_range("2020-01-01", cs.expected_last_session("SONIA"))
     q = pd.Series(4.0, index=idx)
     monkeypatch.setattr(rates, "boe_download", lambda *a, **k: q.copy())

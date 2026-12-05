@@ -11,6 +11,7 @@ venv/
 # Local data: market data cache (rebuilt by downloading) and saved analyses
 cache/
 portfolios/
+watchlists/
 
 # Experiment data snapshots (reports .md / .json are kept)
 experiments/results/*.parquet

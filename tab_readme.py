@@ -6,6 +6,12 @@ APP_MAP = """\
 PORTFOLIO OPTIMIZER
 │
 ├── 🔎 CATALOG
+│   ├── Asset catalog (metadata only, nothing downloaded to browse it)
+│   │   ├── Market group · Select whole index
+│   │   ├── Search · filters: index, country, currency, sector, type, cache status
+│   │   ├── Table with a Select tick (kept across filters)
+│   │   ├── Select all filtered · Clear selection · counts, size, FX needs
+│   │   └── Historical period (10 years) · Download selected
 │   ├── Tickers: typed and/or a CSV list (one per row)
 │   ├── Also download Adj Close & Dividends (on)
 │   ├── Force refresh — ignore cache (off)
@@ -17,23 +23,36 @@ PORTFOLIO OPTIMIZER
 │       └── Ticker from the file name; extras detected
 │
 ├── 🗂️ CACHE
+│   ├── Totals: cached · core · downloaded · imported · size · stale · auto-updated
 │   ├── Search (ticker or name) · Reset
 │   ├── Sort by: several levels (column ↑ / ↓), as in Excel
 │   ├── Show only: Stale · No Adj Close · Errors · Imported
 │   ├── Filter by column, as in Excel (combined)
-│   ├── Table of the histories (tick rows to select)
+│   ├── Table of the histories (tick rows · Select all filtered · Clear)
+│   │   · category, coverage, size, last update, auto update
 │   ├── ⬇️ Ticker list: CSV, one column (tickers shown)
 │   ├── Edit name, type, currency and sector
 │   └── Actions on the selected rows
-│       ├── 🔄 Update from Yahoo
+│       ├── 🔄 Update from Yahoo · 📏 Extend history
+│       ├── Enable / disable automatic updates
 │       ├── ⬇️ Download CSV (one file, ZIP or combined)
-│       └── 🗑️ Delete · 🧨 Clear entire cache
+│       └── 🗑️ Delete · 🧨 Clear entire cache (core data protected)
+│
+├── ⭐ WATCHLISTS
+│   ├── Create (empty or from the Markowitz selection) · Import JSON / CSV
+│   ├── Watchlist: total · cached · missing · stale · currencies · sectors
+│   ├── ⬇️ Download missing data · 📊 Load into Markowitz · Export JSON / CSV
+│   ├── Edit assets (catalog table)
+│   └── Rename · Duplicate · Delete
 │
 ├── 📊 MARKOWITZ OPTIMIZATION
 │   ├── Data
-│   │   ├── Titles from the cache
-│   │   ├── Start date · end date
-│   │   ├── Analysis currency
+│   │   ├── Start date · end date · analysis currency
+│   │   ├── Investment Universe
+│   │   │   ├── From: manual · watchlist · cached market group · saved portfolio
+│   │   │   ├── Table of the cached titles (filters keep the selection)
+│   │   │   ├── Save as watchlist
+│   │   │   └── Available · selected · eligible · excluded (with the reason)
 │   │   ├── Risk-free rate: cached series (default for the currency) or Custom
 │   │   └── ▶ Calculate frontier (reason shown here if it fails)
 │   ├── Data and method (collapsible)
@@ -73,7 +92,8 @@ PORTFOLIO OPTIMIZER
     ├── 2. Catalog — how it works
     ├── 3. Adj Close — backward adjustment
     ├── 4. Cache — how it works
-    └── 5. Markowitz optimization — how it works
+    ├── 5. Watchlists — how it works
+    └── 6. Markowitz optimization — how it works
 """
 
 
@@ -90,7 +110,9 @@ def render():
 4. [🗂️ Cache — how it works](#readme-cache) — storage, when data is downloaded again,
    the Cache tab (filters, update, download, delete, editing name / type / currency /
    sector)
-5. [📊 Markowitz optimization — how it works](#readme-markowitz) — the four
+5. [⭐ Watchlists — how it works](#readme-watchlists) — universes, storage,
+   what survives a restart
+6. [📊 Markowitz optimization — how it works](#readme-markowitz) — the four
    blocks, returns and currency, estimates, the long-only frontier, checks, caveats
 """
     )
@@ -102,6 +124,17 @@ def render():
     st.subheader("🔎 Catalog — how it works", anchor="readme-download")
     st.markdown(
         """
+**The catalog.** The app knows 240 instruments (`catalog/assets.csv`: ticker,
+name, type, index, sector, industry, country, exchange, currency, first date).
+The table is filtered on these metadata only: browsing never reads a price
+history nor contacts a provider. Choose a market group and press *Select whole
+index*, or search and filter and tick rows; *Select all filtered* adds every row
+shown, and the selection is kept when the filters change. Before downloading
+the tab shows how many are selected, already cached and to download, the
+approximate size and the currencies that the cached exchange rates cannot
+convert. *Download selected* fetches only the missing histories (default 10
+years; 1, 3, 5, 20 years or the full history), one request per ticker.
+
 **Downloading data**
 - Type one or more Yahoo tickers (e.g. `AAPL`, `ENI.MI`, `^GSPC`) separated by
   commas, spaces or new lines, and/or upload a **CSV with one ticker per row** (first column; a header such as
@@ -272,6 +305,33 @@ matter**. Names are case-insensitive:
     )
 
     st.divider()
+    st.subheader("⭐ Watchlists — how it works", anchor="readme-watchlists")
+    st.markdown(
+        """
+A **watchlist** is a reusable investment universe: a name and a list of tickers
+(with creation and modification dates), never prices. It may hold instruments
+not in the cache yet: the tab counts cached, missing and stale ones and shows
+their currencies and sectors; *Download missing data* fetches only the missing
+ones, *Load into Markowitz* sets the Investment Universe to the cached ones.
+A **saved portfolio** is different: the result of an optimisation (weights and
+parameters, *Saved portfolios* tab).
+
+**Storage and privacy.** Watchlists are JSON files in `watchlists/` (one
+sub-folder per signed-in viewer, named by a hash of the e-mail), saved
+portfolios in `portfolios/`, downloaded histories in `cache/`: all three are
+ignored by git, so nothing personal is ever published. The repository holds only
+public data: the catalog and the core data in `seed/`.
+
+**Streamlit Community Cloud.** Its file system is not persistent: a restart or a
+redeploy empties `cache/`, `watchlists/` and `portfolios/`. Export the
+watchlists (JSON or CSV) and import them again; histories are downloaded again
+from the Catalog. The daily GitHub Actions update works without Streamlit and
+covers the core data in `seed/` (and the symbols of `seed/extra_tickers.txt`);
+the instruments you downloaded are updated by the *Update* buttons of the app,
+or — on a computer where `cache/` persists — by `python tools/update_cache.py`,
+which you can schedule with the system scheduler. No paid storage is used.
+"""
+    )
     st.subheader("📊 Markowitz optimization — how it works", anchor="readme-markowitz")
     st.markdown(
         r"""
@@ -280,8 +340,14 @@ portfolio has the lowest estimated risk, and how much more risk must you accept
 for a higher estimated return?
 
 **One page, four blocks**
-1. **Data** — titles from the cache (exchange rates and indices are not titles),
-   start and end date (default: the last 5 years), analysis currency (default
+1. **Data** — start and end date (default: the last 5 years), the
+   **Investment Universe** (the cached titles in a filterable table: tick them,
+   or take a watchlist, a cached market group or a saved portfolio; filters only
+   change what is shown, never the selection nor the result; each selected title
+   is *eligible* or *excluded* with the reason — incompatible analysis period,
+   insufficient historical data, missing FX conversion, unknown currency — and
+   only the eligible ones are optimised; nothing is excluded for its returns),
+   analysis currency (default
    EUR), **risk-free rate** — a list of the rate series in the cache (name,
    currency, latest value up to the end date, its date): the series of the
    analysis currency is chosen by default and again whenever the currency

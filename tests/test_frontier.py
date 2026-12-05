@@ -280,7 +280,7 @@ def test_no_title_above_the_risk_free_rate_means_no_optimal_portfolio():
 
 def test_risk_free_rate_from_the_cache_or_custom(yahoo):
     import rates
-    rates.load_estr()                                              # ESTR in the cache
+    __import__("cache_store").get_data("ESTR")                                              # ESTR in the cache
     end = yahoo.estr.index[-10]
     r, txt = fr.risk_free_of("ESTR", "EUR", end, 0.02)
     expect = rates.effective_to_arithmetic(rates.to_effective(yahoo.estr.loc[end],
@@ -298,7 +298,7 @@ def test_risk_free_rate_from_the_cache_or_custom(yahoo):
 def test_rf_choices_are_local_causal_and_default_by_currency(yahoo):
     import rates
     assert fr.rf_choices("EUR", yahoo.estr.index[-1]) == []         # nothing cached yet
-    rates.load_estr()
+    __import__("cache_store").get_data("ESTR")
     yahoo.calls.clear()
     end = yahoo.estr.index[-20]
     c = fr.rf_choices("EUR", end)

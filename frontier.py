@@ -229,6 +229,45 @@ def build_panel(tickers: list, start, end, base: str) -> Panel:
     return prepare_returns(prices[list(tickers)], ccys, base, cache_rate, start, end)
 
 
+def universe_status(tickers: list, start, end, base: str) -> pd.DataFrame:
+    """Eligibility of the selected titles for an analysis on [start, end] in
+    `base`, from metadata and the dates only (no prices read): Status
+    "Eligible" or "Excluded" and the reason (incompatible analysis period,
+    insufficient historical data, missing FX conversion, currency unknown);
+    eligible titles that start after the start date get a note (they shorten
+    the common sample). Invalid prices are found when the frontier is
+    calculated. Nothing is excluded for its returns or Sharpe ratio."""
+    import cache_store as cs
+    start, end = pd.Timestamp(start), pd.Timestamp(end)
+    tol = pd.Timedelta(days=COVER_TOL_DAYS)
+    rows = []
+    for t in tickers:
+        meta = cs._read_meta_ro(t)
+        first, last = pd.to_datetime(meta.get("from")), pd.to_datetime(meta.get("to"))
+        ccy = fx.major_currency(cs.ticker_currency(t))[0]
+        status, why = "Eligible", ""
+        if pd.isna(first) or first > end or last < start:
+            status, why = "Excluded", "Incompatible analysis period (no data in it)"
+        else:
+            idx = cs.load_dates(t)
+            n = 0 if idx is None else int(((idx >= start) & (idx <= end)).sum())
+            if n <= MIN_RETURNS:
+                status, why = "Excluded", f"Insufficient historical data ({n} prices in the period)"
+            elif ccy is None:
+                status, why = "Excluded", "Currency unknown (set it in the Cache tab)"
+            elif ccy != base and fx.resolve_rate(ccy, base, cache_rate)[0] is None:
+                status, why = "Excluded", (f"Missing FX conversion {ccy}→{base} (download "
+                                           f"{fx.fx_symbol(ccy, base)} in the Catalog)")
+            elif first > start + tol:
+                why = f"starts {first.date()}: shortens the common sample"
+            elif last < end - tol:
+                why = f"ends {last.date()}: shortens the common sample"
+        rows.append({"Ticker": t, "Status": status, "Reason": why,
+                     "From": None if pd.isna(first) else str(first.date()),
+                     "To": None if pd.isna(last) else str(last.date())})
+    return pd.DataFrame(rows, columns=["Ticker", "Status", "Reason", "From", "To"])
+
+
 def eligible_assets(tickers: list, start, end, bench: str = "") -> tuple:
     """(titles with at least MIN_OBS_DEFAULT cached prices in [start, end] and a
     history covering it, {other ticker: reason}). Used for the default selection
@@ -342,10 +381,6 @@ class Point:
     unique: bool | None = None         # False: other weights give the same variance
     checks: dict = field(default_factory=dict)
     method: str = ""
-
-    @property
-    def variance(self) -> float:
-        return self.vol ** 2
 
     def sharpe(self, rf: float) -> float:
         """(mu_p - r_f) / sigma_p (nan when the volatility is zero)."""
@@ -589,7 +624,6 @@ def max_sharpe(mu: pd.Series, sigma: pd.DataFrame, rf: float) -> Point:
 
 
 UNIT_JUMP = 20.0       # a daily price ratio this large is a data/unit error, not a return
-RF_SERIES = {"EUR": "ESTR", "USD": "^IRX", "GBP": "SONIA"}
 STALE_RATE_DAYS = 7           # a cached rate series ending earlier than this before the
                               # end date is updated on "Calculate frontier"
 

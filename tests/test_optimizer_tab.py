@@ -20,7 +20,7 @@ APP = str(Path(__file__).resolve().parents[1] / "ohlcv_app.py")
 def app(yahoo, tmp_path, monkeypatch):
     monkeypatch.setenv("OHLCV_PORTFOLIOS_DIR", str(tmp_path / "portfolios"))
     import rates
-    rates.load_estr()                       # €STR and ^IRX in the cache, as shipped in seed/
+    __import__("cache_store").get_data("ESTR")                       # €STR and ^IRX in the cache, as shipped in seed/
     import cache_store as cs
     cs.get_data("^IRX")
     at = AppTest.from_file(APP, default_timeout=300)
@@ -38,9 +38,17 @@ def load(at, tickers):
     return open_tab(at, "Markowitz")
 
 
+def choose(at, titles):
+    """Select titles in the Investment Universe table (as ticking them)."""
+    at.session_state["mk_assets"] = list(titles)
+    at.run()
+    assert not at.exception, at.exception
+    return at
+
+
 def ready(at, titles=("AAPL", "MSFT", "ENI.MI"), fx=True):
     load(at, ", ".join(titles) + (", USDEUR=X" if fx else ""))
-    at.multiselect(key="mk_assets").set_value(list(titles)).run()
+    choose(at, titles)
     assert not at.exception
     return at
 
@@ -115,7 +123,8 @@ def test_before_calculation_only_inputs_assumptions_and_button(app):
     ready(app)
     assert app.selectbox(key="mk_base").value == "EUR"
     assert app.date_input(key="mk_end").value == dt.date.today()
-    assert "USDEUR=X" not in app.multiselect(key="mk_assets").options     # not a title
+    import optimizer_tab as ot
+    assert "USDEUR=X" not in ot.cached_titles()                       # not a title
     cap = " ".join(c.value for c in app.caption)
     assert "Long-only, fully invested" in cap and "converted to EUR" in cap
     assert app.selectbox(key="mk_rf_sel").value == "ESTR"          # default: EUR rate
@@ -270,7 +279,7 @@ def test_changing_the_risk_free_rate_discards_the_result(app):
 def test_risk_free_rate_from_the_cached_series(app, yahoo):
     import cache_store as cs
     import rates
-    rates.load_estr()                                              # ESTR in the cache
+    __import__("cache_store").get_data("ESTR")                                              # ESTR in the cache
     calculate(ready(app))
     f = app.session_state["mk_frontier"]["frontier"]
     q = yahoo.estr[yahoo.estr.index <= cs.expected_last_session("ESTR")]   # published T-1
@@ -282,7 +291,7 @@ def test_risk_free_rate_from_the_cached_series(app, yahoo):
 
 def test_changing_titles_period_or_currency_discards_the_result(app):
     calculate(ready(app))
-    app.multiselect(key="mk_assets").set_value(["AAPL", "MSFT"]).run()
+    choose(app, ["AAPL", "MSFT"])
     assert "mk_frontier" not in app.session_state
     with pytest.raises(KeyError):
         app.number_input(key="mk_ret_num")
@@ -298,18 +307,17 @@ def test_changing_titles_period_or_currency_discards_the_result(app):
 
 def test_a_failed_calculation_shows_the_reason_next_to_the_inputs(app):
     ready(app, titles=("AAPL", "MSFT"), fx=False)              # no USD→EUR rate cached
-    calculate(app)
-    assert "mk_frontier" not in app.session_state
-    assert any("Frontier not calculated" in e.value for e in app.error)
-    md = " ".join(m.value for m in app.markdown)
-    assert "**AAPL** — prices in USD" in md and "USDEUR=X" in md and "**MSFT**" in md
-    app.selectbox(key="mk_base").set_value("USD").run()       # other inputs: error gone
-    assert not any("Frontier not calculated" in e.value for e in app.error)
+    assert app.button(key="btn_frontier").disabled             # both excluded, reason shown
+    elig = next(d.value for d in app.dataframe if "Status" in d.value.columns)
+    assert set(elig["Status"]) == {"Excluded"}
+    assert all("Missing FX conversion USD→EUR" in r and "USDEUR=X" in r for r in elig["Reason"])
+    assert any("Eligible: **0**" in c.value for c in app.caption)
+    app.selectbox(key="mk_base").set_value("USD").run()       # in USD: both eligible
     calculate(app)
     assert "mk_frontier" in app.session_state
     app.date_input(key="mk_start").set_value(dt.date.today()).run()
-    calculate(app)
     assert any("start date must be before the end date" in e.value for e in app.error)
+    assert app.button(key="btn_frontier").disabled
 
 
 def test_every_table_is_autofitted(app):
@@ -343,7 +351,7 @@ def test_saved_analyses_load_titles_and_period(app, tmp_path):
     assert any("Saved by an earlier version" in c.value for c in app.caption)
     app.button(key="load_old_run").click().run()
     assert not app.exception
-    assert app.multiselect(key="mk_assets").value == ["AAPL", "MSFT"]
+    assert app.session_state["mk_assets"] == ["AAPL", "MSFT"]
     assert app.date_input(key="mk_start").value == dt.date(2023, 1, 2)
     assert app.selectbox(key="mk_base").value == "USD"
     assert any("old run" in i.value and "GONE" in i.value for i in app.info)
@@ -412,13 +420,13 @@ def test_selected_table_amounts_shares_csv_and_save(app, tmp_path):
     assert saved["alpha"] == pytest.approx(p.alpha)
     # load it back from a different state: other titles and another point
     open_tab(app, "Markowitz")
-    app.multiselect(key="mk_assets").set_value(["AAPL", "MSFT"]).run()
+    choose(app, ["AAPL", "MSFT"])
     assert "mk_frontier" not in app.session_state
     open_tab(app, "Saved")
     app.button(key="load_cml_point").click().run()
     assert not app.exception
     assert app.session_state["main_tab"] == "📊 Markowitz optimization"   # tab switched
-    assert sorted(app.multiselect(key="mk_assets").value) == sorted(saved["settings"]["mk_assets"])
+    assert sorted(app.session_state["mk_assets"]) == sorted(saved["settings"]["mk_assets"])
     assert "mk_frontier" in app.session_state                             # recalculated
     assert selected(app).alpha == pytest.approx(saved["alpha"], abs=1e-12)  # same point
     assert metric(app, "Estimated annual return") == f"{saved['expected_return']:.2%}"

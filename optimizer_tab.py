@@ -61,7 +61,7 @@ def _apply_pending_load(titles: list):
         return
     s = load.get("settings", {}) or {}
     saved = list(s.get("mk_assets") or [])
-    st.session_state["mk_assets"] = [t for t in saved if t in titles]
+    set_universe([t for t in saved if t in titles])
     for k in ("mk_start", "mk_end"):
         if s.get(k):
             st.session_state[k] = pd.Timestamp(s[k]).date()
@@ -89,23 +89,136 @@ def _apply_pending_load(titles: list):
 
 
 # --- 1. data -----------------------------------------------------------------------------------
+def set_universe(tickers: list):
+    """Replace the selection of the Investment Universe (watchlist, market group,
+    saved analysis): a new table, so earlier ticks do not override it."""
+    ss = st.session_state
+    ss["mk_assets"] = list(tickers)
+    ss["mk_uni_sel"] = set(tickers)
+    ss["mk_uni_ver"] = ss.get("mk_uni_ver", 0) + 1
+
+
+def _universe_table(titles: list) -> pd.DataFrame:
+    """The cached titles with their catalog metadata and coverage (metadata only)."""
+    import cache_store as cs
+    import catalog
+    df = catalog.with_status()
+    df = df[df["Ticker"].isin(titles)].copy()
+    first = pd.to_datetime(df["Ticker"].map(lambda t: cs._read_meta_ro(t).get("from")),
+                           errors="coerce")
+    last = pd.to_datetime(df["Ticker"].map(lambda t: cs._read_meta_ro(t).get("to")),
+                          errors="coerce")
+    yrs = (last - first).dt.days / 365.25
+    df["From"], df["To"] = first.dt.strftime("%Y-%m-%d"), last.dt.strftime("%Y-%m-%d")
+    df["Coverage"] = pd.cut(yrs, [-1, 3, 5, 10, 20, 1e9],
+                            labels=["< 3 years", "3-5 years", "5-10 years", "10-20 years",
+                                    "20+ years"]).astype(str)
+    df["Data"] = ["Stale" if pd.notna(d) and d < cs.expected_last_session(t) else "Up to date"
+                  for t, d in zip(df["Ticker"], last)]
+    return df.drop(columns=["Cache", "Industry", "Exchange"])
+
+
+def _universe_source(titles: list):
+    """Fill the selection from a watchlist, a market group or a saved analysis
+    (only instruments in the cache; nothing is downloaded)."""
+    import indices
+    import watchlists as wl
+    from analyses import list_allocations, load_allocation
+    src = st.radio("Universe from", ["Manual selection", "Load watchlist",
+                                     "Select cached market group", "Load saved portfolio"],
+                   key="mk_uni_src", horizontal=True)
+    if src == "Manual selection":
+        return
+    c1, c2 = st.columns([2, 1], vertical_alignment="bottom")
+    if src == "Load watchlist":
+        names = wl.names()
+        name = c1.selectbox("Watchlist", names, key="mk_uni_wl", index=None,
+                            placeholder="No watchlist yet (Watchlists tab)" if not names
+                            else "Choose a watchlist")
+        if c2.button("Use watchlist", key="btn_mk_uni_wl", disabled=name is None):
+            tks = (wl.load(name) or {}).get("tickers", [])
+            missing = [t for t in tks if t not in titles]
+            set_universe([t for t in tks if t in titles])
+            if missing:
+                st.session_state["mk_uni_msg"] = (
+                    f"{len(missing)} instruments of '{name}' are not in the cache and were "
+                    "not added: " + ", ".join(missing) + ". Download them with *Download "
+                    "missing data* in the Watchlists tab.")
+    elif src == "Select cached market group":
+        group = c1.selectbox("Market group", list(indices.INDICES), key="mk_uni_grp")
+        if c2.button("Use group", key="btn_mk_uni_grp"):
+            set_universe([t for t in indices.INDICES[group] if t in titles])
+    else:
+        stems = list_allocations()
+        stem = c1.selectbox("Saved portfolio", stems, key="mk_uni_pf", index=None,
+                            placeholder="Choose a saved analysis",
+                            format_func=lambda x: load_allocation(x).get("name", x))
+        if c2.button("Load portfolio", key="btn_mk_uni_pf", disabled=stem is None):
+            data = load_allocation(stem)
+            st.session_state["_mk_load"] = {"settings": data.get("settings") or {},
+                                            "name": data.get("name", stem), "target": {}}
+            st.rerun()
+
+
+def _universe_block(titles: list, start, end, base: str) -> list:
+    """Investment Universe: the source, the selectable table (filters keep the
+    selection), and the eligibility of the selected titles. Returns the
+    selected eligible titles: the only ones the optimizer uses."""
+    from ui import pick
+    ss = st.session_state
+    st.markdown("**Investment Universe**")
+    _universe_source(titles)
+    msg = ss.pop("mk_uni_msg", None)
+    if msg:
+        st.warning(msg)
+    if "mk_uni_sel" not in ss or set(ss["mk_uni_sel"]) != set(ss.get("mk_assets", [])):
+        ss["mk_uni_sel"] = set(ss.get("mk_assets", []))
+        ss["mk_uni_ver"] = ss.get("mk_uni_ver", 0) + 1
+    selected = pick(_universe_table(titles), "mk_uni", height=240,
+                    filters=("Index", "Country", "Currency", "Sector", "Type", "Coverage",
+                             "Data"))
+    ss["mk_assets"] = selected
+    w1, w2 = st.columns([2, 1], vertical_alignment="bottom")
+    wname = w1.text_input("Save the selection as a watchlist", key="mk_uni_wlname",
+                          placeholder="Watchlist name")
+    if w2.button(f"Save as watchlist ({len(selected)})", key="btn_mk_uni_save",
+                 disabled=not (selected and wname.strip())):
+        import watchlists as wl
+        try:
+            wl.save(wname, selected, overwrite=False)
+            st.success(f"Watchlist '{wname.strip()}' saved ({len(selected)} assets).")
+        except ValueError as e:
+            st.error(str(e))
+    if not selected:
+        st.caption(f"Available: **{len(titles)}** titles in the cache · none selected.")
+        return []
+    if start >= end:
+        st.error("The start date must be before the end date.")
+        return []
+    stat = fr.universe_status(selected, start, end, base)
+    ok = stat.loc[stat["Status"] == "Eligible", "Ticker"].tolist()
+    bad = stat[stat["Status"] == "Excluded"]
+    st.caption(f"Available: **{len(titles)}** · Selected: **{len(selected)}** · "
+               f"Eligible: **{len(ok)}** · Excluded: **{len(bad)}** — only the eligible "
+               "selected titles are optimised.")
+    notes = stat[stat["Reason"] != ""]
+    if not notes.empty:
+        with st.expander(f"Eligibility of the selected titles ({len(bad)} excluded, "
+                         f"{len(notes) - len(bad)} notes)", expanded=not bad.empty):
+            show_df(notes, hide_index=True, width="stretch")
+    return ok
+
+
 def _data_block(titles: list):
     """Inputs, the button and (next to them) the reason of a failed calculation."""
     st.subheader("Data")
     today = datetime.date.today()
     default_start = (pd.Timestamp(today) - pd.DateOffset(years=DEFAULT_YEARS)).date()
     if "mk_assets" not in st.session_state:          # default: titles covering the period
-        st.session_state["mk_assets"] = fr.eligible_assets(titles, default_start, today)[0]
-    else:                                             # titles deleted from the cache
-        st.session_state["mk_assets"] = [t for t in st.session_state["mk_assets"]
-                                         if t in titles]
+        set_universe(fr.eligible_assets(titles, default_start, today)[0])
+    elif any(t not in titles for t in st.session_state["mk_assets"]):
+        set_universe([t for t in st.session_state["mk_assets"] if t in titles])  # deleted
     with st.container(border=True):
-        selected = st.multiselect(
-            "Titles from the cache", titles, key="mk_assets",
-            placeholder="Choose at least two titles",
-            help="Titles in the local cache. Exchange rates and indices are not titles and "
-                 "are not listed. By default: the titles whose history covers the default "
-                 "period.")
         c1, c2, c3 = st.columns([1, 1, 1.2])
         start = c1.date_input("Start date", value=default_start, key="mk_start",
                               format="YYYY-MM-DD", min_value=datetime.date(1970, 1, 1),
@@ -116,6 +229,7 @@ def _data_block(titles: list):
                             help="Prices in other currencies are converted with the exchange "
                                  "rates in the cache (latest past rate, at most 7 days old), "
                                  "so returns include the currency effect.")
+        selected = _universe_block(titles, start, end, base)
         rf, rf_txt, sel, manual = _rf_block(base, end)
         limits = _limits_block(list(selected))
         st.caption(assumptions(base) if limits is None or limits.is_default
@@ -1012,17 +1126,21 @@ def _method(res: dict):
 
 
 # --- the tab -----------------------------------------------------------------------------------------
+def cached_titles() -> list:
+    """Titles in the cache (indices, exchange rates and rates are not titles)."""
+    return [t for t in cached_tickers() if fr.is_title(t)]
+
+
 def render():
     st.write(f"### 📊 {TAB_TITLE}")
     st.caption("Which portfolio of these titles has the lowest estimated risk, how much more "
                "risk buys a higher estimated return, and which one is optimal for the "
                "risk-free rate (maximum Sharpe ratio)? Formulas in *Data and method* below "
                "and in the README tab.")
-    options = cached_tickers()
-    titles = [t for t in options if fr.is_title(t)]
+    titles = cached_titles()
     if len(titles) < 2:
         st.info("At least two titles are needed in the cache: download them in the "
-                "*Download ticker(s)* tab first.")
+                "*Catalog* tab first.")
         return
     _apply_pending_load(titles)
     _data_block(titles)

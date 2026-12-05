@@ -1,7 +1,9 @@
 """
-Rebuild seed/: download (or update) the index constituents, the exchange rates
-and the risk-free rates (ESTR, ^IRX) into the local cache/ (incremental: the
-current seed/ is the starting point), then write them to seed/.
+Rebuild seed/ with the core data only (indices.core_tickers(): index levels,
+exchange rates, risk-free rates): download (or update) them into the local
+cache/ (incremental: the current seed/ is the starting point), then write them
+to seed/ (ZSTD Parquet). Single stocks are not shipped: they are in the catalog
+(tools/build_catalog.py) and downloaded on demand.
 
     python tools/build_seed.py
 """
@@ -35,8 +37,8 @@ def main():
         if tk not in failed:
             for path in cs._read_paths(tk):
                 staged[path.name] = path.read_bytes()
-    for f in SEED.rglob("*"):                    # old files out (folders may be locked)
-        if f.is_file():
+    for f in list(SEED.glob("*.parquet")) + list(SEED.glob("*.json")):   # old histories out
+        if not f.name.startswith("_"):           # keep the update status and the lists
             f.unlink()
     for name, data in staged.items():
         (SEED / name).write_bytes(data)

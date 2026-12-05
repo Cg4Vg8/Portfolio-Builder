@@ -321,3 +321,54 @@ def show_ticker(ticker: str, df: pd.DataFrame, source: str,
     )
 
 
+
+
+PICK_FILTERS = ("Index", "Country", "Currency", "Sector", "Type", "Cache")
+
+
+def pick(df: pd.DataFrame, key: str, filters=PICK_FILTERS, initial=None,
+         height: int = 300, label: str = "selected") -> list:
+    """The asset selection table shared by Catalog, Watchlists and Markowitz:
+    search (ticker or name), multiselect filters on the given columns, a Select
+    tick per row, *Select all filtered* and *Clear selection*. The selection is
+    kept in st.session_state[key + "_sel"] across filter changes and reruns,
+    and returned in table order. Works on metadata only: nothing is read or
+    downloaded here."""
+    import catalog
+    ss = st.session_state
+    if key + "_sel" not in ss:
+        ss[key + "_sel"] = set(initial or [])
+    sel = ss[key + "_sel"]
+    cols = [c for c in filters if c in df.columns]
+    widths = [1.6] + [1] * min(len(cols), 3)
+    row = st.columns(widths)
+    text = row[0].text_input("Search ticker or name", key=key + "_text")
+    chosen = {}
+    rest = st.columns(max(len(cols) - 3, 1)) if len(cols) > 3 else []
+    for i, c in enumerate(cols):
+        place = row[i + 1] if i < 3 else rest[i - 3]
+        opts = (sorted({x.strip() for v in df[c] for x in str(v).split(",")} - {""})
+                if c == "Index" else sorted(set(df[c].astype(str)) - {""}))
+        chosen[c] = place.multiselect(c, opts, key=f"{key}_f_{c}")
+    view = catalog.filter_frame(df, text, **chosen)
+    b1, b2, b3 = st.columns([1.2, 1, 2.4], vertical_alignment="center")
+    ver = ss.get(key + "_ver", 0)
+    if b1.button(f"Select all filtered ({len(view)})", key=f"btn_{key}_all",
+                 disabled=view.empty):
+        sel |= set(view["Ticker"])
+        ss[key + "_ver"] = ver = ver + 1
+    if b2.button("Clear selection", key=f"btn_{key}_clear", disabled=not sel):
+        sel.clear()
+        ss[key + "_ver"] = ver = ver + 1
+    shown = view.assign(Select=view["Ticker"].isin(sel))
+    shown = shown[["Select"] + [c for c in shown.columns if c != "Select"]]
+    ed = st.data_editor(shown, key=f"ed_{key}_{ver}_{hash(tuple(view['Ticker']))}",
+                        hide_index=True, height=height, width="stretch",
+                        disabled=[c for c in shown.columns if c != "Select"],
+                        column_config=autofit_columns(shown, index=False, config={
+                            "Select": st.column_config.CheckboxColumn(width="small")}))
+    for t, on in zip(ed["Ticker"], ed["Select"]):        # edits of the visible rows only
+        (sel.add if on else sel.discard)(t)
+    b3.caption(f"**{len(sel)}** {label} · {len(view)} of {len(df)} shown")
+    order = {t: i for i, t in enumerate(df["Ticker"])}
+    return sorted(sel, key=lambda t: order.get(t, len(order)))

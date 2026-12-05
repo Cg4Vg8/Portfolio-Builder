@@ -403,7 +403,7 @@ def test_risk_free_rates_are_cache_histories(app):
     """No separate rates section: ESTR is a history of the cache, type Risk-free."""
     assert "### Risk-free rates" not in [m.value for m in app.markdown]
     import rates
-    rates.load_estr()
+    __import__("cache_store").get_data("ESTR")
     open_tab(app, "Cache")
     assert not app.exception
     import cache_store as cs

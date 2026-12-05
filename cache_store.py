@@ -991,6 +991,7 @@ def cache_overview(now=None) -> pd.DataFrame:
     """One row per cached ticker. Uses the stats stored in the metadata, so the
     data files are only read for caches that predate them."""
     import indices
+    core = set(indices.core_tickers())
     rows = []
     for tk in cached_tickers():
         try:
@@ -1003,8 +1004,12 @@ def cache_overview(now=None) -> pd.DataFrame:
             imported = bool(meta.get("imported"))
             cols = meta.get("columns", [])
             ai = asset_info(tk)
+            pq = _read_paths(tk)[0]
+            first = pd.to_datetime(meta.get("from"))
             rows.append({
                 "Ticker": tk,
+                "Category": ("Core" if tk in core else "Imported" if imported
+                             else "Downloaded"),
                 "Name": ai["name"] or "",
                 "Type": ai["type"] or "",
                 "Sector": ai["sector"] or "",
@@ -1017,6 +1022,12 @@ def cache_overview(now=None) -> pd.DataFrame:
                 "From": pd.to_datetime(meta.get("from")),
                 "To": to,
                 "Rows": int(meta.get("rows", 0)),
+                "Coverage (years)": round((to - first).days / 365.25, 1),
+                "Size (KB)": round(pq.stat().st_size / 1024, 1),
+                "Last update": pd.to_datetime(meta.get("saved") or meta.get(
+                    "last_full_download"), errors="coerce", utc=True).tz_localize(None)
+                if (meta.get("saved") or meta.get("last_full_download")) else pd.NaT,
+                "Auto update": tk in core or auto_update_enabled(tk),
                 "Last close": meta.get("last_close"),
                 "Adj Close": "Adj Close" in cols,
                 "Dividends": "Dividends" in cols,
@@ -1029,7 +1040,9 @@ def cache_overview(now=None) -> pd.DataFrame:
             })
         except Exception as e:
             rows.append({
-                "Ticker": tk, "Name": "", "Type": "", "Sector": "", "Exchange": "",
+                "Ticker": tk, "Category": "", "Name": "", "Type": "", "Sector": "",
+                "Exchange": "", "Coverage (years)": float("nan"), "Size (KB)": float("nan"),
+                "Last update": pd.NaT, "Auto update": False,
                 "Country": "", "Index": "", "Source": "?",
                 "Currency": "", "From": pd.NaT,
                 "To": pd.NaT, "Rows": 0, "Last close": float("nan"),

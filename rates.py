@@ -54,15 +54,6 @@ RATE_SERIES = {
     "SONIA": RateSeries("SONIA", "SONIA — sterling overnight index average", "GBP",
                         "overnight_act365", "Bank of England"),
 }
-CONVENTION_TEXT = {
-    "overnight_act360": "overnight rate, simple interest act/360 → effective (1 + r/360)^365 − 1",
-    "overnight_act365": "overnight rate, simple interest act/365 → effective (1 + r/365)^365 − 1",
-    "discount_91d": "bank discount yield on 91-day bills, act/360 → effective "
-                    "(1/(1 − d·91/360))^(365/91) − 1",
-    "effective": "annual effective rate (as entered)",
-}
-
-
 # --- conventions ---------------------------------------------------------------------
 def to_effective(quote_pct, convention: str):
     """Annual effective rate (fraction) from a quote in % p.a."""
@@ -115,20 +106,6 @@ def boe_download(url: str = BOE_SONIA_URL, timeout: float = 30.0) -> pd.Series:
 
 
 OFFICIAL_DOWNLOADS = {"ESTR": "ecb_download", "SONIA": "boe_download"}
-
-
-def load_estr(force: bool = False):
-    """€STR quotes (% p.a.), kept in the cache as the history ESTR (Close =
-    quote) and updated like the other histories. Returns (series or None, message)."""
-    try:
-        df, src = cs.get_data("ESTR", force=force)
-    except Exception as e:                                           # noqa: BLE001
-        df, src = cs.load_cache("ESTR")[0], f"ECB not reachable ({e})"
-    if df is None or df.empty:
-        kind, detail = cs.fetch_error("ESTR")
-        return None, f"ECB not reachable ({detail or kind})"
-    how = {"cache": "from the cache"}.get(src, "ECB data portal, kept in the cache")
-    return df["Close"].dropna(), how
 
 
 # --- choice of r_f -----------------------------------------------------------------------

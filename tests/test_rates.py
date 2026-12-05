@@ -59,8 +59,7 @@ def test_notes_for_stale_value_and_other_currency():
 
 
 def test_estr_is_a_cached_history_of_type_risk_free(yahoo, monkeypatch):
-    s, msg = rates.load_estr()
-    assert s is not None and "ECB" in msg
+    s = cs.get_data("ESTR")[0]["Close"]
     q = yahoo.estr[yahoo.estr.index <= cs.expected_last_session("ESTR")]
     assert s.to_numpy() == pytest.approx(q.to_numpy())
     assert "ESTR" in cs.cached_tickers()
@@ -77,8 +76,9 @@ def test_estr_is_a_cached_history_of_type_risk_free(yahoo, monkeypatch):
     def down(*a, **k):
         raise OSError("offline")
     monkeypatch.setattr(rates, "ecb_download", down)
-    s, msg = rates.load_estr(force=True)                                # cached data kept
-    assert s is not None
+    s, src = cs.get_data("ESTR", force=True)                            # cached data kept
+    assert s is not None and src == "cache"
     cs.delete_cached_ticker("ESTR")
-    s, msg = rates.load_estr()
-    assert s is None and "ECB not reachable" in msg and "offline" in msg
+    s, src = cs.get_data("ESTR")
+    assert s is None and "ECB not reachable" in cs.fetch_error("ESTR")[1]
+    assert "offline" in cs.fetch_error("ESTR")[1]

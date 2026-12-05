@@ -21,60 +21,63 @@ from ui import (
     show_ticker,
 )
 
+KB_PER_YEAR = 7.0     # ZSTD-3 Parquet + metadata per instrument-year (measured ~9.8 with Snappy)
+
+
+def fx_needs(currencies) -> dict:
+    """{currency of the selection: [analysis currencies it cannot be converted
+    to with the exchange rates in the cache]}. Only the core FX series are read."""
+    import frontier as fr
+    import fx
+    import optimizer_tab as ot
+    out = {}
+    for c in sorted({fx.major_currency(c)[0] for c in currencies if c} - {None}):
+        out[c] = [b for b in ot.BASE_CURRENCIES
+                  if b != c and fx.resolve_rate(c, b, fr.cache_rate)[0] is None]
+    return out
+
 
 def _catalog_block():
-    """Browse the catalog (metadata only, no history read, nothing downloaded),
-    select instruments (kept across filter changes) and download them."""
+    """Browse the catalog (metadata only), select instruments and download them."""
     import catalog
-    ss = st.session_state
-    sel = ss.setdefault("cat_sel", set())
+    import indices
+    from ui import pick
     cat = catalog.with_status()
-    f1, f2, f3, f4 = st.columns([1.4, 1, 1, 1])
-    text = f1.text_input("Search ticker or name", key="cat_text")
-    filt = {"Index": f2.multiselect("Index", list(__import__("indices").INDICES), key="cat_idx"),
-            "Country": f3.multiselect("Country", sorted(set(cat["Country"]) - {""}),
-                                      key="cat_cty"),
-            "Currency": f4.multiselect("Currency", sorted(set(cat["Currency"]) - {""}),
-                                       key="cat_ccy")}
-    g1, g2, g3 = st.columns(3)
-    filt["Sector"] = g1.multiselect("Sector", sorted(set(cat["Sector"]) - {""}), key="cat_sec")
-    filt["Type"] = g2.multiselect("Type", sorted(set(cat["Type"]) - {""}), key="cat_typ")
-    filt["Cache"] = g3.multiselect("Cache status", ["Core", "Cached", "Not cached"],
-                                   key="cat_st")
-    view = catalog.filter_frame(cat, text, **filt)
-    b1, b2, _ = st.columns([1, 1, 3])
-    if b1.button(f"Select all filtered ({len(view)})", key="btn_cat_all"):
-        sel |= set(view["Ticker"])
-    if b2.button("Clear selection", key="btn_cat_clear"):
-        sel.clear()
-    shown = view.assign(Select=view["Ticker"].isin(sel))
-    ed = st.data_editor(shown[["Select"] + [c for c in shown.columns if c != "Select"]],
-                        key=f"cat_editor_{len(sel)}_{hash(tuple(view['Ticker']))}",
-                        hide_index=True, height=300, width="stretch",
-                        disabled=[c for c in shown.columns if c != "Select"])
-    for t, on in zip(ed["Ticker"], ed["Select"]):     # edits of the visible rows only
-        (sel.add if on else sel.discard)(t)
-    picked = sorted(sel)
-    have = [t for t in picked if t in set(cat.loc[cat["Cache"] != "Not cached", "Ticker"])]
-    st.caption(f"**{len(picked)}** selected · {len(have)} already in the cache · "
-               f"{len(picked) - len(have)} to download")
+    g1, g2, _ = st.columns([1.4, 1, 2], vertical_alignment="bottom")
+    group = g1.selectbox("Market group", list(indices.INDICES), key="cat_group")
+    if g2.button("Select whole index", key="btn_cat_group"):
+        st.session_state.setdefault("cat_sel", set()).update(indices.INDICES[group])
+        st.session_state["cat_ver"] = st.session_state.get("cat_ver", 0) + 1
+    picked = pick(cat, "cat")
+    if picked:
+        info = cat.set_index("Ticker").loc[picked]
+        missing = [t for t in picked if info.at[t, "Cache"] == "Not cached"]
+        p = st.session_state.get("single_period", cs.DEFAULT_PERIOD)
+        yrs = cs.HISTORY_PERIODS.get(p) or 25
+        needs = {c: b for c, b in fx_needs(info["Currency"]).items() if b}
+        st.caption(
+            f"**{len(picked)}** selected · {len(picked) - len(missing)} already in the cache · "
+            f"{len(missing)} to download ({p}, ≈ {len(missing) * yrs * KB_PER_YEAR / 1024:.1f} MB)"
+            + (" · no exchange rate in the cache for: "
+               + "; ".join(f"{c} → {', '.join(b)}" for c, b in needs.items())
+               + " (download the pair, e.g. " + next(
+                   f"{c}{b[0]}=X" for c, b in needs.items()) + ", if you analyse in "
+               "those currencies)" if needs else " · exchange rates: available"))
     return picked
 
 
 def render():
     import cache_store as _cs
+    st.session_state.setdefault("single_period", _cs.DEFAULT_PERIOD)
     with st.expander("📚 Asset catalog — browse, select and download", expanded=True):
         picked = _catalog_block()
         p1, p2 = st.columns([1, 1], vertical_alignment="bottom")
-        period = p1.selectbox("Historical period", list(_cs.HISTORY_PERIODS),
-                              index=list(_cs.HISTORY_PERIODS).index(_cs.DEFAULT_PERIOD),
-                              key="single_period",
+        p1.selectbox("Historical period", list(_cs.HISTORY_PERIODS), key="single_period",
                               help="For new downloads; an earlier start extends a cached "
                                    "history, a later one never truncates it.")
         if p2.button(f"Download selected ({len(picked)})", key="btn_cat_dl",
                      type="primary", disabled=not picked, width="stretch"):
             st.session_state["_cat_load"] = picked
-    st.session_state.setdefault("single_period", _cs.DEFAULT_PERIOD)
     # Left: tickers typed · right: a CSV list of tickers; options and Load below
     with st.container(border=True):
         c_txt, c_csv = st.columns(2, gap="medium")

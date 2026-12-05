@@ -2,7 +2,8 @@
 Portfolio Optimizer — Streamlit entry point.
 
 Only configuration, navigation and dispatch live here: each tab is a module
-(tab_download, tab_cache, optimizer_tab, tab_saved, tab_readme), imported and
+(tab_download = Catalog, tab_cache, tab_watchlists, optimizer_tab, tab_saved,
+tab_readme), imported and
 run only while its tab is open. Opening the app reads nothing from the
 network.
 """
@@ -16,15 +17,16 @@ import CSV histories), keep them in a local cache and compute the Markowitz
 efficient frontier of the titles you choose. See the **README** tab for details
 and formulas.
 """
-TAB_LABELS = ["🔎 Catalog", "🗂️ Cache", "📊 Markowitz optimization",
+TAB_LABELS = ["🔎 Catalog", "🗂️ Cache", "⭐ Watchlists", "📊 Markowitz optimization",
               "💼 Saved portfolios", "📖 README"]
-MARKOWITZ = TAB_LABELS[2]
+MARKOWITZ = TAB_LABELS[3]
 
 # Widgets of a tab that is not open are not rendered, and Streamlit forgets the
 # state of widgets not rendered in a run. Re-assigning their values at the top of
 # every run keeps them (selections, dates, currency, risk-free rate, filters...).
 # Buttons, download buttons, file uploaders and editors cannot be set: excluded.
-_KEEP_PREFIXES = ("mk_", "cache_", "single_", "multi_text", "info_autosave_")
+_KEEP_PREFIXES = ("mk_", "cache_", "single_", "multi_text", "info_autosave_", "cat_",
+                  "wl_")
 _NOT_SETTABLE = ("btn_", "dl_", "mk_dl_", "cache_table", "info_editor_", "imp_",
                  "mk_limits_editor")
 
@@ -69,13 +71,17 @@ elif tabs[1].open:
         tab_cache.render()
 elif tabs[2].open:
     with tabs[2]:
-        import optimizer_tab
-        optimizer_tab.render()
+        import tab_watchlists
+        tab_watchlists.render(MARKOWITZ)
 elif tabs[3].open:
     with tabs[3]:
-        import tab_saved
-        tab_saved.render(MARKOWITZ)
+        import optimizer_tab
+        optimizer_tab.render()
 elif tabs[4].open:
     with tabs[4]:
+        import tab_saved
+        tab_saved.render(MARKOWITZ)
+elif tabs[5].open:
+    with tabs[5]:
         import tab_readme
         tab_readme.render()

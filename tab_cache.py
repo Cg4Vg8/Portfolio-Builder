@@ -19,15 +19,16 @@ def _reset_portfolio_state():
         del st.session_state[k]
 
 
-CACHE_SORT_FIELDS = ["Ticker", "Name", "Type", "Sector", "Index", "Currency", "Source", "From", "To",
-                     "Rows", "Last close", "Last checked"]
+CACHE_SORT_FIELDS = ["Ticker", "Category", "Name", "Type", "Sector", "Index", "Currency",
+                     "Source", "From", "To", "Rows", "Coverage (years)", "Size (KB)",
+                     "Last close", "Last update", "Last checked"]
 CACHE_QUICK = {"stale": "Stale", "no_adj": "No Adj Close", "errors": "With errors",
                "imported": "Imported"}
 CACHE_SORT_DEFAULT = ["Ticker ↑"]
-CACHE_FILTER_COLUMNS = ["Ticker", "Name", "Type", "Sector", "Exchange", "Country",
+CACHE_FILTER_COLUMNS = ["Ticker", "Category", "Name", "Type", "Sector", "Exchange", "Country",
                         "Index", "Currency", "Source", "From",
                         "To", "Rows", "Last close", "Adj Close", "Dividends", "Stale",
-                        "Last checked"]
+                        "Last checked", "Coverage (years)", "Size (KB)", "Auto update"]
 
 
 def ticker_list_csv(tickers) -> bytes:
@@ -121,9 +122,39 @@ def _update_cached(selected: list, imported: set, full: bool, add_ext: bool) -> 
     return " · ".join(msg) or "Nothing to update."
 
 
+def usage(tickers) -> dict:
+    """{ticker: ["watchlist 'x'", "saved portfolio 'y'", ...]} for the tickers
+    used in a watchlist or a saved analysis (deleting their history keeps them
+    there: they are downloaded again when needed)."""
+    import watchlists as wl
+    from analyses import list_allocations, load_allocation
+    out = {t: [f"watchlist '{n}'" for n in ns] for t, ns in wl.using(tickers).items()}
+    want = set(tickers)
+    for stem in list_allocations():
+        d = load_allocation(stem)
+        used = set((d.get("settings") or {}).get("mk_assets") or []) | set(d.get("weights") or {})
+        for t in used & want:
+            out.setdefault(t, []).append(f"saved portfolio '{d.get('name', stem)}'")
+    return out
+
+
 @st.dialog("Confirm deletion")
 def confirm_delete_dialog(tickers: list):
+    import indices
+    core = [t for t in tickers if t in set(indices.core_tickers())]
+    tickers = [t for t in tickers if t not in core]
+    if core:
+        st.info("Core data are protected and kept: " + ", ".join(core))
     n = len(tickers)
+    if not n:
+        if st.button("Close", width="stretch"):
+            st.rerun()
+        return
+    used = usage(tickers)
+    if used:
+        st.warning("Still used (they stay in the catalog and in these lists; their data "
+                   "would have to be downloaded again):  \n" + "  \n".join(
+                       f"**{t}** — {', '.join(w)}" for t, w in used.items()))
     st.write(
         f"Delete **{n}** ticker{'s' if n != 1 else ''} from the cache? "
         "Yahoo tickers can be downloaded again; **CSV-imported histories are lost** "
@@ -200,7 +231,18 @@ def render():
     if overview.empty:
         st.info("No history saved in cache yet.")
     else:
-        st.write(f"There are **{len(overview)}** histories in `{cs.CACHE_DIR}`.")
+        st.write(f"There are **{len(overview)}** histories in `{cs.CACHE_DIR}` and the "
+                 "read-only `seed/` (core data).")
+        cat = overview["Category"]
+        m = st.columns(7)
+        for col, (lbl, val) in zip(m, [
+                ("Total cached", len(overview)), ("Core", int((cat == "Core").sum())),
+                ("Downloaded", int((cat == "Downloaded").sum())),
+                ("Imported", int((cat == "Imported").sum())),
+                ("Total size", f"{overview['Size (KB)'].sum() / 1024:.1f} MB"),
+                ("Stale", int(overview["Stale"].sum())),
+                ("Auto-updated", f"{overview['Auto update'].mean():.0%}")]):
+            col.metric(lbl, val)
 
         # --- Search, sort levels and Excel-style filters, applied at once ----------
         with st.container(border=True):
@@ -247,14 +289,14 @@ def render():
             + ". Tick the boxes on the left to select rows."
         )
         # the tickers shown, one per row under a "Ticker" header: the same format the
-        # Download ticker(s) tab accepts as a CSV list
+        # Catalog tab accepts as a CSV list
         list_col.download_button(
             f"⬇️ Ticker list ({len(view)})", data=ticker_list_csv(view["Ticker"]),
             file_name="cache_tickers.csv", mime="text/csv", key="dl_ticker_list",
             width="stretch", disabled=view.empty,
             help="CSV with one column: 'Ticker' on the first row, then one ticker per "
                  "row — the tickers shown (search and filters applied), in this order. "
-                 "It can be uploaded again in Download ticker(s).")
+                 "It can be uploaded again in Catalog.")
         event = show_df(
             view, hide_index=True, width="stretch",
             on_select="rerun", selection_mode="multi-row", key="cache_table",
@@ -262,6 +304,12 @@ def render():
                 "From": st.column_config.DateColumn(format="YYYY-MM-DD"),
                 "To": st.column_config.DateColumn(format="YYYY-MM-DD"),
                 "Last checked": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm"),
+                "Last update": st.column_config.DatetimeColumn(
+                    format="YYYY-MM-DD HH:mm", help="Last time the data were saved (UTC)"),
+                "Auto update": st.column_config.CheckboxColumn(
+                    help="Updated by the daily job (core data always, CSV imports never)"),
+                "Size (KB)": st.column_config.NumberColumn(format="%.1f"),
+                "Coverage (years)": st.column_config.NumberColumn(format="%.1f"),
                 "Adj Close": st.column_config.CheckboxColumn(
                     help="Adj Close (split + dividend adjusted) stored for this ticker"),
                 "Dividends": st.column_config.CheckboxColumn(
@@ -276,6 +324,13 @@ def render():
         )
         selected_rows = event.selection.rows if event is not None else []
         selected = [view.loc[i, "Ticker"] for i in selected_rows if i < len(view)]
+        s1, s2, _ = st.columns([1.3, 1, 2.5])
+        if s1.checkbox(f"Select all filtered ({len(view)})", key="cache_all"):
+            selected = list(view["Ticker"])
+        if s2.button("Clear selection", key="btn_cache_clear_sel"):
+            st.session_state.pop("cache_table", None)
+            st.session_state["cache_all"] = False
+            st.rerun()
 
         with st.expander("✏️ Edit name, type, currency and sector"):
             st.caption("Your values override Yahoo's and are **never overwritten by "
@@ -353,6 +408,39 @@ def render():
             if has_sel:
                 show_euro_note(selected, compact=True)
 
+            e1, e2, e3, e4 = st.columns([1, 1, 1, 1], vertical_alignment="bottom")
+            period = e1.selectbox("Extend to", [p for p in cs.HISTORY_PERIODS if p != "1 year"],
+                                  index=3, key="cache_ext_period", disabled=not has_sel,
+                                  help="Downloads the history again from the earlier start "
+                                       "(Adjusted Close stays on one adjustment basis); "
+                                       "never truncates. CSV imports are skipped.")
+            if e2.button(f"📏 Extend history ({n_sel})", key="btn_cache_extend",
+                         disabled=not has_sel, width="stretch"):
+                import market_update as mu
+                todo = [t for t in selected if t not in set(
+                    overview.loc[overview["Category"] != "Downloaded", "Ticker"])]
+                stt = mu.update(todo, start=cs.history_start(period))
+                st.session_state["cache_msg"] = (
+                    f"History extended to {period}: {len(todo) - len(stt['failed'])} of "
+                    f"{len(todo)}" + (" (core data and CSV imports skipped)"
+                                      if len(todo) < n_sel else ""))
+                st.rerun()
+            for place, on, label in ((e3, True, "Enable automatic updates"),
+                                     (e4, False, "Disable automatic updates")):
+                if place.button(f"{label} ({n_sel})", key=f"btn_cache_auto_{on}",
+                                disabled=not has_sel, width="stretch",
+                                help="Daily update at 16:00 Europe/Rome (core data always; "
+                                     "CSV imports never)."):
+                    done = [t for t in selected if t in set(
+                        overview.loc[overview["Category"] == "Downloaded", "Ticker"])]
+                    for t in done:
+                        cs.set_auto_update(t, on)
+                    st.session_state["cache_msg"] = (
+                        f"Automatic updates {'enabled' if on else 'disabled'} for {len(done)} "
+                        "downloaded histories (core data are always updated, CSV imports "
+                        "never).")
+                    st.rerun()
+
             if upd_clicked:
                 imported = set(overview.loc[overview["Source"] == "CSV import", "Ticker"])
                 _msg = _update_cached(selected, imported, full, add_ext)
@@ -367,5 +455,6 @@ def render():
         _, c_clear = st.columns([3, 1])
         if c_clear.button("🧨 Clear entire cache", width="stretch",
                           key="btn_cache_clear",
-                          help="Delete every history in the cache (asks for confirmation)."):
+                          help="Delete every downloaded or imported history (asks for "
+                               "confirmation); core data are kept."):
             confirm_delete_dialog(list(overview["Ticker"]))
