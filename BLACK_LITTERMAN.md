@@ -39,6 +39,20 @@ Take two hypothetical assets with w = (0.6, 0.4), Σ = [[0.04, 0.01], [0.01, 0.0
 
 The existing solver computes the efficient frontier, GMV, tangency, targets and applicable CML allocations using the chosen expected returns and covariance. The final constraints are independent of the reference. Historical VaR/CVaR is calculated from the original return panel and the chosen weights (including the existing short cost and insolvency conventions), not from the posterior expected returns. Frontiers constructed from different estimates are not observed performance comparisons.
 
+## Saved results and data dependencies
+
+Saved BL records are validated before import/restore and before loading their
+form (including finite inputs, dimensions, reference weights, view indices,
+confidence, covariance and objective parameters). The requested target return,
+target volatility or risky CML allocation is saved in decimal units separately
+from the realized optimization metrics. When recalculating, the target is
+seeded into the appropriate widget. A legacy record without its requested
+target requires an explicit new choice; an infeasible saved target is not
+silently clipped. Exact numerical reproduction still depends on the data,
+reference and solver used. Capitalization currency conversions participate in
+prior data fingerprints even when their currencies differ from quote currencies.
+A change in a saved reference portfolio's weights also invalidates the prior.
+
 ## References
 
 - Simon Benninga and Tal Mofkadi, *Financial Modeling*, fifth edition, MIT Press, 2021 (chapter 15, pp. 405–434; see especially 15.4–15.6). The book also discusses portfolio means and covariance, efficient frontiers and VaR in chapters 10–12 and 25.

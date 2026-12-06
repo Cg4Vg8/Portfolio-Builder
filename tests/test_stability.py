@@ -400,8 +400,9 @@ def test_an_error_during_restore_rolls_everything_back(monkeypatch):
 
 def test_a_restore_interrupted_by_a_crash_is_rolled_back_at_the_next_run():
     wl.save("Tech", ["AAPL"])
-    backup._snapshot()                                                    # staged...
-    wl.save("Half written", ["MSFT"])                                     # ...then a crash
+    with ws.user_lock():
+        backup._snapshot()                                                # staged...
+        wl.save("Half written", ["MSFT"])                                 # ...then a crash
     assert backup.recover() is True
     assert wl.names() == ["Tech"] and not (ws.folder() / ".restore").exists()
     assert backup.recover() is False                                      # idempotent
@@ -470,15 +471,21 @@ def test_processes_of_one_user_lose_no_update(private_space, monkeypatch):
 
 
 def test_lock_is_reentrant_and_released():
+    # The sidecar inode stays in place. The OS lock, not the file's existence,
+    # represents ownership. Removing a live sidecar would split the lock.
+    lock = ws.lock_file(ws.folder() / ".user")
     with ws.user_lock(), ws.user_lock():
-        assert (ws.folder() / ".user.lock").exists()
-    assert not (ws.folder() / ".user.lock").exists()
+        assert lock.exists()
+    assert lock.exists()
+    with ws.user_lock(timeout=0):
+        pass
 
 
-def test_a_stale_lock_of_a_dead_process_is_taken_over():
-    lock = ws.folder(create=True) / ".user.lock"
-    lock.write_text("")
-    old = __import__("time").time() - ws.LOCK_STALE_S - 5
+def test_old_idle_sidecar_can_be_acquired():
+    lock = ws.lock_file(ws.folder() / ".user")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.touch()
+    old = __import__("time").time() - 600
     _os.utime(lock, (old, old))
     with ws.user_lock(timeout=1):
         pass

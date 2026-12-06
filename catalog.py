@@ -16,6 +16,7 @@ from pathlib import Path
 import pandas as pd
 
 import indices
+import workspace as ws
 
 CATALOG = Path(__file__).parent / "catalog" / "assets.csv"
 COLUMNS = ["Ticker", "Name", "Type", "Index", "Sector", "Industry", "Country",
@@ -73,6 +74,7 @@ def status_of(ticker: str, mine: set, shared: set, core: set, start=None, end=No
     return "Not downloaded"
 
 
+@ws.consistent_read
 def with_status(df: pd.DataFrame | None = None, start=None, end=None) -> pd.DataFrame:
     """The catalog plus the instruments only in my cache (added by me), with a
     Cache column (see STATUSES). Only file names and metadata are read: no

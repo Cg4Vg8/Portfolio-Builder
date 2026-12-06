@@ -21,6 +21,7 @@ written to a status JSON shown in the Cache tab.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import time
@@ -28,6 +29,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import cache_store as cs
+import workspace as ws
 
 ROME = ZoneInfo("Europe/Rome")
 RUN_HOUR = 16                      # local time in Rome, every day
@@ -208,23 +210,29 @@ def write_status(status: dict, folder: Path | None = None) -> Path:
     """Status JSON in `folder` (default: the current user's private folder: an
     Update run there lists the user's own instruments); the last successful
     run is kept from the previous status when this one is not ok."""
-    import workspace as ws
-    folder = Path(folder or ws.folder(create=True))
+    folder = Path(folder or ws.folder())
     path = folder / STATUS_NAME
-    prev = read_status(path) or {}
-    status = dict(status)
-    status["last_success"] = (status["finished"] if status["status"] == "ok"
-                              else prev.get("last_success"))
-    status["last_attempt"] = status["finished"]
-    cs._atomic_write(path, lambda p: p.write_text(json.dumps(status, indent=2)))
+    # The seed/scheduled report is public and independent of private restore.
+    guard = ws.user_lock(timeout=30) if path.resolve().is_relative_to(ws.folder().resolve()) else contextlib.nullcontext()
+    with guard:
+        folder.mkdir(parents=True, exist_ok=True)
+        prev = read_status(path) or {}
+        status = dict(status)
+        status["last_success"] = (status["finished"] if status["status"] == "ok"
+                                  else prev.get("last_success"))
+        status["last_attempt"] = status["finished"]
+        cs._atomic_write(path, lambda p: p.write_text(json.dumps(status, indent=2)))
     return path
 
 
 def read_status(path: Path):
-    try:
-        return json.loads(Path(path).read_text())
-    except Exception:                                                # noqa: BLE001
-        return None
+    path = Path(path)
+    guard = ws.user_lock(timeout=30) if path.resolve().is_relative_to(ws.folder().resolve()) else contextlib.nullcontext()
+    with guard:
+        try:
+            return json.loads(path.read_text())
+        except (OSError, ValueError):
+            return None
 
 
 def failed_status(error: str, started: dt.datetime | None = None) -> dict:
@@ -238,6 +246,7 @@ def failed_status(error: str, started: dt.datetime | None = None) -> dict:
             "next_scheduled": next_scheduled().isoformat(timespec="minutes")}
 
 
+@ws.consistent_read
 def latest_status():
     """The most recent status among mine (Update button) and seed/ (scheduled run)."""
     import workspace as ws

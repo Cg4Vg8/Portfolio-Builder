@@ -15,18 +15,8 @@ import analyses
 import cache_store as cs
 import fx
 
-METHODS = ['Textbook — Benninga–Mofkadi', 'Bayesian — individual confidence']
-REFS = ['Market capitalization weighted', 'Maximum Sharpe Ratio', 'Global Minimum Variance', 'Equal weighted', 'Saved portfolio', 'Custom weights']
-CAL = ['Expected reference portfolio return', 'Manual market risk aversion', 'External market benchmark', 'Anchor asset expected return']
-
-
-# widget values saved with a portfolio and put back when it is reopened
-INPUT_KEYS = ('bl_start', 'bl_end', 'bl_base', 'bl_rf_sel', 'bl_rf', 'bl_method', 'bl_ref',
-              'bl_cal', 'bl_lambda', 'bl_benchmark', 'bl_anchor', 'bl_historical', 'bl_return',
-              'bl_opinion_type', 'bl_gamma', 'bl_tau', 'bl_cov', 'bl_cons_on', 'bl_short',
-              'bl_lo', 'bl_lo_s', 'bl_hi', 'bl_gross', 'bl_borrow', 'bl_limits_per',
-              'bl_objective', 'bl_capital', 'bl_saved_ref')
-_DATES = ('bl_start', 'bl_end')
+from bl_settings import (METHODS, REFS, CAL, OBJECTIVES, INPUT_KEYS, DATES as _DATES,
+                         validate_settings, capitalization_currencies, objective_seed)
 
 
 def _inputs(ss) -> dict:
@@ -42,11 +32,23 @@ def _inputs(ss) -> dict:
     return out
 
 
+def _reset_editors(ss):
+    """Use fresh editor identities: previous Streamlit cell edits must not
+    replay on a different portfolio with the same tickers and prior."""
+    ss['bl_form_revision'] = ss.get('bl_form_revision', 0) + 1
+    for k in ('bl_seed_opinions','bl_seed_rows','bl_seed_custom','bl_seed_caps',
+              'bl_pending_objective','bl_prior','bl_result','bl_saved_warning'):
+        ss.pop(k,None)
+
+
 def _apply_saved(ss, settings: dict, titles):
-    """Put the inputs of a saved Black-Litterman portfolio back in the form:
-    universe, every widget value, reference weights / capitalizations and the
-    views (seeded into their editors)."""
-    assets = [t for t in settings.get('mk_assets', []) if isinstance(t, str)]
+    """Restore only after validation; do not partially overwrite the current
+    form on an invalid legacy/imported file."""
+    validate_settings(settings, cs.is_valid_ticker)
+    assets = settings['mk_assets']
+    _reset_editors(ss)
+    for k in INPUT_KEYS:
+        ss.pop(k,None)
     ui.set_selection('bl_uni', [t for t in assets if t in titles])
     ss['bl_missing'] = [t for t in assets if t not in titles]
     ss['bl_source'] = 'Manual selection'
@@ -54,26 +56,54 @@ def _apply_saved(ss, settings: dict, titles):
         if k not in INPUT_KEYS:
             continue
         if k in _DATES:
-            try:
-                v = pd.Timestamp(v).date()
-            except (TypeError, ValueError):
-                continue
+            v = dt.date.fromisoformat(v)
         elif k == 'bl_limits_per':
-            v = {t: tuple(x) for t, x in (v or {}).items()}
+            v = {t: tuple(x) for t, x in v.items()}
         ss[k] = v
+    # Early BL-1 exports did not contain every widget. Reuse explicitly saved
+    # assumptions rather than retaining unrelated values from the previous form.
+    for k, field in [('bl_method','bl_model'),('bl_ref','bl_reference'),
+                     ('bl_cal','bl_calibration'),('bl_base','bl_base'),
+                     ('bl_rf_sel','bl_rf_sel'),('bl_historical','bl_historical'),
+                     ('bl_anchor','bl_anchor'),('bl_benchmark','bl_benchmark')]:
+        if k not in ss and settings.get(field) is not None:
+            ss[k] = settings[field]
+    for k in _DATES:
+        if k not in ss and k in settings:
+            ss[k] = dt.date.fromisoformat(settings[k])
+    # _rf_block normally reselects its default whenever base changes. The
+    # saved risk-free choice (including a manual one) belongs to this base.
+    if 'bl_base' in ss:
+        ss['bl_rf_base'] = ss['bl_base']
+    else:
+        ss.pop('bl_rf_base',None)
+    if ss.get('bl_cal') == CAL[1] and 'bl_lambda' not in ss and 'bl_lambda' in settings:
+        ss['bl_lambda'] = settings['bl_lambda']
+    elif 'bl_return' not in ss and settings.get('bl_assumption') is not None:
+        ss['bl_return'] = settings['bl_assumption']*100
     ss['bl_limits_ver'] = ss.get('bl_limits_ver', 0) + 1
     w = settings.get('bl_reference_weights') or []
     if len(w) == len(assets):
         ss['bl_seed_custom'] = {t: float(x) * 100 for t, x in zip(assets, w)}
     caps = settings.get('bl_market_capitalizations') or []
-    if caps and [c.get('Ticker') for c in caps] == assets:
-        ss['bl_cap_' + _sig(assets)[:12]] = caps
+    if caps:
+        ss['bl_seed_caps'] = {c['Ticker']: c for c in caps}
     views = settings.get('bl_views') or {}
     if 'opinions' in views:
-        ss['bl_seed_opinions'] = {assets[int(i)]: float(v) * 100
-                                  for i, v in views['opinions'].items() if int(i) < len(assets)}
-    if views.get('rows'):
+        ss['bl_seed_opinions'] = {assets[int(i)]: float(v) * 100 for i,v in views['opinions'].items()}
+        ss.setdefault('bl_opinion_type','Target total returns' if views['mode']=='target' else 'Additive shocks')
+        ss.setdefault('bl_gamma',round(views['confidence']*100))
+    elif 'rows' in views:
         ss['bl_seed_rows'] = views['rows']
+        ss.setdefault('bl_tau',views['tau'])
+        ss.setdefault('bl_cov',views['covariance'])
+    params = settings.get('bl_objective_parameters')
+    if params:
+        ss['bl_objective'] = params['objective']
+        ss['bl_pending_objective'] = params
+    elif ss.get('bl_objective') in OBJECTIVES[2:]:
+        ss['bl_saved_warning'] = 'This older saved portfolio did not store its requested target. Select a target explicitly after recalculating.'
+        ss['bl_pending_objective'] = {'objective':ss['bl_objective'],'value':None}
 
 
 def _sig(*args):
@@ -105,26 +135,42 @@ def _fetch_caps(titles):
     return rows
 
 
-def _reference(titles, ref, hist, S, rf, caps, custom, saved, base, end):
+def _reference_snapshot(stem):
+    if not stem:
+        return None
+    data=analyses.load_allocation(stem)
+    return {'weights':data.get('combined_weights') or data.get('weights') or {},
+            'cash_share':data.get('cash_share',0)}
+
+
+def _reference(titles, ref, hist, S, rf, caps, custom, saved_data, base, end):
     n = len(titles)
     if ref == REFS[0]:
         if end < dt.date.today():
             raise ValueError('Current capitalizations cannot be used at a historical valuation date. Choose manual reference weights.')
         amounts, issuers = [], []
+        if [row.get('Ticker') for row in caps] != list(titles):
+            raise ValueError('Capitalization rows must match the selected assets in order.')
         for row in caps:
             value = float(row['Amount'])
-            currency = str(row['Currency']).strip()
-            issuer = str(row['Issuer']).strip().casefold()
+            raw_currency = row['Currency']
+            if not isinstance(raw_currency,str) or raw_currency.strip() in fx.MINOR_UNITS:
+                raise ValueError('Enter capitalization in major currency units.')
+            currencies = capitalization_currencies([row])
+            if not currencies:
+                raise ValueError('A valid capitalization currency is required.')
+            currency = currencies[0]
+            issuer = row['Issuer'].strip().casefold() if isinstance(row['Issuer'],str) else ''
             if not np.isfinite(value) or value <= 0 or not currency or not issuer:
                 raise ValueError('Positive capitalization, currency and issuer required for every asset.')
             issuers.append(issuer)
             if currency != base:
-                if currency in fx.MINOR_UNITS:
-                    raise ValueError('Enter capitalization in major currency units.')
                 rate, why = fx.resolve_rate(currency, base, fr.cache_rate)
                 if rate is None:
                     raise ValueError(str(why))
                 value *= float(fx.as_of(rate, pd.DatetimeIndex([pd.Timestamp(end)])).iloc[0])
+            if not np.isfinite(value) or value <= 0:
+                raise ValueError(f"{row['Ticker']}: missing, stale or non-finite converted capitalization.")
             amounts.append(value)
         if len(set(issuers)) != len(issuers):
             raise ValueError('Duplicate issuer: use custom reference weights to avoid double counting.')
@@ -137,7 +183,7 @@ def _reference(titles, ref, hist, S, rf, caps, custom, saved, base, end):
     if ref == REFS[3]:
         return np.full(n, 1/n)
     if ref == REFS[4]:
-        data = analyses.load_allocation(saved) if saved else {}
+        data = saved_data or {}
         w = data.get('combined_weights') or data.get('weights') or {}
         if data.get('cash_share', 0):
             raise ValueError('Saved reference must have no cash or borrowing.')
@@ -153,7 +199,7 @@ def _rows(titles, method, prior, ref):
         seed = st.session_state.get('bl_seed_opinions') or {}
         table = pd.DataFrame({'Ticker': titles, 'Market implied (%)': prior*100, 'Opinion (%) / pp': [seed.get(t) for t in titles]})
         table['Opinion (%) / pp'] = table['Opinion (%) / pp'].astype(float)
-        ed = st.data_editor(table, hide_index=True, disabled=['Ticker','Market implied (%)'], key='bl_view_editor_'+_sig(titles, mode, prior.tolist())[:12], width='stretch')
+        ed = st.data_editor(table, hide_index=True, disabled=['Ticker','Market implied (%)'], key='bl_view_editor_'+_sig(titles, mode, prior.tolist(),st.session_state.get('bl_form_revision',0))[:12], width='stretch')
         gamma = st.slider('Overall confidence (%)', 0, 100, 50, key='bl_gamma')/100
         opinions = {i: float(v)/100 for i,v in enumerate(ed['Opinion (%) / pp']) if pd.notna(v)}
         spec = {'opinions': opinions, 'confidence': gamma, 'mode': 'target' if mode.startswith('Target') else 'shock'}
@@ -163,7 +209,7 @@ def _rows(titles, method, prior, ref):
     seed_rows = st.session_state.get('bl_seed_rows')
     if seed_rows:
         empty = pd.concat([empty, pd.DataFrame(seed_rows)], ignore_index=True)[list(empty.columns)]
-    ed = st.data_editor(empty, num_rows='dynamic', hide_index=True, key='bl_view_editor_'+_sig(titles)[:12], width='stretch', column_config={
+    ed = st.data_editor(empty, num_rows='dynamic', hide_index=True, key='bl_view_editor_'+_sig(titles,st.session_state.get('bl_form_revision',0))[:12], width='stretch', column_config={
         'Type':st.column_config.SelectboxColumn(options=['Absolute','Relative','Group relative'], default='Absolute'),
         'Confidence (%)':st.column_config.NumberColumn(min_value=0,max_value=100,default=50),
         'Weighting':st.column_config.SelectboxColumn(options=['Equal','Reference'], default='Equal')})
@@ -190,6 +236,33 @@ def _rows(titles, method, prior, ref):
     return {'P':P,'Q':Q,'confidence':C,'tau':tau,'covariance':cov,'rows':rows}
 
 
+def _objective_input(ss,obj,label,tag,lower,upper,default,result_sig):
+    """Targets use dynamic frontier-specific widget keys. Seed a loaded target
+    only once, before widget creation; retain it across recalculation and
+    require consent if it is now unavailable rather than silently clipping."""
+    key=f"bl_{tag}_{result_sig[:8]}_{ss.get('bl_form_revision',0)}"
+    pending=ss.get('bl_pending_objective')
+    seed,outside=objective_seed(pending,obj,lower,upper)
+    needs_choice=bool(pending and pending.get('objective')==obj and (outside or seed is None))
+    if needs_choice:
+        if outside:
+            st.warning(f"Saved target {pending['value']*100:.6g}% is outside this frontier's feasible interval [{lower:.6g}%, {upper:.6g}%].")
+        else:
+            st.warning('This saved portfolio does not contain its original requested target.')
+    if key not in ss:
+        ss[key]=seed if seed is not None else min(max(default,lower),upper)
+    # A degenerate frontier has only one achievable value.
+    if upper-lower<=1e-10:
+        value=lower if seed is None else seed
+        st.caption(f'{label}: {value:.6g} (only feasible value)')
+    else:
+        value=st.number_input(label,min_value=lower,max_value=upper,key=key)
+    if needs_choice and not st.checkbox('Use this new feasible target',key='bl_accept_'+key):
+        return None
+    ss['bl_pending_objective']={'objective':obj,'value':value/100}
+    return value
+
+
 def render():
     ss=st.session_state
     st.subheader('Black-Litterman optimization')
@@ -199,10 +272,15 @@ def render():
         st.info('Download at least two investable assets in Catalog first.'); return
     saved_inputs=ss.pop('_bl_load_settings',None)
     if saved_inputs is not None:
-        _apply_saved(ss,saved_inputs,titles)
+        try:
+            _apply_saved(ss,saved_inputs,titles)
+            ss.pop('_bl_load_assets',None)
+        except (ValueError,TypeError,ArithmeticError) as e:
+            st.error('Saved Black-Litterman settings not loaded: '+str(e))
+            return
     pending=ss.pop('_bl_load_assets',None)
     if pending is not None:
-        for k in ('bl_seed_opinions','bl_seed_rows','bl_seed_custom'): ss.pop(k,None)
+        _reset_editors(ss)
         ui.set_selection('bl_uni', [t for t in pending if t in titles]); ss['bl_missing']=[t for t in pending if t not in titles]
     source=st.radio('Asset selection',['Manual selection','Saved watchlist','Saved portfolio'],key='bl_source',horizontal=True)
     if source!='Manual selection':
@@ -220,10 +298,13 @@ def render():
             ss.pop('bl_missing',None); st.rerun()
     selected=ui.pick(mk._universe_table(titles),'bl_uni',filters=('Index','Country','Currency','Sector','Type','Coverage','Data'),height=240)
     today=dt.date.today(); c1,c2,c3=st.columns(3)
-    start=c1.date_input('Start date',value=(pd.Timestamp(today)-pd.DateOffset(years=10)).date(),max_value=today,key='bl_start')
-    end=c2.date_input('End date',value=today,max_value=today,key='bl_end')
+    start=c1.date_input('Start date',value=(pd.Timestamp(today)-pd.DateOffset(years=10)).date(),min_value=dt.date(1900,1,1),max_value=today,key='bl_start')
+    end=c2.date_input('End date',value=today,min_value=dt.date(1900,1,1),max_value=today,key='bl_end')
     base=c3.selectbox('Analysis currency',fx.BASE_CURRENCIES,key='bl_base')
+    previous_rf=ss.get('bl_rf_sel') if ss.get('bl_rf_base')==base else None
     rf,rf_txt,rf_key,_=mk._rf_block(base,end,prefix='bl')
+    if previous_rf and rf_key!=previous_rf:
+        st.warning('The previous risk-free series is unavailable. Review the current selection before calculating.')
     method=st.radio('Methodology',METHODS,key='bl_method')
     ref=st.selectbox('Reference portfolio',REFS,key='bl_ref')
     st.caption('A reference portfolio is assumed efficient for reverse optimization; it is not necessarily the actual market. Historical Max Sharpe can reproduce unstable historical means. GMV is a hypothetical risk-based reference.')
@@ -234,20 +315,30 @@ def render():
         key=_sig(selected)[:12]
         if st.button('Fetch / refresh market capitalizations',key='btn_bl_caps'):
             with st.spinner('Fetching current market capitalizations...'):
+                ss.pop('bl_seed_caps',None)
                 ss['bl_cap_'+key]=_fetch_caps(selected)
                 ss['bl_cap_time_'+key]=dt.datetime.now(dt.timezone.utc).isoformat()
                 ss['bl_cap_revision_'+key]=ss.get('bl_cap_revision_'+key,0)+1
-        seed=ss.get('bl_cap_'+key,[{'Ticker':t,'Amount':None,'Currency':base,'Issuer':'','Source':'Manual'} for t in selected])
+        defaults=[{'Ticker':t,'Amount':None,'Currency':base,'Issuer':'','Source':'Manual'} for t in selected]
+        loaded=ss.get('bl_seed_caps') or {}
+        seed=([loaded.get(t,row) for t,row in zip(selected,defaults)] if loaded
+              else ss.get('bl_cap_'+key,defaults))
         st.caption('Current data only. Confirm issuer identity and capitalization currency in major units; enter missing values manually. Retrieved: '+ss.get('bl_cap_time_'+key,'not fetched'))
         df=pd.DataFrame(seed); df['Amount']=pd.to_numeric(df['Amount'],errors='coerce')
-        caps=st.data_editor(df,hide_index=True,disabled=['Ticker','Source'],key='bl_ref_editor_'+key+str(ss.get('bl_cap_revision_'+key,0)),width='stretch').to_dict('records')
+        caps=st.data_editor(df,hide_index=True,disabled=['Ticker','Source'],key='bl_ref_editor_'+_sig(key,ss.get('bl_cap_revision_'+key,0),ss.get('bl_form_revision',0))[:16],width='stretch').to_dict('records')
     elif ref==REFS[5]:
         sc=ss.get('bl_seed_custom') or {}
         df=pd.DataFrame({'Ticker':selected,'Weight (%)':[sc.get(t,100/len(selected)) for t in selected]})
-        custom=st.data_editor(df,hide_index=True,disabled=['Ticker'],key='bl_ref_editor_'+_sig(selected)[:12],width='stretch')['Weight (%)'].tolist()
+        custom=st.data_editor(df,hide_index=True,disabled=['Ticker'],key='bl_ref_editor_'+_sig(selected,ss.get('bl_form_revision',0))[:12],width='stretch')['Weight (%)'].tolist()
         st.caption(f'Total: {sum(custom):.6g}% — enter weights totaling 100%.')
     elif ref==REFS[4]:
-        saved=st.selectbox('Reference saved portfolio',analyses.list_allocations(),index=None,format_func=lambda x:analyses.summary(x)['name'],key='bl_saved_ref')
+        saved_options=analyses.list_allocations()
+        if ss.get('bl_saved_ref') is not None and ss['bl_saved_ref'] not in saved_options:
+            ss['bl_saved_ref']=None
+            ss['bl_saved_warning']='The original reference portfolio is missing. Choose another one or use the saved reference weights in Custom weights.'
+        saved=st.selectbox('Reference saved portfolio',saved_options,index=None,format_func=lambda x:analyses.summary(x)['name'],key='bl_saved_ref')
+    if ss.get('bl_saved_warning'):
+        st.warning(ss['bl_saved_warning'])
     cal=st.selectbox('Equilibrium calibration',CAL,key='bl_cal')
     historical=False; anchor=None; benchmark=None
     if cal==CAL[1]:
@@ -271,13 +362,24 @@ def render():
             value=None if val is None else val/100
     if benchmark is not None and (not cs.is_valid_ticker(benchmark) or cs.is_private(benchmark)):
         st.warning('Enter a valid benchmark ticker.'); return
-    deps=mk.data_inputs(selected+[benchmark] if benchmark else selected,[cs.ticker_currency(t) for t in selected+([benchmark] if benchmark else [])],base,rf_key)
-    sig=_sig(selected,start,end,base,rf.rate,rf_key,method,ref,caps,custom,saved,cal,value,historical,anchor,benchmark,cs.fingerprint(deps))
+    for row in caps:
+        currencies=capitalization_currencies([row])
+        if currencies: row['Currency']=currencies[0]
+    dependencies=selected+([benchmark] if benchmark else [])
+    currencies=[cs.ticker_currency(t) for t in dependencies]+capitalization_currencies(caps)
+    deps=mk.data_inputs(dependencies,currencies,base,rf_key)
+    fp=cs.fingerprint(deps)
+    # A saved reference can be edited in another session without changing its ID.
+    try:
+        saved_data=_reference_snapshot(saved)
+    except (OSError,ValueError) as e:
+        st.warning('Reference portfolio unavailable: '+str(e)); return
+    sig=_sig(selected,start,end,base,rf.rate,rf_key,method,ref,caps,custom,saved,saved_data,cal,value,historical,anchor,benchmark,fp)
     if st.button('Calculate market-implied returns',key='btn_bl_prior',type='primary'):
         ss.pop('bl_prior',None); ss.pop('bl_result',None)
         try:
             panel=fr.build_panel(selected,start,end,base); hist,S=fr.estimate(panel.R)
-            w=_reference(selected,ref,hist,S,rf.rate,caps,custom,saved,base,end)
+            w=_reference(selected,ref,hist,S,rf.rate,caps,custom,saved_data,base,end)
             if cal==CAL[2]:
                 if not benchmark or cs.is_private(benchmark): raise ValueError('Choose a public benchmark.')
                 bp=fr.build_panel([benchmark],start,end,base); bh,bs=fr.estimate(bp.R)
@@ -287,8 +389,10 @@ def render():
             elif cal==CAL[1]: d=bl.calibrate(S,w,rf.rate,'manual',value)
             else: d=bl.calibrate(S,w,rf.rate,'reference',float(w@hist) if historical else value)
             prior=bl.prior(S,w,d,rf.rate)
-            ss['bl_prior']={'sig':sig,'panel':panel,'hist':hist,'S':S,'w':w,'d':d,'prior':prior,'deps':deps,'fp':cs.fingerprint(deps)}
-        except (ValueError,TypeError,fr.FrontierError,ArithmeticError) as e: st.error(str(e))
+            if cs.fingerprint(deps)!=fp or (saved and _reference_snapshot(saved)!=saved_data):
+                raise ValueError('Reference data changed during calculation. Calculate the prior again.')
+            ss['bl_prior']={'sig':sig,'panel':panel,'hist':hist,'S':S,'w':w,'d':d,'prior':prior,'deps':deps,'fp':fp}
+        except (ValueError,TypeError,fr.FrontierError,ArithmeticError,OSError) as e: st.error(str(e))
     r=ss.get('bl_prior')
     if r is None or r['sig']!=sig:
         if r is not None: st.warning('Prior is outdated. Calculate again.')
@@ -315,7 +419,7 @@ def render():
             comparison=fr.compute_frontier(hist,S,rf=rf.rate,limits=lim) if compare else None
             prior_front=fr.compute_frontier(pd.Series(prior,index=selected),S,rf=rf.rate,limits=lim) if compare else None
             ss['bl_result']={'sig':result_sig,'front':front,'comparison':comparison,'prior_front':prior_front,'result':result}
-        except (ValueError,TypeError,fr.FrontierError,ArithmeticError) as e: st.error(str(e))
+        except (ValueError,TypeError,fr.FrontierError,ArithmeticError,OSError) as e: st.error(str(e))
     out=ss.get('bl_result')
     if out is None or out['sig']!=result_sig:
         if out is not None: st.warning('Results are outdated. Calculate again.')
@@ -343,17 +447,34 @@ def render():
                 if point.ok: rows.append({'Model':model,'Risk':point.vol,'Return':point.ret,'Target':point.target,'Segment':segment})
                 else: segment+=1
         st.altair_chart(alt.Chart(pd.DataFrame(rows)).mark_line().encode(x=alt.X('Risk:Q',axis=alt.Axis(format='.0%')),y=alt.Y('Return:Q',axis=alt.Axis(format='.0%')),color='Model:N',detail='Segment:N',order='Target:Q'),width='stretch')
-    obj=st.selectbox('Portfolio objective',['Maximum Sharpe Ratio','Global Minimum Variance','Target expected return','Target volatility']+(['Capital Market Line'] if fr.cml_bounds(front) is not None and fr.cml_bounds(front)[0]>0 else []),key='bl_objective')
+    available=OBJECTIVES[:4]+([OBJECTIVES[4]] if fr.cml_bounds(front) is not None and fr.cml_bounds(front)[0]>0 else [])
+    if ss.get('bl_objective') not in available and ss.get('bl_objective') is not None:
+        st.warning('The previous objective is not available on this frontier. Choose another objective.')
+        ss['bl_objective']=None
+    obj=st.selectbox('Portfolio objective',available,key='bl_objective',index=0)
+    if obj is None:
+        return
+    requested=None
     if obj=='Maximum Sharpe Ratio': p=front.tangency
     elif obj=='Global Minimum Variance': p=front.gmv
-    elif obj=='Target expected return':
-        a,b=front.ok_points[0].ret*100,front.ok_points[-1].ret*100
-        target=st.number_input('Target return (%)',min_value=float(a),max_value=float(b),value=float(a),key='bl_target_'+result_sig[:8]) if b>a+1e-10 else a; p=fr.frontier_point(front,target/100)
-    elif obj=='Target volatility':
-        a,b=front.ok_points[0].vol*100,front.ok_points[-1].vol*100
-        target=st.number_input('Target volatility (%)',min_value=float(a),max_value=float(b),value=float(a),key='bl_vol_'+result_sig[:8]) if b>a+1e-10 else a; p=fr.frontier_point_for_vol(front,target/100)
     else:
-        a=st.number_input('Risky allocation (%)',min_value=0.,max_value=float(fr.cml_bounds(front)[0]*100),value=100.,key='bl_alpha_'+result_sig[:8]); p=fr.cml_point(front,a/100)
+        if obj=='Target expected return':
+            lower,upper=front.ok_points[0].ret*100,front.ok_points[-1].ret*100
+            label,tag='Target return (%)','target'
+        elif obj=='Target volatility':
+            lower,upper=front.ok_points[0].vol*100,front.ok_points[-1].vol*100
+            label,tag='Target volatility (%)','vol'
+        else:
+            lower,upper=0.,fr.cml_bounds(front)[0]*100
+            label,tag='Risky allocation (%)','alpha'
+        default=100. if tag=='alpha' else lower
+        objective_value=_objective_input(ss,obj,label,tag,float(lower),float(upper),float(default),result_sig)
+        if objective_value is None:
+            return
+        requested=objective_value/100
+        if tag=='target': p=fr.frontier_point(front,requested)
+        elif tag=='vol': p=fr.frontier_point_for_vol(front,requested)
+        else: p=fr.cml_point(front,requested)
     if p is None or not getattr(p,'ok',True): st.warning(front.tangency_note or 'No feasible selected portfolio.'); return
     if hasattr(p,'certified') and not p.certified:
         st.warning('Solver did not certify optimality: '+(p.message or 'see solver diagnostics')); return
@@ -370,7 +491,7 @@ def render():
         import workspace
         # Hold the user lock across the collision check and save.
         if len(name.strip())>120: st.error('Use a name of at most 120 characters.'); return
-        rep={'kind':'black_litterman','optimization_model':'Black-Litterman','calc_version':'bl-1','objective':obj,'weights':{t:float(v) for t,v in p.weights.items()},'cash_share':float(getattr(p,'cash',0.0)),'expected_return':float(p.ret),'volatility':float(p.vol),'sharpe':float(sr) if np.isfinite(sr) else None,'risk_free_rate':rf.rate,'risk_free':rf_txt,'base_currency':base,'effective_period':[str(panel.prices.index[0].date()),str(panel.prices.index[-1].date())],'assets':selected,'data_fingerprint':fr.fingerprint(panel.R),'table':table.astype(object).where(pd.notna(table),None).to_dict('records'),'settings':{'mk_assets':selected,'bl_model':method,'bl_reference':ref,'bl_reference_weights':w.tolist(),'bl_market_capitalizations':caps,'bl_calibration':cal,'bl_lambda':r['d'],'bl_assumption':value,'bl_historical':historical,'bl_anchor':anchor,'bl_benchmark':benchmark,'bl_views':spec,'bl_start':str(start),'bl_end':str(end),'bl_base':base,'bl_rf_sel':rf_key,'bl_rf_rate':rf.rate,'bl_limits':lim.to_dict() if lim else None,'bl_prior':prior.tolist(),'bl_historical_covariance':S.to_numpy().tolist(),'bl_posterior':front.mu.tolist(),'bl_covariance':front.sigma.to_numpy().tolist(),'bl_inputs':_inputs(ss)}}
+        rep={'kind':'black_litterman','optimization_model':'Black-Litterman','calc_version':'bl-1','objective':obj,'weights':{t:float(v) for t,v in p.weights.items()},'cash_share':float(getattr(p,'cash',0.0)),'expected_return':float(p.ret),'volatility':float(p.vol),'sharpe':float(sr) if np.isfinite(sr) else None,'risk_free_rate':rf.rate,'risk_free':rf_txt,'base_currency':base,'effective_period':[str(panel.prices.index[0].date()),str(panel.prices.index[-1].date())],'assets':selected,'data_fingerprint':fr.fingerprint(panel.R),'table':table.astype(object).where(pd.notna(table),None).to_dict('records'),'settings':{'mk_assets':selected,'bl_model':method,'bl_reference':ref,'bl_reference_weights':w.tolist(),'bl_market_capitalizations':caps,'bl_calibration':cal,'bl_lambda':r['d'],'bl_assumption':value,'bl_historical':historical,'bl_anchor':anchor,'bl_benchmark':benchmark,'bl_views':spec,'bl_start':str(start),'bl_end':str(end),'bl_base':base,'bl_rf_sel':rf_key,'bl_rf_rate':rf.rate,'bl_limits':lim.to_dict() if lim else None,'bl_prior':prior.tolist(),'bl_historical_covariance':S.to_numpy().tolist(),'bl_posterior':front.mu.tolist(),'bl_covariance':front.sigma.to_numpy().tolist(),'bl_inputs':_inputs(ss),'bl_objective_parameters':{'objective':obj,'value':requested}}}
         # JSON must not contain NaN; missing capitalization editor values are not accepted in cap mode.
         try:
             json.dumps(rep,allow_nan=False)

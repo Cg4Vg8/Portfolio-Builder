@@ -19,6 +19,7 @@ import datetime
 
 import numpy as np
 import pandas as pd
+import workspace as ws
 import streamlit as st
 
 import frontier as fr
@@ -105,6 +106,7 @@ def set_universe(tickers: list, source: str | None = None, titles=None):
     set_selection("mk_uni", ss["mk_assets"])
 
 
+@ws.consistent_read
 def _universe_table(titles: list) -> pd.DataFrame:
     """The cached titles with their catalog metadata and coverage (metadata only)."""
     import cache_store as cs
@@ -1188,6 +1190,7 @@ def _method(res: dict):
 
 
 # --- the tab -----------------------------------------------------------------------------------------
+@ws.consistent_read
 def cached_titles() -> list:
     """Titles in the cache (indices, exchange rates and rates are not titles)."""
     return [t for t in cached_tickers() if fr.is_title(t)]

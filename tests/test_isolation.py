@@ -91,7 +91,9 @@ def test_invalid_fixed_space_is_refused(monkeypatch):
 def test_reading_never_creates_folders(users):
     users.anon("A")
     wl.names(), analyses.list_allocations(), ws.assets(), cs.private_tickers()
-    assert not ws.root().exists() or not any(ws.root().iterdir())
+    # Lock sidecars are synchronization metadata, not private workspace data.
+    assert not ws.folder().exists()
+    assert not ws.root().exists() or all(p.name == ".locks" for p in ws.root().iterdir())
 
 
 # --- shared public data: one copy, never deleted while someone uses it ------------------

@@ -34,4 +34,43 @@ Clarabel, Altair installed), then released.
   as duplicate issuer names entered by the user.
 - The unsaved BL form is not part of a workspace backup (saved BL portfolios
   are).
-- Not checked against live Yahoo capitalizations or with a browser on mobile.
+- Live Yahoo capitalizations and the mobile layout: see the follow-up below.
+
+
+## Stability follow-up (patch on 66ae3a0) — validated and released
+
+The patch fixes live lock ownership (OS locks, no age-based stealing), BL
+import/form validation, persistence of the requested objective, capitalization
+FX dependencies and private reads during a restore. The BL engine, the Markowitz
+formulas, catalog/seed and the download algorithm are unchanged; a contended
+ticker fetch now times out explicitly. Stable empty sidecars stay in `.locks/`
+(not user data). All application processes must be restarted when upgrading.
+
+Checked in the pinned environment (Windows, Streamlit/PyArrow/yfinance/Clarabel):
+
+- Full suite: 560 passed (43 + 2 new lock cases in `test_bl_stability.py`, the
+  objective-restore AppTests for target return, target volatility and CML, two
+  new AppTests: the prior becomes outdated when a cached FX rate is rewritten
+  and when the weights of the saved reference portfolio change).
+- Lock ownership and concurrency: concurrent watchlist/preference writers, live
+  lock not stolen, dead process releases it, fetch timeout, readers wait for a
+  restore; Backup & Restore round trip and rejection of invalid BL files before
+  any write.
+- Markowitz: every number of a deterministic synthetic case identical to the
+  pre-patch baseline.
+- Real Yahoo capitalizations: AAPL, MSFT (USD), ENI.MI (EUR) fetched; VOD.L
+  (GBp quote) and SPY (ETF) correctly left to manual input.
+- Local app restarted; desktop and mobile (375 px) layout of the tabs, no
+  server errors. Streamlit Cloud rebooted after the push.
+
+Fixed during validation: on Windows `Path.resolve()` can return the
+extended-length (`\\?\`) form of a path while a folder on it is being created,
+so two threads could get two different lock sidecars for the same workspace
+(no mutual exclusion; concurrent updates were lost). `lock_file` now uses a
+disk-independent canonical path; a regression test covers it.
+
+Limits: the earlier BL limits above remain (this is a bugfix, not a feature
+expansion). OS locks coordinate one filesystem, not several hosts. The read
+guards isolate local operations from partial restores, not every separate UI
+request or a concurrent public market update. The BL form with live data was not
+exercised on a mobile browser (only the layout).

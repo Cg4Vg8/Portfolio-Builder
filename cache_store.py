@@ -59,6 +59,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import workspace as ws
 
 
 class _LazyModule:
@@ -262,6 +263,7 @@ def _private_paths(ticker: str):
     return d / f"{s}.parquet", d / f"{s}.json"
 
 
+@ws.consistent_read
 def is_private(ticker: str) -> bool:
     """True if `ticker` is one of the current user's CSV imports."""
     return _private_paths(ticker)[0].exists()
@@ -428,21 +430,12 @@ def _write_lock(ticker: str, layer: str | None):
 
 @contextlib.contextmanager
 def _fetch_lock(ticker: str):
-    """One download of a ticker at a time on the server: a second session
-    asking for the same ticker waits, then finds it in the cache instead of
-    downloading it again. Waits at most FETCH_WAIT_S (then goes on: the
-    writes themselves are always serialised by _write_lock)."""
-    import workspace as ws
-    cm = ws.locked(CACHE_DIR / f"{file_stem(ticker)}.fetch", timeout=FETCH_WAIT_S)
-    try:
-        cm.__enter__()
-    except (TimeoutError, OSError):
-        cm = None
-    try:
+    """One fetch of a ticker at a time. If the owner is still active after
+    FETCH_WAIT_S, fail explicitly instead of entering the critical section
+    without a lock. Network requests and the ordinary download algorithm are
+    unchanged. Callers already handle download errors and retries."""
+    with ws.locked(CACHE_DIR / f"{file_stem(ticker)}.fetch", timeout=FETCH_WAIT_S):
         yield
-    finally:
-        if cm is not None:
-            cm.__exit__(None, None, None)
 
 
 FETCH_WAIT_S = 90.0
@@ -495,6 +488,7 @@ def _memo_read(path: Path, reader, kind: str = "json"):
     return hit[1]
 
 
+@ws.consistent_read
 def _read_meta_ro(ticker: str) -> dict:
     """The metadata of the dataset actually read (checked against its Parquet
     file) and, for a read-only seed dataset, its operational state: READ ONLY
@@ -526,6 +520,7 @@ def _clean_meta(meta: dict) -> dict:
             if k not in ("user", "name", "meta_rebuilt")}        # labels: private
 
 
+@ws.consistent_read
 def _update_meta(ticker: str, changes: dict):
     """Change descriptive or operational fields (last check, failure, info,
     custom range end...) of the stored dataset — never its structural fields,
@@ -649,6 +644,7 @@ def sanitize_extras(df: pd.DataFrame):
     return df, ignored
 
 
+@ws.consistent_read
 def load_cache(ticker: str):
     """Return (df, meta); (None, meta) if nothing is stored. Migrates legacy CSV.
     The frame is a copy: changing it never alters the memory."""
@@ -671,6 +667,7 @@ def load_cache(ticker: str):
     return None, meta
 
 
+@ws.consistent_read
 def load_column(ticker: str, column: str):
     """One column of the stored history (a Series, read-only: do not modify),
     or None. Reads only that column from the Parquet file."""
@@ -684,6 +681,7 @@ def load_column(ticker: str, column: str):
     return df[column]
 
 
+@ws.consistent_read
 def load_dates(ticker: str):
     """The dates of the stored history (DatetimeIndex), or None. Reads only the
     index from the Parquet file."""
@@ -712,6 +710,13 @@ _COLUMN_READERS = {c: _column_reader(c) for c in PRICE_COLS}
 
 
 def save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
+    if meta.get("imported"):
+        with ws.user_lock(timeout=30):
+            return _save_cache(ticker, df, meta)
+    return _save_cache(ticker, df, meta)
+
+
+def _save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
     """Clean, sanitize and store `df`; returns the frame actually saved."""
     meta = dict(meta)
     for old_key in ("converted_dividends", "pre_euro_dropped",   # older versions
@@ -759,6 +764,7 @@ def data_notes(ticker: str) -> dict:
             "ignored_dividends": meta.get("ignored_dividends", [])}
 
 
+@ws.consistent_read
 def delete_cached_ticker(ticker: str) -> bool:
     """Remove `ticker` from MY cache: my CSV import is deleted, the instrument
     leaves my list; the shared public history is deleted only when no other
@@ -810,12 +816,14 @@ def shared_tickers() -> list:
     return sorted(found | seed_tickers())
 
 
+@ws.consistent_read
 def private_tickers() -> list:
     """The current user's CSV imports."""
     import workspace as ws
     return sorted(ticker_of(s) for s in _stems(ws.folder("imported"), ("parquet",)))
 
 
+@ws.consistent_read
 def cached_tickers() -> list:
     """MY cache: core data (seed/), the shared histories in my workspace, my
     CSV imports."""
@@ -867,6 +875,7 @@ def running_commit() -> str:
     return "unknown"
 
 
+@ws.consistent_read
 def storage_report(tickers=None) -> list:
     """Diagnostic lines for the server log (no personal data, no absolute
     paths): the commit running, whether seed/ is used, and per core series the
@@ -953,6 +962,7 @@ def export_csv_bytes(ticker: str, extended: bool = False) -> bytes:
     return export_frame(ticker, extended).to_csv(date_format="%Y-%m-%d").encode("utf-8")
 
 
+@ws.consistent_read
 def save_imported(ticker: str, df: pd.DataFrame):
     """Store a user-provided history (never refreshed from Yahoo).
     Adj Close / Dividends are kept only if the file had them. The symbol of an
@@ -1255,6 +1265,7 @@ def stored_range(ticker: str) -> tuple:
     return (pd.Timestamp(s) if s else None, pd.Timestamp(e) if e else None)
 
 
+@ws.consistent_read
 def covers(ticker: str, start, end=None) -> bool:
     """True if the stored history already covers [start, end] as requested
     (no download needed for the range; freshness is a separate question)."""
@@ -1455,6 +1466,7 @@ def note_failure(ticker: str, why):
     _update_meta(ticker, {"last_failure": {"at": _now_str(), "why": new} if new else None})
 
 
+@ws.consistent_read
 def cache_overview(now=None) -> pd.DataFrame:
     """One row per history of MY cache (core data, my shared histories, my
     imports). Uses the stats stored in the metadata, so the data files are only
@@ -1554,6 +1566,7 @@ def _inferred_info(ticker: str) -> dict:
     return out
 
 
+@ws.consistent_read
 def asset_info(ticker: str, auto_only: bool = False) -> dict:
     """Effective name, type, currency, sector, industry of a cached ticker.
     Priority: the user's values (Cache tab) > Yahoo's > guessed from the symbol.
@@ -1573,6 +1586,7 @@ def asset_info(ticker: str, auto_only: bool = False) -> dict:
     return {f: (user.get(f) or yahoo.get(f) or guess.get(f) or None) for f in INFO_FIELDS}
 
 
+@ws.consistent_read
 def set_user_info(ticker: str, **fields):
     """Store the current user's values (name, type, currency, sector, industry)
     for a ticker, in their private workspace: other users keep the provider's
@@ -1673,6 +1687,7 @@ def set_auto_update(ticker: str, on: bool):
     ws.set_pref([ticker], "auto_update", bool(on))
 
 
+@ws.consistent_read
 def fingerprint(tickers) -> tuple:
     """A light fingerprint of the data a result was computed from: for each
     ticker the file actually read (cache/ or seed/), its modification time and

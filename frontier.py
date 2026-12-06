@@ -53,6 +53,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
+import workspace as ws
 
 import fx
 import rates
@@ -280,6 +281,7 @@ def alignment_diagnostics(common: pd.DataFrame, own: pd.DataFrame) -> dict:
             "warnings": warnings}
 
 
+@ws.consistent_read
 def build_panel(tickers: list, start, end, base: str) -> Panel:
     """Return panel of `tickers` from the local cache (no download)."""
     prices, ccys, problems = load_adjusted(tickers)
@@ -288,6 +290,7 @@ def build_panel(tickers: list, start, end, base: str) -> Panel:
     return prepare_returns(prices[list(tickers)], ccys, base, cache_rate, start, end)
 
 
+@ws.consistent_read
 def universe_status(tickers: list, start, end, base: str) -> pd.DataFrame:
     """Eligibility of the selected titles for an analysis on [start, end] in
     `base`, from metadata and the dates only (no prices read): Status
@@ -829,6 +832,7 @@ class CMLPoint:
 
 
 # --- 6. prices for share quantities ---------------------------------------------------------------
+@ws.consistent_read
 def end_prices(tickers: list, end, base: str):
     """Close (not Adj Close) of each title on its last date on or before `end`,
     converted to `base` with the cached FX rate as of that date

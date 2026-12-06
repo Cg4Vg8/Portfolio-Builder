@@ -84,6 +84,7 @@ def _settings(state) -> dict:
     return out
 
 
+@ws.consistent_read
 def export_config(state=None) -> dict:
     import analyses
     import watchlists as wl
@@ -106,6 +107,7 @@ def export_json(state=None) -> bytes:
     return json.dumps(export_config(state), indent=1, default=str).encode("utf-8")
 
 
+@ws.consistent_read
 def export_zip(state=None) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -361,21 +363,29 @@ def _drop():
     shutil.rmtree(st_, ignore_errors=True)
 
 
-def recover() -> bool:
-    """A restore interrupted by a crash (complete stage still there): rolled
-    back. Called at the start of every app run; True if something was done."""
-    try:
-        st_ = _stage_dir()
-        if not st_.exists():
-            return False
-        with ws.user_lock():
-            if (st_ / _DONE).exists():
-                _rollback()
-                return True
-            _drop()                              # snapshot never completed: data untouched
-    except (OSError, TimeoutError, ValueError):
-        pass
+def _recover_locked() -> bool:
+    """Finish crash recovery while owning the user lock; propagate failures so
+    a normal reader/writer cannot accidentally use an unrecovered workspace."""
+    st_ = _stage_dir()
+    if not st_.exists():
+        return False
+    if (st_ / _DONE).exists():
+        _rollback()
+        return True
+    _drop()                       # snapshot never completed: data untouched
     return False
+
+
+def recover() -> bool:
+    """Explicit startup recovery. Normal outer user-lock acquisitions also
+    recover interrupted transactions before accessing private files."""
+    if not _stage_dir().exists():
+        return False
+    try:
+        with ws.user_lock(timeout=30, recover=False):
+            return _recover_locked()
+    except (OSError, TimeoutError, ValueError):
+        return False
 
 
 def _restored_name(name: str, taken: set) -> str:
@@ -407,7 +417,6 @@ def _apply(cfg, frames, portfolios, replace) -> dict:
             continue
         cs.save_imported(t, df)
         rep["imported"].append(t)
-        ws.touch_lock(ws.folder() / ".user")
     assets = {t: p for t, p in cfg.get("assets", {}).items() if t not in frames}
     labels = {t: v for t, v in cfg.get("labels", {}).items() if t not in skipped_imports}
 

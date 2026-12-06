@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-06 — Black-Litterman stability follow-up
+
+- Use OS-owned locks rather than age-based lock stealing; report ticker fetch
+  timeouts instead of bypassing a live owner. Stable lock sidecars are outside
+  restored private directories. Restart all processes when upgrading.
+- Guard private snapshots and status access during restore, with recovery
+  before the first private read/write after a crash. Busy workspaces are not
+  interpreted as empty when deciding whether to delete shared data.
+- Validate BL saved settings before import/restore or applying them to widgets.
+  Persist requested return/volatility/CML allocation independently of the result;
+  explicitly resolve unavailable or missing legacy targets.
+- Include actual capitalization currencies and the saved reference weights in
+  prior invalidation. Do not silently use invalid converted capitalizations.
+- Windows: lock sidecar paths no longer depend on `Path.resolve()` (which can
+  return the `\\?\` form): concurrent writers share one lock again.
+- Add regression tests for these cases; see `LOCAL_VALIDATION.md`.
+
 ## 2026-12-06 — Black-Litterman optimization
 
 - New tab **📈 Black-Litterman optimization** (lazy, like every tab; its own `bl_`

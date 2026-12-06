@@ -81,6 +81,7 @@ def _migrate_legacy_index(d):
                     os.replace(f, d / f"{_new_id(d)}.json")
 
 
+@ws.consistent_read
 def _index(fresh: bool = False) -> dict:
     d = portfolios_dir()
     if not d.is_dir():
@@ -108,8 +109,8 @@ def _entry(data: dict, stem: str) -> dict:
 
 
 def _set_index(stem: str, data: dict | None):
-    d = portfolios_dir(create=True)
     with ws.user_lock():
+        d = portfolios_dir(create=True)
         idx = dict(_index(fresh=True))
         if data is None:
             idx.pop(stem, None)
@@ -127,8 +128,8 @@ def save_allocation(name: str, data: dict, keep_date: bool = False,
     payload["schema_version"] = VERSION
     if not (keep_date and payload.get("saved_at")):
         payload["saved_at"] = pd.Timestamp.now().strftime("%Y-%m-%d %H:%M:%S")
-    d = portfolios_dir(create=True)
     with ws.user_lock():                         # the name lookup and the write: one step
+        d = portfolios_dir(create=True)
         idx = _index(fresh=True)
         stem = _stem if _stem in idx else next(
             (s for s, e in idx.items() if e["name"] == name), None) or _new_id(d)
@@ -152,6 +153,7 @@ def find(name: str) -> str | None:
     return next((s for s, e in _index().items() if e["name"] == name), None)
 
 
+@ws.consistent_read
 def load_allocation(stem: str) -> dict:
     if not _valid_id(stem):
         raise ValueError("invalid portfolio id")
@@ -161,16 +163,17 @@ def load_allocation(stem: str) -> dict:
 def delete_allocation(stem: str):
     if not _valid_id(stem):
         return
-    d = portfolios_dir()
-    if not d.is_dir():
-        return
     with ws.user_lock():
+        d = portfolios_dir()
+        if not d.is_dir():
+            return
         (d / f"{stem}.json").unlink(missing_ok=True)
         (d / f"{stem}.snapshot.parquet").unlink(missing_ok=True)
         _set_index(stem, None)
 
 
 # --- exchange format -------------------------------------------------------------------
+@ws.consistent_read
 def export_json(stems) -> bytes:
     """One or more saved portfolios in the versioned exchange format."""
     return json.dumps({"schema": SCHEMA, "version": VERSION,
@@ -179,7 +182,10 @@ def export_json(stems) -> bytes:
 
 
 def _finite(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    try:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    except OverflowError:
+        return False
 
 
 def validate(p) -> dict:
@@ -209,7 +215,17 @@ def validate(p) -> dict:
         if not (isinstance(assets, list) and all(isinstance(t, str) and cs.is_valid_ticker(t)
                                                  for t in assets)):
             raise ValueError(f"'{name}': invalid list of selected assets")
+    if p.get("optimization_model") == "Black-Litterman" or p.get("kind") == "black_litterman":
+        import bl_settings
+        bl_settings.validate_settings(s, cs.is_valid_ticker)
+        params = s.get("bl_objective_parameters")
+        if params is not None and p.get("objective") != params["objective"]:
+            raise ValueError("Black-Litterman: inconsistent saved objective.")
     return p
+
+
+def _reject_constant(v):
+    raise ValueError(f"non-finite JSON value: {v}")
 
 
 def parse_import(raw: bytes) -> list:
@@ -217,7 +233,7 @@ def parse_import(raw: bytes) -> list:
     if len(raw) > MAX_IMPORT_BYTES:
         raise ValueError("file too large (max 5 MB)")
     try:
-        d = json.loads(raw.decode("utf-8-sig"))
+        d = json.loads(raw.decode("utf-8-sig"), parse_constant=_reject_constant)
     except (UnicodeDecodeError, json.JSONDecodeError) as e:
         raise ValueError(f"not a JSON file ({e})") from None
     if isinstance(d, dict) and d.get("schema") == SCHEMA:

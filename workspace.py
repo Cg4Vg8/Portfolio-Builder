@@ -30,6 +30,8 @@ Space names are checked against SPACE_RE, so no path can be built from them.
 from __future__ import annotations
 
 import contextlib
+import errno
+import functools
 import datetime as dt
 import hashlib
 import json
@@ -99,7 +101,7 @@ def root() -> Path:
 
 def folder(*parts: str, create: bool = False) -> Path:
     """users/<space>/<parts>; created only when `create` (reading never creates
-    folders, so an anonymous visit leaves nothing on disk)."""
+    private data folders; synchronization sidecars may exist in users/.locks)."""
     s = space()
     if not SPACE_RE.match(s):
         raise ValueError("invalid user space")
@@ -131,22 +133,80 @@ def atomic_write(path: Path, data: bytes | str):
         tmp.unlink(missing_ok=True)
 
 
-_HELD = threading.local()          # lock files this thread holds: {path: depth}
-LOCK_STALE_S = 120.0
+_HELD = threading.local()  # canonical lock path -> recursion depth in this thread
+_OPEN_LOCK_FDS = set()
+
+
+def _after_fork():
+    # A forked child must not inherit the parent's reentrancy or keep its
+    # advisory locks alive. Closing the child's descriptor does not unlock
+    # the parent's open file description.
+    global _HELD
+    for fd in tuple(_OPEN_LOCK_FDS):
+        with contextlib.suppress(OSError):
+            os.close(fd)
+    _OPEN_LOCK_FDS.clear()
+    _HELD = threading.local()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork)
+
+
+def lock_file(path: Path) -> Path:
+    """Stable lock inode, outside any private folder that restore may replace.
+    Never unlink a sidecar, even when idle: a waiter may already have it open.
+    All participants must run the same locking protocol (restart on upgrade).
+    """
+    path, users = _canonical(path), _canonical(root())
+    directory = users / ".locks" if path.is_relative_to(users) else path.parent / ".locks"
+    key = hashlib.sha256(str(path).encode()).hexdigest()
+    return directory / key
+
+
+def _canonical(p) -> Path:
+    """Absolute, case-normalised path WITHOUT touching the disk. Path.resolve()
+    must not be used here: on Windows it can return the extended-length
+    (\\\\?\\) form of a path while a folder on it is being created, which would
+    give two threads two different lock files for the same path (no mutual
+    exclusion)."""
+    s = os.path.normcase(os.path.abspath(str(p)))
+    if s.startswith("\\\\?\\"):
+        s = s[4:]
+    return Path(s)
+
+
+def _try_lock(fd):
+    if os.name == "nt":
+        import msvcrt
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _unlock(fd):
+    if os.name == "nt":
+        import msvcrt
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_UN)
 
 
 @contextlib.contextmanager
 def locked(path: Path, timeout: float = 5.0):
-    """An exclusive lock file next to `path`, for a whole read-modify-write.
-    Works across threads and processes (O_CREAT | O_EXCL); re-entrant in the
-    thread that holds it, so an operation made of smaller locked steps (a
-    restore saving watchlists) holds it once. A lock not refreshed for
-    LOCK_STALE_S (its holder died) is taken over. TimeoutError when busy."""
-    lock = path.with_name(path.name + ".lock")
+    """Reentrant exclusive OS lock for threads/processes on one local filesystem.
+    Ownership lasts until release/descriptor close, not a timestamp or lease.
+    The OS releases a dead process's lock. Windows uses a one-byte range lock.
+    """
+    lock = lock_file(path)
+    key = str(lock)
     held = getattr(_HELD, "d", None)
     if held is None:
         held = _HELD.d = {}
-    key = str(lock)
     if held.get(key):
         held[key] += 1
         try:
@@ -155,44 +215,73 @@ def locked(path: Path, timeout: float = 5.0):
             held[key] -= 1
         return
     lock.parent.mkdir(parents=True, exist_ok=True)
-    t0 = time.monotonic()
-    while True:
-        try:
-            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.close(fd)
-            break
-        except PermissionError:          # Windows: the lock is being deleted -> busy
-            pass
-        except FileExistsError:
-            try:
-                if time.time() - lock.stat().st_mtime > LOCK_STALE_S:
-                    lock.unlink(missing_ok=True)
-                    continue
-            except OSError:
-                continue
-        if time.monotonic() - t0 > timeout:
-            raise TimeoutError(f"{path.name} is busy, try again") from None
-        time.sleep(0.01)
-    held[key] = 1
+    fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
+    _OPEN_LOCK_FDS.add(fd)
+    acquired = False
     try:
+        # Windows range locking can lock beyond EOF; no mutable heartbeat or
+        # file contents are needed on either platform.
+        t0 = time.monotonic()
+        while True:
+            try:
+                _try_lock(fd)
+                acquired = True
+                break
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                    raise
+                if time.monotonic() - t0 >= timeout:
+                    raise TimeoutError(f"{path.name} is busy, try again") from None
+                time.sleep(0.01)
+        held[key] = 1
         yield
     finally:
         held.pop(key, None)
-        lock.unlink(missing_ok=True)
+        try:
+            if acquired:
+                _unlock(fd)
+        finally:
+            _OPEN_LOCK_FDS.discard(fd)
+            os.close(fd)
 
 
-def touch_lock(path: Path):
-    """Keep a long operation's lock from being taken as stale."""
-    with contextlib.suppress(OSError):
-        os.utime(path.with_name(path.name + ".lock"))
+@contextlib.contextmanager
+def user_lock(timeout: float = 10.0, *, recover: bool = True):
+    """One private workspace lock. Reads do not create a user data folder.
+    Lock order: user lock first, then dataset write lock, never the reverse.
+    On the outermost acquisition only, finish recovery of a dead restore
+    before reading/writing private files. Nested steps of a live restore must
+    never try to recover their own transaction.
+    """
+    home = folder()
+    key = str(home)
+    active = getattr(_HELD, "users", None)
+    if active is None:
+        active = _HELD.users = set()
+    if key in active:
+        yield
+        return
+    with locked(home / ".user", timeout):
+        active.add(key)
+        try:
+            if recover and (home / ".restore").exists():
+                import backup
+                backup._recover_locked()
+            yield
+        finally:
+            active.remove(key)
 
 
-def user_lock(timeout: float = 10.0):
-    """The lock of the current user's private data (workspace.json,
-    watchlists, portfolios, imports): every read-modify-write of them, and a
-    restore as a whole, runs under it. Lock order: user lock first, then the
-    lock of one dataset (cache_store), never the reverse."""
-    return locked(folder(create=True) / ".user", timeout)
+def consistent_read(fn):
+    """Guard a private read (or local read-modify-write) against live restore.
+    Composite readers should hold this across their complete snapshot.
+    Never hold it around external downloads or UI rendering.
+    """
+    @functools.wraps(fn)
+    def wrapped(*args, **kwargs):
+        with user_lock(timeout=30):
+            return fn(*args, **kwargs)
+    return wrapped
 
 
 def _read_json(path: Path, fresh: bool = False) -> dict:
@@ -238,6 +327,7 @@ def _path() -> Path:
     return folder() / WORKSPACE
 
 
+@consistent_read
 def load(fresh: bool = False) -> dict:
     """{"assets": {ticker: prefs}, "labels": {ticker: {field: value}}} (read only)."""
     d = _read_json(_path(), fresh)
@@ -312,12 +402,21 @@ def _all_workspaces():
     except OSError:
         return
     for e in dirs:
-        yield e.name, _read_json(Path(e.path) / WORKSPACE)
+        home = Path(e.path)
+        # Cross-workspace scans must not wait for another user's lock while
+        # holding our own. A busy/unfinished workspace is reported as unknown,
+        # never interpreted as an empty membership when deleting shared data.
+        try:
+            with locked(home / ".user", timeout=0):
+                data = None if (home / ".restore" / "COMPLETE").exists() else _read_json(home / WORKSPACE)
+        except (OSError, TimeoutError):
+            data = None
+        yield e.name, data
 
 
 def used_by_anyone(ticker: str) -> bool:
-    """True if any user's personal cache lists the shared history."""
-    return any(ticker in (d.get("assets") or {}) for _, d in _all_workspaces())
+    """A busy workspace might reference the ticker: keep the shared file."""
+    return any(d is None or ticker in (d.get("assets") or {}) for _, d in _all_workspaces())
 
 
 def auto_update_everyone() -> list:
@@ -325,6 +424,8 @@ def auto_update_everyone() -> list:
     (tools/update_cache.py, where users/ persists)."""
     out = set()
     for _, d in _all_workspaces():
+        if d is None:  # skip an actively modified or unrecovered workspace
+            continue
         out |= {t for t, p in (d.get("assets") or {}).items() if p.get("auto_update", True)}
     return sorted(out)
 
@@ -340,16 +441,18 @@ def prune_anonymous(ttl_days: float = ANON_TTL_DAYS, now: float | None = None) -
     for e in entries:
         if e.is_dir() and e.name.startswith("s_") and SPACE_RE.match(e.name):
             try:
-                newest = max([e.stat().st_mtime] + [p.stat().st_mtime
-                                                    for p in Path(e.path).rglob("*")])
-            except OSError:
+                with locked(Path(e.path) / ".user", timeout=0):
+                    newest = max([Path(e.path).stat().st_mtime] + [p.stat().st_mtime
+                                 for p in Path(e.path).rglob("*")])
+                    if now - newest > ttl_days * 86400:
+                        shutil.rmtree(e.path)
+                        n += 1
+            except (OSError, TimeoutError):
                 continue
-            if now - newest > ttl_days * 86400:
-                shutil.rmtree(e.path, ignore_errors=True)
-                n += 1
     return n
 
 
+@consistent_read
 def usage_bytes() -> int:
     """Bytes in the current user's private folder."""
     d = folder()

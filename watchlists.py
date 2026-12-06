@@ -45,6 +45,7 @@ def _clean_name(name) -> str:
     return name
 
 
+@ws.consistent_read
 def _all(fresh: bool = False) -> list:
     """Every watchlist of the current user (dicts, read only; `fresh` reads
     the disk, for a read-modify-write under the user lock)."""

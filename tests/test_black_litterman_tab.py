@@ -113,3 +113,76 @@ def test_markowitz_tab_is_unaffected(bl_app):
     open_tab(bl_app, "Markowitz")
     assert not bl_app.exception
     assert "mk_frontier" not in bl_app.session_state
+
+
+@pytest.mark.parametrize("objective,prefix", [("Target expected return","bl_target_"),
+    ("Target volatility","bl_vol_"), ("Capital Market Line","bl_alpha_")])
+def test_requested_objective_restored_in_the_widget(bl_app,objective,prefix):
+    at=_prior(bl_app)
+    at.button(key="btn_bl_calc").click().run()
+    selector=at.selectbox(key="bl_objective")
+    assert objective in selector.options
+    selector.set_value(objective).run()
+    widget=next(x for x in at.number_input if x.key and x.key.startswith(prefix))
+    import frontier as fr
+    front=at.session_state["bl_result"]["front"]
+    if objective=="Target expected return":
+        target=(front.ok_points[0].ret+front.ok_points[-1].ret)*50
+    elif objective=="Target volatility":
+        target=(front.ok_points[0].vol+front.ok_points[-1].vol)*50
+    else:
+        target=fr.cml_bounds(front)[0]*50
+    widget.set_value(target).run()
+    at.text_input(key="bl_save_name").set_value("Target BL").run()
+    at.button(key="btn_bl_save").click().run()
+    assert not at.exception and not at.error
+    saved=analyses.load_allocation(analyses.find("Target BL"))["settings"]
+    assert saved["bl_objective_parameters"]["value"]==pytest.approx(target/100)
+    at.session_state["_bl_load_settings"]=saved
+    at.run()
+    at.button(key="btn_bl_prior").click().run()
+    at.button(key="btn_bl_calc").click().run()
+    assert not at.exception and not at.error
+    restored=next(x for x in at.number_input if x.key and x.key.startswith(prefix))
+    assert restored.value==pytest.approx(target)
+
+
+def _outdated(at):
+    return any("Prior is outdated" in w.value for w in at.warning)
+
+
+def test_prior_invalidated_when_a_cached_fx_rate_changes(bl_app):
+    import os
+
+    import cache_store as cs
+    at = _prior(bl_app)
+    deps = at.session_state["bl_prior"]["deps"]
+    assert "USDEUR=X" in deps                        # USD titles in a EUR analysis
+    path = cs._read_paths("USDEUR=X")[0]
+    at.run()
+    assert not _outdated(at)
+    st_ = path.stat()
+    os.utime(path, ns=(st_.st_atime_ns, st_.st_mtime_ns + 10**9))   # the rate file is rewritten
+    at.run()
+    assert _outdated(at) and "bl_result" not in at.session_state
+
+
+def test_prior_invalidated_when_saved_reference_weights_change(bl_app):
+    at = _prior(bl_app)
+    at.button(key="btn_bl_calc").click().run()
+    at.text_input(key="bl_save_name").set_value("BL ref").run()
+    at.button(key="btn_bl_save").click().run()
+    stem = analyses.find("BL ref")
+    import bl_settings as bs
+    at.selectbox(key="bl_ref").set_value(bs.REFS[4]).run()
+    at.selectbox(key="bl_saved_ref").set_value(stem).run()
+    at.button(key="btn_bl_prior").click().run()
+    assert not at.exception and not at.error, [e.value for e in at.error]
+    assert not _outdated(at)
+    data = analyses.load_allocation(stem)
+    w = data["weights"]
+    a, b = list(w)[:2]
+    w[a], w[b] = w[a] + 0.1, w[b] - 0.1                 # edited elsewhere, same id
+    analyses.save_allocation("BL ref", data, keep_date=True, _stem=stem)
+    at.run()
+    assert _outdated(at)

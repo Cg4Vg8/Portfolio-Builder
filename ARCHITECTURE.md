@@ -98,14 +98,29 @@ Rules: writes are atomic (temporary file + rename). Every read-modify-write of a
 user's private data — workspace.json (cache list, preferences, labels),
 watchlists (create, add, rename, duplicate, delete), saved portfolios (save,
 import, delete, index), a restore as a whole — runs under **one lock per user**
-(`workspace.user_lock()`, the file `users/<space>/.user.lock`): exclusive across
-threads and processes (`O_CREAT|O_EXCL`), re-entrant in the thread that holds
-it, taken over only when its holder stopped refreshing it for 120 s (a crashed
-process), `TimeoutError` instead of waiting forever. One download of a ticker
-at a time on the server (`cache_store._fetch_lock`): a second session asking
-for it waits and then reads the cache. Lock order: the user lock, then the lock
-of one dataset (Parquet + JSON of a history), never the reverse — no deadlock.
-Reads never create folders, so an anonymous visit leaves nothing on disk.
+(`workspace.user_lock()`): an exclusive operating-system advisory lock (`flock`
+on POSIX, a byte-range lock on Windows), re-entrant in the owner thread. The
+OS releases ownership when the descriptor closes or the process dies. File age
+never determines ownership. Empty stable sidecars live in `users/.locks/` (or
+the shared cache's `.locks/`); do not remove them while any application process
+may be using them. Stop/restart all local processes on upgrading from the old
+lock protocol. Locks coordinate processes on the same supported local file
+system, not distributed hosts. Reading creates no personal data folder, but
+may create an empty lock sidecar. A timeout is reported rather than bypassing
+an active lock. A ticker fetch lock is held during the provider request;
+workspace locks are held only for local operations, not the network request.
+The order is fetch lock (when fetching), user lock (when accessing private
+state), then dataset write lock. Restore does not fetch. Cross-workspace
+housekeeping skips busy workspaces and conservatively keeps shared files when
+membership cannot be read safely.
+
+Private readers use the same user lock as restore; composite operations such
+as catalog status, cache overview, return-panel construction and backup export
+hold it over their local snapshot. Recovery runs before the next guarded
+read or write after an interrupted restore. This isolates those operations
+from partial restore writes; it does not freeze all data across independent UI
+requests, network operations or shared-market updates. No financial formula or
+ordinary download algorithm is changed by the synchronization fix.
 Saved portfolios are files named by a random id (`pf_` + 12 hex digits) with an
 index `_index.json`; names are free text and never become file names. Files of
 earlier versions keep their slug as id; a portfolio that an earlier version
@@ -133,7 +148,8 @@ files, 300 MB expanded and a 100:1 ratio per large member — and one invalid it
 refuses the backup; (2) under the user lock the private folder is copied to
 `users/<space>/.restore/` and marked complete; (3) the items are written; on any
 error the copy is put back byte for byte, and a restore interrupted by a crash
-is rolled back at the next app run (`backup.recover()`); an incomplete copy is
+is rolled back before the next guarded private access (also at app startup
+via `backup.recover()`); an incomplete copy is
 discarded without touching the data. With *Replace* off nothing existing is
 overwritten or deleted (names compared ignoring case: "name (restored)",
 "name (restored 2)"…; portfolios "name (2)"…; existing preferences, labels and
