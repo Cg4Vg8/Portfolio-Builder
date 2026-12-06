@@ -40,7 +40,7 @@ def fx_needs(currencies) -> dict:
     return out
 
 
-def _catalog_block(start, end, period: str):
+def _catalog_block(start, end, period: str, search_text=None):
     """Browse the catalog (metadata only), select instruments, add them to my
     cache (from the shared storage when possible, else downloaded) or to a
     watchlist."""
@@ -48,7 +48,7 @@ def _catalog_block(start, end, period: str):
     from ui import PICK_FILTERS, pick
     cat = catalog.with_status(start=start, end=end).rename(columns={"Type": "Asset class"})
     filters = tuple("Asset class" if f == "Type" else f for f in PICK_FILTERS)
-    picked = pick(cat, "cat", filters=filters)
+    picked = pick(cat, "cat", filters=filters, search_text=search_text)
     need = []
     if picked:
         info = cat.set_index("Ticker").loc[picked]
@@ -77,10 +77,11 @@ def _catalog_block(start, end, period: str):
 def render():
     from ui import add_to_watchlist, coverage_input
     with st.expander("📚 Asset catalog — browse, select, add to my cache", expanded=True):
-        c1, _ = st.columns([1, 1])
-        with c1:
+        c1, c2 = st.columns([1, 1])
+        search = c1.text_input("Search ticker or name", key="cat_text")
+        with c2:
             period, start, end = coverage_input("cat_cov")
-        picked, need = _catalog_block(start, end, period)
+        picked, need = _catalog_block(start, end, period, search_text=search)
         st.checkbox(
             "Show charts and detailed information after download/import", value=False,
             key="cat_show_details",

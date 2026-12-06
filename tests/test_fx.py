@@ -67,3 +67,22 @@ def test_convert_prices_uses_inverse_when_direct_missing():
     eurusd = pd.Series([1.1, 1.1, 1.1], index=idx)
     out, info = fx.convert_prices(prices, {"US": "USD"}, "EUR", {"EURUSD=X": eurusd}.get)
     assert np.allclose(out["US"], prices["US"] / 1.1) and info.loc["US", "FX rate"] == "1/EURUSD=X"
+
+
+def test_inverse_and_cross_overflow_are_not_valid_rates():
+    idx = pd.bdate_range('2024-01-01', periods=2)
+    tiny = pd.Series([1e-320, 1e-320], index=idx)
+    s, _ = fx.resolve_rate('USD', 'EUR', {'EURUSD=X': tiny}.get)
+    assert s is None
+    huge = pd.Series([1e200, 1e200], index=idx)
+    s, _ = fx.resolve_rate('CHF', 'EUR', {'CHFUSD=X': huge, 'USDEUR=X': huge}.get)
+    assert s is None
+
+
+def test_conversion_arithmetic_overflow_is_rejected():
+    idx = pd.bdate_range('2024-01-01', periods=2)
+    px = pd.DataFrame({'A': [1e200, 1e200]}, index=idx)
+    rate = pd.Series([1e200, 1e200], index=idx)
+    out, info = fx.convert_prices(px, {'A':'USD'}, 'EUR', {'USDEUR=X':rate}.get)
+    assert not np.isinf(out.to_numpy()).any()
+    assert not info.loc['A','In base']

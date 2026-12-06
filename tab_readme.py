@@ -54,7 +54,7 @@ PORTFOLIO OPTIMIZER
 │   ├── B. Assets: one table of the catalog
 │   │   (ticker · name · currency · cache)
 │   ├── C. 💾 Save · ✏️ Rename · 🗑️ Delete · ⬇️ Download missing data
-│   │   · 📊 Open in Markowitz
+│   │   · 📊 Open in Markowitz or Black-Litterman
 │   └── ⇅ Import / export (JSON · CSV)
 │
 ├── 📊 MARKOWITZ OPTIMIZATION
@@ -95,6 +95,14 @@ PORTFOLIO OPTIMIZER
 │   │   └── In % and in the analysis currency · loss distribution
 │   └── Save portfolio (name · 💾 Save) → Saved portfolios
 │
+├── 📈 BLACK-LITTERMAN OPTIMIZATION
+│   ├── Select assets, dates, currency and risk-free rate
+│   ├── Six reference portfolio methods and four calibrations
+│   ├── Calculate market-implied returns
+│   ├── Textbook views / global confidence or Bayesian views
+│   ├── Independent final constraints · Calculate portfolio
+│   └── Frontier, weights, historical risk and saved results
+│
 ├── 💼 SAVED PORTFOLIOS
 │   ├── For each saved portfolio (read only when its panel is opened)
 │   │   ├── Original saved results: return · volatility · Sharpe
@@ -111,7 +119,8 @@ PORTFOLIO OPTIMIZER
     ├── 3. Adj Close — backward adjustment
     ├── 4. Cache — how it works
     ├── 5. Watchlists — how it works
-    └── 6. Markowitz optimization — how it works
+    ├── 6. Markowitz optimization — how it works
+    └── 7. Black-Litterman — methodology
 """
 
 
@@ -132,6 +141,7 @@ def render():
    what survives a restart
 6. [📊 Markowitz optimization — how it works](#readme-markowitz) — the four
    blocks, returns and currency, estimates, the long-only frontier, checks, caveats
+7. [Black-Litterman — methodology](#readme-bl)
 """
     )
     st.subheader("🗺️ Map of the app", anchor="readme-map")
@@ -142,7 +152,7 @@ def render():
     st.subheader("🔎 Catalog — how it works", anchor="readme-download")
     st.markdown(
         """
-**The catalog.** The app knows 240 instruments (`catalog/assets.csv`: ticker,
+**The catalog.** The app knows 239 instruments (`catalog/assets.csv`: ticker,
 name, type, index, sector, industry, country, exchange, currency, first date).
 The table is filtered on these metadata only: browsing never reads a price
 history nor contacts a provider. The filters (Index, Country, Sector,
@@ -704,3 +714,12 @@ borrow cost — 10: 0.03 / 0.01 s, 50: 0.32 / 0.04 s, 100: 2.0 / 0.2 s,
 180: 5.9 / 1.0 s.
 """
     )
+
+    st.divider()
+    st.subheader("Black-Litterman — methodology", anchor="readme-bl")
+    from pathlib import Path
+    st.markdown(Path(__file__).with_name("BLACK_LITTERMAN.md").read_text(encoding="utf-8"))
+    st.latex(r"\Pi=\lambda\Sigma w_{ref},\quad \mu_0=\Pi+r_f\mathbf{1}")
+    st.latex(r"T_{ij}=\frac{\Sigma_{ij}}{\Sigma_{jj}},\quad \mu_{final}=\mu_0+\gamma T d")
+    st.latex(r"\mu_{BL}=\mu_0+CP^T(PCP^T+\Omega)^{-1}(Q-P\Pi)")
+    st.latex(r"C=\tau\Sigma,\quad \Sigma_{pred}=\Sigma+C-CP^T(PCP^T+\Omega)^{-1}PC")

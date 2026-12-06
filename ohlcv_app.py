@@ -18,16 +18,17 @@ efficient frontier of the titles you choose. See the **README** tab for details
 and formulas.
 """
 TAB_LABELS = ["🔎 Catalog", "🗂️ Cache", "⭐ Watchlists", "📊 Markowitz optimization",
-              "💼 Saved portfolios", "📖 README"]
+              "📈 Black-Litterman optimization", "💼 Saved portfolios", "📖 README"]
 MARKOWITZ = TAB_LABELS[3]
+BLACK_LITTERMAN = TAB_LABELS[4]
 
 # Widgets of a tab that is not open are not rendered, and Streamlit forgets the
 # state of widgets not rendered in a run. Re-assigning their values at the top of
 # every run keeps them (selections, dates, currency, risk-free rate, filters...).
 # Buttons, download buttons, file uploaders and editors cannot be set: excluded.
 _KEEP_PREFIXES = ("mk_", "cache_", "single_", "multi_text", "info_autosave_", "cat_", "pf_",
-                  "wl_")
-_NOT_SETTABLE = ("btn_", "dl_", "mk_dl_", "info_editor_", "imp_", "mk_limits_editor")
+                  "wl_", "bl_")
+_NOT_SETTABLE = ("btn_", "dl_", "mk_dl_", "info_editor_", "imp_", "mk_limits_editor", "bl_limits_editor", "bl_ref_editor", "bl_view_editor")
 
 
 def _keep_widget_state():
@@ -93,7 +94,7 @@ st.title("📊 Portfolio Optimizer")
 st.write(
     "Build and test investment portfolios from market data. Download prices from Yahoo "
     "Finance (or import your own CSV histories): they are kept in a local cache and "
-    "updated only when a new trading day is available. Then compute the **Markowitz "
+    "updated only when a new trading day is available. Then compute the **Markowitz or Black-Litterman "
     "efficient frontier** of the titles you choose: the least risky portfolio, how much "
     "more risk a higher estimated return requires, and the optimal (maximum Sharpe ratio) "
     "portfolio for the risk-free rate."
@@ -116,16 +117,20 @@ elif tabs[1].open:
 elif tabs[2].open:
     with tabs[2]:
         import tab_watchlists
-        tab_watchlists.render(MARKOWITZ)
+        tab_watchlists.render(MARKOWITZ, BLACK_LITTERMAN)
 elif tabs[3].open:
     with tabs[3]:
         import optimizer_tab
         optimizer_tab.render()
 elif tabs[4].open:
     with tabs[4]:
-        import tab_saved
-        tab_saved.render(MARKOWITZ)
+        import tab_black_litterman
+        tab_black_litterman.render()
 elif tabs[5].open:
     with tabs[5]:
+        import tab_saved
+        tab_saved.render(MARKOWITZ, BLACK_LITTERMAN)
+elif tabs[6].open:
+    with tabs[6]:
         import tab_readme
         tab_readme.render()

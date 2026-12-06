@@ -78,7 +78,7 @@ def _import_export(name: str | None):
                 st.error(f"Not imported: {e}")
 
 
-def render(markowitz_label: str):
+def render(markowitz_label: str, bl_label=None):
     st.write("### Watchlists")
     st.caption("A watchlist is a named group of instruments (references only: no prices, "
                "so it can list instruments not downloaded yet). It is the universe you "
@@ -146,6 +146,11 @@ def render(markowitz_label: str):
         import optimizer_tab
         optimizer_tab.set_universe(sel, source=f"watchlist '{name}'")
         st.session_state["_goto_tab"] = markowitz_label
+        st.rerun()
+    if bl_label and a.button(f"Open in Black-Litterman ({len(sel)})", key="btn_wl_to_bl",
+                             disabled=not sel, width="content"):
+        st.session_state["_bl_load_assets"] = list(sel)
+        st.session_state["_goto_tab"] = bl_label
         st.rerun()
     if changed:
         st.caption("Unsaved changes: press 💾 Save to keep them.")

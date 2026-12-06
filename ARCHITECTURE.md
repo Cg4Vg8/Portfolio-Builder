@@ -152,6 +152,10 @@ behind the same three calls); shared public histories stay in `cache/` and are
 re-downloaded on demand. Needs the owner's choice of provider and credentials in
 Streamlit secrets — not introduced without authorisation.
 
+## 4b. Black-Litterman tab
+
+`black_litterman.py` is a pure NumPy estimation layer. `tab_black_litterman.py` is dispatched lazily and uses the existing price panel, rate and constraint controls, solver, risk and allocation. State keys use `bl_` independently of `mk_`. Public historical data remains in the existing cache; fetched capitalization inputs are session-local (never shared). Saved results use the existing private portfolio storage. Saved results store the inputs (`settings.bl_inputs`) so they can be reopened in the form. Method: `BLACK_LITTERMAN.md`; validation: `LOCAL_VALIDATION.md`.
+
 ## 5. Automatic updates
 
 * **Core data** — the 8 series of `indices.core_tickers()` (5 exchange rates, 3

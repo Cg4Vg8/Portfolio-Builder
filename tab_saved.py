@@ -18,7 +18,7 @@ def _num(data, key, fmt):              # files from older versions may lack a fi
     return fmt.format(v) if isinstance(v, (int, float)) else "-"
 
 
-def _show(stem: str, markowitz_label: str):
+def _show(stem: str, markowitz_label: str, bl_label=None):
     try:
         data = analyses.load_allocation(stem)
     except Exception as e:                                           # noqa: BLE001
@@ -26,7 +26,9 @@ def _show(stem: str, markowitz_label: str):
         return
     title = data.get("name", stem)
     fname = re.sub(r"[^\w-]+", "_", str(title)).strip("_")[:60] or "portfolio"   # download name
-    st.markdown(f"**Original saved results** — {data.get('objective', '-')}")
+    model = ("Black-Litterman · " if data.get("optimization_model") == "Black-Litterman"
+             else "")
+    st.markdown(f"**Original saved results** — {model}{data.get('objective', '-')}")
     metric_row([("Expected return", _num(data, "expected_return", "{:.2%}")),
                 ("Volatility", _num(data, "volatility", "{:.2%}")),
                 ("Sharpe", _num(data, "sharpe", "{:.2f}"))])
@@ -51,7 +53,13 @@ def _show(stem: str, markowitz_label: str):
         st.caption(f"Capital {a['capital']:,.2f} · invested {a['invested']:,.2f} · "
                    f"costs {a['costs']:,.2f} · remaining cash {a['remaining_cash']:,.2f} "
                    f"({a['mode']} shares)")
-    st.caption("These are the results as saved: updates of the market data never change "
+    is_bl = data.get("optimization_model") == "Black-Litterman"
+    if is_bl:
+        st.caption("Black-Litterman: the results as saved, with every assumption (JSON export). "
+                   "*Open in Black-Litterman* puts the universe, the settings and the views "
+                   "back in the form; calculate again to update them on the current data.")
+    else:
+        st.caption("These are the results as saved: updates of the market data never change "
                "them. *Recalculate* opens the Markowitz tab with the same settings and "
                "computes the frontier again on the current data — the numbers can differ "
                "if prices were updated or corrected (exact reproduction is not guaranteed).")
@@ -62,11 +70,16 @@ def _show(stem: str, markowitz_label: str):
     c.download_button("⬇️ Portfolio (JSON)", data=analyses.export_json([stem]),
                          file_name=f"{fname}.json", mime="application/json",
                          key=f"dl_json_{stem}", width="content")
-    if c.button("🔁 Recalculate using current data", key=f"btn_load_{stem}",
+    if c.button("Open in Black-Litterman" if is_bl else "🔁 Recalculate using current data", key=f"btn_load_{stem}",
                    disabled=not data.get("settings"), width="content",
-                   help="Opens the Markowitz tab with the saved assets, period, currency, "
+                   help="Opens Black-Litterman with the saved universe, settings and views." if is_bl else
+                        "Opens the Markowitz tab with the saved assets, period, currency, "
                         "risk-free choice and limits, and recalculates; the saved point is "
                         "selected again. This file is not changed."):
+        if is_bl:
+            st.session_state["_bl_load_settings"] = data["settings"]
+            st.session_state["_goto_tab"] = bl_label
+            st.rerun()
         st.session_state["_mk_load"] = {
             "settings": data["settings"], "name": title,
             "target": ({"alpha": data.get("alpha"), "ret": data.get("expected_return")}
@@ -109,11 +122,11 @@ def _import_export(stems: list):
             st.error("Not imported — " + e)
 
 
-def render(markowitz_label: str):
+def render(markowitz_label: str, bl_label=None):
     st.write("### Saved portfolios")
     stems = analyses.list_allocations()
     if not stems:
-        st.info("No saved portfolio: save one at the end of the Markowitz optimization tab, "
+        st.info("No saved portfolio: save one at the end of an optimization tab, "
                 "or import a JSON file below.")
     else:
         st.caption(f"**{len(stems)}** saved, private to you. On Streamlit Community Cloud "
@@ -127,5 +140,5 @@ def render(markowitz_label: str):
                           on_change="rerun")
         if exp.open:                       # the file is read only when opened
             with exp:
-                _show(stem, markowitz_label)
+                _show(stem, markowitz_label, bl_label)
     _import_export(stems)

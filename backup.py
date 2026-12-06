@@ -394,19 +394,22 @@ def _apply(cfg, frames, portfolios, replace) -> dict:
     import watchlists as wl
     rep = {"watchlists": [], "portfolios": [], "imported": [], "skipped": [], "renamed": []}
     have_imp = set(cs.private_tickers())
+    have_public = set(ws.assets()) - have_imp
+    skipped_imports = set()
     for t, df in frames.items():
         if cs.is_core(t):                       # never replaces an official series
             rep["skipped"].append(f"import {t} (official core series of the app: not "
                                   "replaced; import it under another name)")
             continue
-        if t in have_imp and not replace:
-            rep["skipped"].append(f"import {t} (you already have one: kept)")
+        if not replace and (t in have_imp or t in have_public):
+            rep["skipped"].append(f"import {t} (existing private import or public asset: kept)")
+            skipped_imports.add(t)
             continue
         cs.save_imported(t, df)
         rep["imported"].append(t)
         ws.touch_lock(ws.folder() / ".user")
     assets = {t: p for t, p in cfg.get("assets", {}).items() if t not in frames}
-    labels = cfg.get("labels", {})
+    labels = {t: v for t, v in cfg.get("labels", {}).items() if t not in skipped_imports}
 
     def merge(d):
         now = dt.date.today().isoformat()

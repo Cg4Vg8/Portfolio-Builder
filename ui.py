@@ -451,7 +451,7 @@ def _add_selection(key: str, tickers):
 
 
 def pick(df: pd.DataFrame, key: str, filters=PICK_FILTERS, initial=None,
-         height: int = 300, label: str = "selected", columns=None) -> list:
+         height: int = 300, label: str = "selected", columns=None, search_text=None) -> list:
     """The asset selection table: search (ticker or name), multiselect filters
     on the given columns (empty by default = no restriction; any of the values
     within a filter, all the filters together), a Select tick per row, *Select all filtered* (the
@@ -464,7 +464,8 @@ def pick(df: pd.DataFrame, key: str, filters=PICK_FILTERS, initial=None,
     if key + "_sel" not in ss:
         set_selection(key, initial or [])
     cols = [c for c in filters if c in df.columns]
-    text = st.text_input("Search ticker or name", key=key + "_text")
+    text = (st.text_input("Search ticker or name", key=key + "_text")
+            if search_text is None else search_text)
     chosen = {}
     # three filters a row (stacked on phones): wide enough for the chosen values
     grid = [g for _ in range(0, len(cols), 3) for g in st.columns(3)]

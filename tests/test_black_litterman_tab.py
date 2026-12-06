@@ -1,0 +1,115 @@
+"""UI tests of the Black-Litterman tab (AppTest, fake Yahoo: no network)."""
+import json
+
+import numpy as np
+import pytest
+from conftest import open_tab
+from streamlit.testing.v1 import AppTest
+from test_optimizer_tab import APP, load
+
+import analyses
+import backup
+import black_litterman as bl
+
+TITLES = ["AAPL", "MSFT", "ENI.MI"]
+
+
+@pytest.fixture
+def bl_app(yahoo):
+    import cache_store as cs
+    cs.get_data("ESTR")
+    cs.get_data("^IRX")
+    at = AppTest.from_file(APP, default_timeout=300)
+    at.run()
+    load(at, ", ".join(TITLES) + ", USDEUR=X")
+    at.session_state["_bl_load_assets"] = TITLES
+    open_tab(at, "Black-Litterman")
+    assert not at.exception, at.exception
+    return at
+
+
+def _prior(at, method="Textbook — Benninga–Mofkadi"):
+    at.radio(key="bl_method").set_value(method).run()
+    at.selectbox(key="bl_ref").set_value("Equal weighted").run()
+    at.selectbox(key="bl_cal").set_value("Manual market risk aversion").run()
+    at.button(key="btn_bl_prior").click().run()
+    assert not at.exception, at.exception
+    assert not at.error, [e.value for e in at.error]
+    return at
+
+
+@pytest.mark.parametrize("method", ["Textbook — Benninga–Mofkadi",
+                                    "Bayesian — individual confidence"])
+def test_prior_portfolio_and_save(bl_app, method):
+    at = _prior(bl_app, method)
+    at.button(key="btn_bl_calc").click().run()
+    assert not at.exception, at.exception
+    assert not at.error, [e.value for e in at.error]
+    assert any(m.label == "Expected return" for m in at.metric)
+    # no views: the adjusted returns are the prior, mu0 = rf + lambda * S w
+    prior = at.session_state["bl_prior"]
+    mu = at.session_state["bl_result"]["front"].mu.to_numpy()
+    assert np.allclose(mu, prior["prior"], atol=1e-12)
+    rf = at.session_state["bl_result"]["front"].rf
+    assert np.allclose(prior["prior"], bl.prior(prior["S"], prior["w"], 2.5, rf), atol=1e-12)
+    assert np.allclose(prior["w"], 1 / 3)
+    at.text_input(key="bl_save_name").set_value("BL one").run()
+    at.button(key="btn_bl_save").click().run()
+    assert not at.exception and not at.error, [e.value for e in at.error]
+    stem = analyses.find("BL one")
+    data = analyses.load_allocation(stem)
+    assert data["optimization_model"] == "Black-Litterman"
+    assert data["settings"]["bl_model"] == method
+    json.dumps(data, allow_nan=False)
+    # same name again: refused, the first one kept
+    at.button(key="btn_bl_save").click().run()
+    assert at.error and len([s for s in analyses.list_allocations()
+                             if analyses.summary(s)["name"] == "BL one"]) == 1
+
+
+def test_saved_result_reopens_with_its_settings(bl_app):
+    at = _prior(bl_app, "Bayesian — individual confidence")
+    at.number_input(key="bl_tau").set_value(0.1).run()
+    at.button(key="btn_bl_calc").click().run()
+    at.text_input(key="bl_save_name").set_value("BL keep").run()
+    at.button(key="btn_bl_save").click().run()
+    stem = analyses.find("BL keep")
+    saved = analyses.load_allocation(stem)["settings"]
+    assert saved["bl_inputs"]["bl_tau"] == pytest.approx(0.1)
+    # change the form, then reopen the saved portfolio
+    at.radio(key="bl_method").set_value("Textbook — Benninga–Mofkadi").run()
+    at.selectbox(key="bl_ref").set_value("Custom weights").run()
+    at.session_state["_bl_load_assets"] = ["AAPL", "MSFT"]
+    at.run()
+    open_tab(at, "Saved")
+    at.session_state[f"pf_open_{stem}"] = True
+    at.run()
+    assert any("Black-Litterman" in m.value for m in at.markdown)
+    at.button(key=f"btn_load_{stem}").click().run()
+    assert not at.exception, at.exception
+    ss = at.session_state
+    assert ss["bl_method"] == "Bayesian — individual confidence"
+    assert ss["bl_ref"] == "Equal weighted" and ss["bl_cal"] == "Manual market risk aversion"
+    assert ss["bl_lambda"] == pytest.approx(2.5) and ss["bl_tau"] == pytest.approx(0.1)
+    assert sorted(ss["bl_uni_sel"]) == sorted(TITLES)
+    at.button(key="btn_bl_prior").click().run()                     # same inputs: same prior
+    assert np.allclose(at.session_state["bl_prior"]["prior"], saved["bl_prior"], atol=1e-12)
+
+
+def test_saved_bl_portfolio_survives_backup_and_restore(bl_app):
+    at = _prior(bl_app)
+    at.button(key="btn_bl_calc").click().run()
+    at.text_input(key="bl_save_name").set_value("BL backup").run()
+    at.button(key="btn_bl_save").click().run()
+    raw = backup.export_zip({})
+    before = analyses.load_allocation(analyses.find("BL backup"))
+    rep = backup.restore(*backup.parse(raw, "w.zip"))
+    assert rep["portfolios"] == ["BL backup (2)"]
+    after = analyses.load_allocation(analyses.find("BL backup (2)"))
+    assert after["settings"] == before["settings"] and after["weights"] == before["weights"]
+
+
+def test_markowitz_tab_is_unaffected(bl_app):
+    open_tab(bl_app, "Markowitz")
+    assert not bl_app.exception
+    assert "mk_frontier" not in bl_app.session_state

@@ -494,3 +494,33 @@ def test_one_download_per_ticker_when_two_sessions_ask_together(yahoo, monkeypat
     monkeypatch.setattr(cs.yf, "download", slow)
     _parallel(lambda i: cs.get_data("AAPL", add=False), n=4)
     assert [c for c in yahoo.calls if c[0] == "AAPL"] == [("AAPL", "full")]
+
+
+def test_restore_public_ticker_collision_keeps_existing_membership(monkeypatch):
+    ws.add_assets(['AAPL'], auto_update=False, coverage='20 years')
+    monkeypatch.setattr(cs,'private_tickers',lambda:[])
+    monkeypatch.setattr(cs,'shared_tickers',lambda:['AAPL'])
+    def must_not_save(*a, **k):
+        pytest.fail('A private import must not shadow the existing public ticker')
+    monkeypatch.setattr(cs,'save_imported',must_not_save)
+    cfg={'assets':{},'labels':{'AAPL':{'name':'Private import'}},'watchlists':[],'imported':['AAPL']}
+    # Isolate the merge policy, independent of Parquet serialization.
+    result=backup._apply(cfg,{'AAPL':pd.DataFrame({'Close':[1.]})},[],False)
+    assert result['skipped'] and not result['imported']
+    assert ws.assets()['AAPL']['coverage']=='20 years'
+    assert not ws.labels('AAPL')
+
+
+def test_a_real_zip_import_never_shadows_a_public_asset_of_my_cache(yahoo):
+    cs.get_data("AAPL")                                      # public, in my cache
+    df = yahoo.data["AAPL"].loc["2024-01-01":, ["Close"]] * 2
+    buf = _io.BytesIO()
+    df.to_parquet(buf)
+    raw = _zip([("workspace.json", _backup(labels={"AAPL": {"name": "Fake"}}), 0),
+                ("imported/AAPL.parquet", buf.getvalue(), 0)])
+    rep = backup.restore(*backup.parse(raw, "w.zip"))
+    assert rep["imported"] == [] and not cs.is_private("AAPL")
+    assert any("AAPL" in s for s in rep["skipped"])
+    assert cs.asset_info("AAPL")["name"] != "Fake"           # its label not applied either
+    rep2 = backup.restore(*backup.parse(raw, "w.zip"), replace=True)
+    assert rep2["imported"] == ["AAPL"] and cs.is_private("AAPL")

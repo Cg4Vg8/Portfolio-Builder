@@ -81,7 +81,10 @@ def resolve_rate(ccy: str, base: str, load_rate: Callable[[str], pd.Series | Non
             return clean_rate(s), fx_symbol(a, b)
         s = load_rate(fx_symbol(b, a))
         if _ok(s):
-            return 1.0 / clean_rate(s), f"1/{fx_symbol(b, a)}"   # > 0: never 1/0
+            with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+                inv = clean_rate(1.0 / clean_rate(s))
+            if not inv.empty:
+                return inv, f"1/{fx_symbol(b, a)}"
         return None, None
 
     s, how = leg(ccy, base)
@@ -95,8 +98,10 @@ def resolve_rate(ccy: str, base: str, load_rate: Callable[[str], pd.Series | Non
             s2 = s2[~s2.index.duplicated(keep="last")]
             # the USD->base leg on the dates of the first leg: past values only,
             # at most FFILL_DAYS old (no unlimited filling)
-            cross = (s1 * as_of(s2, s1.index)).dropna()
-            return cross, f"{h1} × {h2}"
+            with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+                cross = clean_rate(s1 * as_of(s2, s1.index))
+            if not cross.empty:
+                return cross, f"{h1} × {h2}"
     return None, f"no Yahoo rate for {ccy}→{base} (direct, inverse or via USD)"
 
 
@@ -135,7 +140,13 @@ def convert_prices(prices: pd.DataFrame, currencies: dict, base: str,
                 out[col] = px
                 rows.append((col, ccy, "", f"not converted: {sym}", False))
                 continue
-            conv = px * as_of(rate, px.index)
+            with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+                conv = px * as_of(rate, px.index)
+            bad = conv.notna() & (~np.isfinite(conv) | ((px > 0) & (conv <= 0)))
+            if bad.any():
+                out[col] = conv.mask(bad)
+                rows.append((col, ccy, sym, "invalid arithmetic in currency conversion", False))
+                continue
             out[col] = conv
             lost = int((px.notna() & conv.isna()).sum())
             note = f"converted {ccy} → {base}"

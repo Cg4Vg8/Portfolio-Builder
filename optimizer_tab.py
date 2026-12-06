@@ -334,7 +334,7 @@ def _data_block(titles: list):
                     "previous frontier was discarded. Press **Calculate frontier**.")
 
 
-def _rf_block(base: str, end):
+def _rf_block(base: str, end, prefix="mk"):
     """Risk-free rate: a series available locally (default: the one of the base
     currency, re-selected when the currency changes) or a custom rate. Nothing
     is downloaded here. Returns (RiskFree or None, text, selection, custom %)."""
@@ -342,9 +342,9 @@ def _rf_block(base: str, end):
     choices = {c["key"]: c for c in fr.rf_choices(base, end)}
     default = next((k for k, c in choices.items() if c["default"]), None)
     options = list(choices) + [fr.CUSTOM_RF]
-    if ss.get("mk_rf_base") != base or ss.get("mk_rf_sel") not in options + [None]:
-        ss["mk_rf_sel"] = default                 # the base currency's rate (None: none)
-        ss["mk_rf_base"] = base
+    if ss.get(f"{prefix}_rf_base") != base or ss.get(f"{prefix}_rf_sel") not in options + [None]:
+        ss[f"{prefix}_rf_sel"] = default                 # the base currency's rate (None: none)
+        ss[f"{prefix}_rf_base"] = base
 
     def label(k):
         if k == fr.CUSTOM_RF:
@@ -355,14 +355,14 @@ def _rf_block(base: str, end):
         return (f"{c['name']} | {c['currency']} | {val}{asof}"
                 + (" | Default" if c["default"] else ""))
     r1, r2 = st.columns([2, 1.2])
-    sel = r1.selectbox("Risk-free rate", options, key="mk_rf_sel", format_func=label,
+    sel = r1.selectbox("Risk-free rate", options, key=f"{prefix}_rf_sel", format_func=label,
                        index=None, placeholder="Choose a risk-free rate",
                        help="Series available locally, latest value on or before the end "
                             "date (annual effective). Default: the rate of the analysis "
                             "currency. Calculate frontier updates a series older than a week.")
     manual = r2.number_input("Custom rate (% p.a., effective)", value=2.0, step=0.25,
                              min_value=-99.0, max_value=1000.0,
-                             format="%.2f", key="mk_rf", disabled=sel != fr.CUSTOM_RF)
+                             format="%.2f", key=f"{prefix}_rf", disabled=sel != fr.CUSTOM_RF)
     if default is None:
         st.warning(f"No {base} risk-free series with a value on or before the end date is "
                    "available: choose another series or a custom rate.")
@@ -379,18 +379,18 @@ def _rf_block(base: str, end):
     return rf, txt, sel, manual
 
 
-def _limits_block(selected: list):
+def _limits_block(selected: list, prefix="mk"):
     """Weight limits and short selling (appendix A/B). Defaults: 0%-100%, no
     short selling -> None (the original long-only engine)."""
     import constraints as cn
     ss = st.session_state
     with st.expander("Weight limits and short selling", expanded=bool(
-            ss.get("mk_cons_on") or ss.get("mk_short"))):
+            ss.get(f"{prefix}_cons_on") or ss.get(f"{prefix}_short"))):
         c1, c2 = st.columns(2)
-        on = c1.toggle("Enable individual asset constraints", key="mk_cons_on", value=False,
+        on = c1.toggle("Enable individual asset constraints", key=f"{prefix}_cons_on", value=False,
                        help="Minimum and maximum weight of every title (global), with "
                             "per-title exceptions below.")
-        short = c2.toggle("Allow short selling", key="mk_short", value=False,
+        short = c2.toggle("Allow short selling", key=f"{prefix}_short", value=False,
                           help="Negative weights down to the minimum weight, with a maximum "
                                "gross exposure Σ|w|. Short positions are theoretical: "
                                "borrow availability, margin and recalls are not modelled.")
@@ -401,27 +401,27 @@ def _limits_block(selected: list):
         g1, g2, g3, g4 = st.columns(4)
         lo = g1.number_input("Min weight (%)", value=-20.0 if short else 0.0, step=1.0,
                              min_value=-100.0 if short else 0.0, max_value=100.0,
-                             key="mk_lo_s" if short else "mk_lo")
+                             key=f"{prefix}_lo_s" if short else f"{prefix}_lo")
         hi = g2.number_input("Max weight (%)", value=100.0, step=1.0, min_value=-100.0,
-                             max_value=200.0, key="mk_hi")
+                             max_value=200.0, key=f"{prefix}_hi")
         gross = None
         cost = 0.0
         if short:
             gross = g3.number_input("Max gross exposure Σ|w| (%)", value=150.0, step=5.0,
-                                    min_value=100.0, max_value=500.0, key="mk_gross") / 100
+                                    min_value=100.0, max_value=500.0, key=f"{prefix}_gross") / 100
             cost = g4.number_input("Short borrow cost (% p.a.)", value=0.0, step=0.25,
-                                   min_value=0.0, max_value=50.0, key="mk_borrow",
+                                   min_value=0.0, max_value=50.0, key=f"{prefix}_borrow",
                                    help="Annual cost of the short notional (borrow fee, "
                                         "dividends paid on shorts can be added here); it "
                                         "lowers the expected return of short positions.") / 100
         per = {}
         if on and selected:
-            saved = ss.get("mk_limits_per", {})          # kept across tabs and reruns
+            saved = ss.get(f"{prefix}_limits_per", {})          # kept across tabs and reruns
             base = pd.DataFrame({"Title": selected,
                                  "Min (%)": [saved.get(t, (None, None))[0] for t in selected],
                                  "Max (%)": [saved.get(t, (None, None))[1] for t in selected]})
             ed = st.data_editor(
-                base, key=f"mk_limits_editor_{ss.get('mk_limits_ver', 0)}", hide_index=True,
+                base, key=f"{prefix}_limits_editor_{ss.get(prefix + '_limits_ver', 0)}", hide_index=True,
                 disabled=["Title"], width="stretch", column_config={
                     "Min (%)": st.column_config.NumberColumn(
                         min_value=-100.0 if short else 0.0, max_value=200.0),
@@ -436,7 +436,7 @@ def _limits_block(selected: list):
                 if a is not None or b is not None:
                     per[r["Title"]] = (a / 100 if a is not None else None,
                                        b / 100 if b is not None else None)
-            ss["mk_limits_per"] = {t: v for t, v in keep.items() if v != (None, None)}
+            ss[f"{prefix}_limits_per"] = {t: v for t, v in keep.items() if v != (None, None)}
         lim = cn.make(len(selected), lo / 100, hi / 100, per, list(selected), gross, cost,
                       allow_short=short)
         why = cn.feasibility(lim, selected) if selected else []
@@ -1081,20 +1081,20 @@ def portfolio_daily_returns(R: pd.DataFrame, p, rf: float | None,
     return pd.Series(R.to_numpy(float) @ w + daily / 252.0, index=R.index)
 
 
-def _var_block(res: dict, p, capital: float):
+def _var_block(res: dict, p, capital: float, prefix="mk"):
     """VaR and CVaR of the selected portfolio (historical or parametric normal)."""
     import risk
     from charts import show, var_histogram
     st.subheader("VaR and CVaR")
     base = res["panel"].base
     v1, v2, v3, v4 = st.columns([1.3, 0.8, 0.8, 1.4])
-    method = v1.radio("Method", list(risk.VAR_METHODS.values()), key="mk_var_method",
+    method = v1.radio("Method", list(risk.VAR_METHODS.values()), key=f"{prefix}_var_method",
                       help="Historical: the empirical loss quantile of the sample. Parametric "
                            "normal: from the mean and standard deviation of the daily returns.")
-    conf = v2.selectbox("Confidence", ["90%", "95%", "99%"], index=1, key="mk_var_conf")
+    conf = v2.selectbox("Confidence", ["90%", "95%", "99%"], index=1, key=f"{prefix}_var_conf")
     h = int(v3.number_input("Horizon (days)", min_value=1, max_value=250, value=1, step=1,
-                            key="mk_var_h"))
-    hm_lbl = v4.radio("Multi-day", list(risk.HORIZON_METHODS.values()), key="mk_var_hm",
+                            key=f"{prefix}_var_h"))
+    hm_lbl = v4.radio("Multi-day", list(risk.HORIZON_METHODS.values()), key=f"{prefix}_var_hm",
                       disabled=h == 1)
     meth = next(k for k, v in risk.VAR_METHODS.items() if v == method)
     hm = next(k for k, v in risk.HORIZON_METHODS.items() if v == hm_lbl)

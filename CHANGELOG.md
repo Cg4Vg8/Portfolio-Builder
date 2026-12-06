@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-12-06 — Black-Litterman optimization
+
+- New tab **📈 Black-Litterman optimization** (lazy, like every tab; its own `bl_`
+  state, independent of Markowitz): reference portfolio (market capitalization,
+  historical Max Sharpe, GMV, equal, saved, custom), four calibrations of the
+  risk aversion (reference return, manual, external benchmark such as the ACWI
+  ETF proxy, anchor asset), textbook views (Benninga–Mofkadi, target or additive,
+  global confidence) or Bayesian views (absolute, relative, group, individual
+  confidence, τ, historical or posterior-predictive covariance). The posterior
+  goes to the existing frontier engine, constraints, VaR/CVaR and allocation.
+  Nothing is downloaded unless asked (capitalizations, benchmark).
+- `black_litterman.py`: pure NumPy estimators; checked against the worked
+  examples of `BLACK_LITTERMAN.md` and an independent implementation of the
+  Bayesian posterior.
+- Saved Black-Litterman portfolios keep every assumption; *Open in
+  Black-Litterman* (Saved portfolios tab) puts the universe, every input and
+  the views back in the form. They are part of Workspace Backup & Restore.
+- Watchlists: *Open in Black-Litterman*. Catalog: search box next to the
+  coverage. FX: a conversion that overflows or turns a price non-positive is
+  refused. Restore with *Replace* off does not import a CSV history over a
+  public instrument of my cache (nor its labels).
+- Tests: `tests/test_black_litterman.py` (engine), `tests/test_black_litterman_tab.py`
+  (AppTest: both methods, save, reopen with the settings, backup round trip,
+  Markowitz unaffected), FX overflow and restore collision cases.
+
 ## 2026-12-06 — Stability release: correctness, data integrity, reliability
 
 A stability release, not a feature update. Each bug below was first reproduced
