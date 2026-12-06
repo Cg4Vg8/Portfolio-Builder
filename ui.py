@@ -32,7 +32,7 @@ DATE_FMT, TIME_FMT = "%Y-%m-%d", "%Y-%m-%d %H:%M"
 # instead (same font size). Captions are drawn at 60% opacity, 3.9:1 on the light
 # theme (below the 4.5:1 of WCAG AA): 80% gives 7.2:1 there (10:1 on the dark
 # theme, measured) and still reads as secondary text. The chosen values of a
-# multiselect (e.g. Market groups) sit on one scrolling line, the first ones
+# multiselect (e.g. the Index filter) sit on one scrolling line, the first ones
 # hidden behind a fade: they wrap onto more lines instead. The only CSS of the
 # app, with the hidden "200MB per file" hint under the file uploaders.
 _WRAP = ", ".join(f'[data-testid="{t}"] [data-testid="stMarkdownContainer"]{p}'
@@ -434,7 +434,8 @@ def _add_selection(key: str, tickers):
 def pick(df: pd.DataFrame, key: str, filters=PICK_FILTERS, initial=None,
          height: int = 300, label: str = "selected", columns=None) -> list:
     """The asset selection table: search (ticker or name), multiselect filters
-    on the given columns, a Select tick per row, *Select all filtered* (the
+    on the given columns (empty by default = no restriction; any of the values
+    within a filter, all the filters together), a Select tick per row, *Select all filtered* (the
     rows matching the filters only) and *Clear selection*. Changing a filter
     keeps the selection. Returns the selection in table order. Works on
     metadata only: nothing is read or downloaded here. `columns`: the columns
@@ -453,11 +454,12 @@ def pick(df: pd.DataFrame, key: str, filters=PICK_FILTERS, initial=None,
         place = row[i + 1] if i < 3 else rest[i - 3]
         if c == "Index":                                 # market groups: union, fixed order
             chosen[c] = place.multiselect(catalog.GROUP_LABEL, catalog.group_options(df[c]),
-                                          key=f"{key}_f_{c}", placeholder="All groups",
+                                          key=f"{key}_f_{c}", placeholder="All",
                                           help=catalog.GROUP_HELP)
             continue
-        opts = sorted(set(df[c].astype(str)) - {""})
-        chosen[c] = place.multiselect(c, opts, key=f"{key}_f_{c}")
+        opts = sorted(set(df[c].astype(str)) - {""})       # empty = no restriction, as
+        chosen[c] = place.multiselect(c, opts, key=f"{key}_f_{c}",   # in the Cache filters
+                                      placeholder="All")
     view = catalog.filter_frame(df, text, **chosen)
     return pick_table(view, df, key, height=height, label=label, columns=columns)
 

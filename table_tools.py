@@ -154,7 +154,7 @@ def column_filters(df: pd.DataFrame, prefix: str, columns: list | None = None,
                 st.session_state[key] = list(dict.fromkeys(
                     g for g in map(indices.group_name, st.session_state[key]) if g in opts))
             chosen = box.multiselect(catalog.GROUP_LABEL, opts, key=key,
-                                     placeholder="All groups", help=catalog.GROUP_HELP,
+                                     placeholder="All", help=catalog.GROUP_HELP,
                                      format_func=lambda x, counts=counts: f"{x} · {counts[x]}")
             if chosen:
                 mask &= catalog.in_groups(s, chosen)

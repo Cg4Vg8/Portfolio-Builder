@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-06 — One Index filter, uniform filters
+
+- The market-group filter is called **Index** again, as its column and as in the
+  Watchlists tab, in Catalog, Cache, Watchlists and Markowitz. No single-choice
+  group selector is left anywhere (*Market group*, *Select entire index*, *Use
+  group*): their session state (`cat_group`, `mk_uni_grp`) is removed when an
+  earlier session is opened.
+- Every selection-table filter (Index, Country, Sector, Currency, Asset class,
+  Cache) is empty by default, shows **All** when empty (as the Cache column
+  filters) and means no restriction; within a filter any of the chosen values
+  (OR), between filters all of them (AND). *Select all filtered* is the only bulk
+  selection; nothing is selected by default.
+- Tests: the examples Index empty + Technology, Index empty + EUR, S&P 100 +
+  DAX 40 + Technology, all filters empty; no single group selector and empty
+  filters in the four tabs; the removed state is dropped.
+
 ## 2026-12-06 — Market groups: multiple choice
 
 - **Market groups** (S&P 100, DAX 40, FTSE MIB, FTSE 100) is one multiple-choice

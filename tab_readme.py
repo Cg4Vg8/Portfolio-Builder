@@ -7,9 +7,10 @@ PORTFOLIO OPTIMIZER
 │
 ├── 🔎 CATALOG
 │   ├── Asset catalog (metadata only, nothing downloaded to browse it)
-│   │   ├── Search · filters: market groups (one, several or
-│   │   │   all; empty = all), country, sector, currency,
-│   │   │   asset class, cache status
+│   │   ├── Search · filters (empty = all; OR within, AND
+│   │   │   between): index (S&P 100, DAX 40, FTSE MIB,
+│   │   │   FTSE 100), country, sector, currency, asset
+│   │   │   class, cache status
 │   │   ├── Status: Not downloaded · Available in shared storage · In my cache
 │   │   │   · Partially available · Stale · Update failed
 │   │   ├── Table with a Select tick (kept across filters)
@@ -143,14 +144,17 @@ def render():
 **The catalog.** The app knows 240 instruments (`catalog/assets.csv`: ticker,
 name, type, index, sector, industry, country, exchange, currency, first date).
 The table is filtered on these metadata only: browsing never reads a price
-history nor contacts a provider. **Market groups** (S&P 100, DAX 40, FTSE MIB,
-FTSE 100) is a multiple choice, the same in Catalog, Cache, Watchlists and
-Markowitz: none chosen = every instrument; one or more = the instruments in any
-of them (an instrument in two groups is listed once); each group can be removed
-on its own, or all at once. A group only filters the table: it selects,
-downloads, adds or computes nothing. Search, filter and tick rows; *Select all
-filtered* adds every row shown, and the selection is kept when the filters
-change. Before downloading
+history nor contacts a provider. The filters (Index, Country, Sector,
+Currency, Asset class, Cache) are empty by default and independent: within a
+filter any of the chosen values (OR), between filters all of them (AND); all
+empty = the whole catalog. **Index** holds the market groups S&P 100, DAX 40,
+FTSE MIB and FTSE 100, the same filter in Catalog, Cache, Watchlists and
+Markowitz: none chosen = no restriction; S&P 100 + DAX 40 + sector Technology =
+the technology stocks of the two indices (an instrument in two groups is listed
+once). Each value can be removed on its own, or all at once. Filters only change
+what is shown: they select, download or compute nothing. Tick rows or press
+*Select all filtered* (the only bulk selection); nothing is selected by default
+and the selection is kept when the filters change. Before downloading
 the tab shows how many are selected, already cached and to download, the
 approximate size and the currencies that the cached exchange rates cannot
 convert. *Download selected* fetches only the missing histories (default 10

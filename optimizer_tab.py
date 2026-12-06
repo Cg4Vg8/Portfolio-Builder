@@ -127,7 +127,7 @@ def _universe_table(titles: list) -> pd.DataFrame:
 
 def _universe_source(titles: list):
     """Fill the selection from a watchlist or a saved analysis (only instruments
-    in the cache; nothing is downloaded). Market groups are a filter of the
+    in the cache; nothing is downloaded). Market groups are the Index filter of the
     table below (then *Select all filtered*)."""
     import watchlists as wl
     from analyses import list_allocations, load_allocation

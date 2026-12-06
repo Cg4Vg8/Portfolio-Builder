@@ -230,8 +230,11 @@ def test_earlier_group_names_in_a_session_are_read_as_the_new_ones(yahoo, wdir):
     app = AppTest.from_file(APP, default_timeout=300)
     app.session_state["cat_f_Index"] = ["FTSE 100 (top 50)", "FTSE MIB 40"]  # before the
     app.session_state["mk_uni_src"] = "Market group"                    # widgets (removed)
+    app.session_state["cat_group"] = "S&P 100"                          # removed selectors:
+    app.session_state["mk_uni_grp"] = "DAX 40"                          # their state goes
     app.run()
     assert not app.exception
+    assert "cat_group" not in app.session_state and "mk_uni_grp" not in app.session_state
     assert app.session_state["cat_f_Index"] == ["FTSE 100", "FTSE MIB"]
     assert app.multiselect(key="cat_f_Index").options == ["S&P 100", "DAX 40", "FTSE MIB",
                                                           "FTSE 100"]

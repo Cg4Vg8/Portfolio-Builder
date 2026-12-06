@@ -90,10 +90,10 @@ def needs_download(ticker: str, status: str) -> bool:
     return False
 
 
-GROUP_LABEL = "Market groups"
-GROUP_HELP = ("Instruments in any of the chosen groups (an instrument in two groups is "
-              "listed once). Empty = no group filter. Choosing a group only filters the "
-              "table: it selects, downloads or computes nothing.")
+GROUP_LABEL = "Index"                 # the market-group filter, as its column
+GROUP_HELP = ("Market groups: S&P 100, DAX 40, FTSE MIB, FTSE 100. Instruments in any "
+              "of the chosen groups (an instrument in two groups is listed once); empty = "
+              "no restriction. A filter only: it selects, downloads or computes nothing.")
 
 
 def group_options(memberships=None) -> list:

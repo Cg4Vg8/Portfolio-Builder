@@ -33,6 +33,8 @@ _NOT_SETTABLE = ("btn_", "dl_", "mk_dl_", "info_editor_", "imp_", "mk_limits_edi
 def _keep_widget_state():
     import indices
     ss = st.session_state
+    for k in ("cat_group", "mk_uni_grp"):               # single-group selectors, removed
+        ss.pop(k, None)
     for k in list(ss.keys()):
         if k.startswith(_KEEP_PREFIXES) and not k.startswith(_NOT_SETTABLE):
             v = ss[k]

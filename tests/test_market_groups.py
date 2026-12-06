@@ -64,7 +64,7 @@ def shown(at, key):
 def test_catalog_groups_filter_only_and_reset(app, yahoo):
     open_tab(app, "Catalog")
     box = app.multiselect(key="cat_f_Index")
-    assert box.label == "Market groups" and box.value == [] and box.options == GROUPS
+    assert box.label == catalog.GROUP_LABEL and box.value == [] and box.options == GROUPS
     total = len(catalog.load())
     assert shown(app, "cat") == (0, total, total)                         # empty: all
     yahoo.calls.clear()
@@ -97,7 +97,7 @@ def test_cache_column_filter_uses_the_same_groups(app, yahoo):
     open_tab(app, "Cache")
     key = "cache_f0_Index"
     box = app.multiselect(key=key)
-    assert box.label == "Market groups"
+    assert box.label == catalog.GROUP_LABEL
     assert [o.split(" · ")[0] for o in box.options] == GROUPS          # "S&P 100 · 2"
 
     def tickers():
@@ -120,7 +120,7 @@ def test_markowitz_starts_empty_and_groups_never_select(app, yahoo):
         cs.get_data(t)
     open_tab(app, "Markowitz")
     assert app.session_state["mk_assets"] == []
-    assert app.multiselect(key="mk_uni_f_Index").label == "Market groups"
+    assert app.multiselect(key="mk_uni_f_Index").label == catalog.GROUP_LABEL
     assert "Market group" not in app.radio(key="mk_uni_src").options
     app.multiselect(key="mk_uni_f_Index").set_value(["S&P 100", "FTSE MIB"]).run()
     assert app.session_state["mk_assets"] == []                          # filter only
@@ -136,8 +136,47 @@ def test_watchlist_editor_has_the_group_filter_and_keeps_the_list(app):
     import watchlists as wl
     wl.save("Mix", ["AAPL", "SAP.DE"])
     open_tab(app, "Watchlists")                                  # the only one: shown
-    boxes = [m for m in app.multiselect if m.label == "Market groups"]
+    boxes = [m for m in app.multiselect if m.label == catalog.GROUP_LABEL]
     assert boxes and boxes[0].options == GROUPS and boxes[0].value == []
     boxes[0].set_value(["DAX 40"]).run()
     assert wl.load("Mix")["tickers"] == ["AAPL", "SAP.DE"]               # unchanged
     assert not app.exception
+
+
+def test_or_within_a_filter_and_between_filters():
+    cat = catalog.load()
+
+    def rows(**f):
+        return catalog.filter_frame(cat, "", **f)
+    assert len(rows()) == len(cat)                                        # all empty: all
+    tech = rows(Sector=["Technology"])
+    assert len(tech) and (tech["Sector"] == "Technology").all()          # Index empty + sector
+    assert set(tech["Ticker"]) == set(cat.loc[cat["Sector"] == "Technology", "Ticker"])
+    eur = rows(Currency=["EUR"])
+    assert set(eur["Ticker"]) == set(cat.loc[cat["Currency"] == "EUR", "Ticker"])
+    both = rows(Index=["S&P 100", "DAX 40"], Sector=["Technology"])     # OR within, AND
+    want = {t for t in set(indices.SP100) | set(indices.DAX40)            # between
+            if t in set(tech["Ticker"])}
+    assert set(both["Ticker"]) == want and len(want) > 1
+    assert {"SAP.DE", "AAPL"} <= want
+
+
+def test_no_single_group_selector_and_empty_filters_in_any_tab(app):
+    import watchlists as wl
+    wl.save("Mix", ["AAPL", "SAP.DE"])
+    for t in ("AAPL", "MSFT"):
+        cs.get_data(t)
+    for tab in ("Catalog", "Cache", "Watchlists", "Markowitz"):
+        open_tab(app, tab)
+        assert not [s for s in app.selectbox
+                    if "group" in s.label.lower() or s.label in ("Index", "Market group")]
+        assert not [b for b in app.button if "entire index" in b.label.lower()
+                    or b.label == "Use group"]
+        assert all(m.value == [] for m in app.multiselect
+                   if m.key and "_f" in m.key), tab                       # filters empty
+    open_tab(app, "Catalog")
+    assert [m.label for m in app.multiselect if m.key and m.key.startswith("cat_f_")] == [
+        "Index", "Country", "Sector", "Currency", "Asset class", "Cache"]
+    assert all(m.placeholder == "All" for m in app.multiselect
+               if m.key and m.key.startswith("cat_f_"))
+    assert not app.session_state["cat_sel"]                               # nothing selected
