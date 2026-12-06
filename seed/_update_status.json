@@ -1,9 +1,24 @@
 {
-  "started": "2026-12-06T10:39:29+01:00",
-  "finished": "2026-12-06T10:39:33+01:00",
-  "duration_s": 4.4,
-  "status": "partial",
+  "started": "2026-12-06T11:51:04+01:00",
+  "finished": "2026-12-06T11:51:07+01:00",
+  "duration_s": 3.0,
+  "status": "ok",
   "updated": [],
+  "up_to_date": [],
+  "market_closed": [
+    "^FTSE",
+    "EURUSD=X",
+    "GBPUSD=X",
+    "GBPEUR=X",
+    "GBPCHF=X",
+    "GBPJPY=X",
+    "ESTR",
+    "^IRX",
+    "SONIA"
+  ],
+  "awaiting": [],
+  "stale": [],
+  "failed": {},
   "unchanged": [
     "^FTSE",
     "EURUSD=X",
@@ -11,14 +26,11 @@
     "GBPEUR=X",
     "GBPCHF=X",
     "GBPJPY=X",
+    "ESTR",
     "^IRX",
     "SONIA"
   ],
-  "stale": [
-    "ESTR"
-  ],
-  "failed": {},
   "next_scheduled": "2026-12-06T16:00+01:00",
-  "last_success": "2026-12-05T00:19:20+01:00",
-  "last_attempt": "2026-12-06T10:39:33+01:00"
+  "last_success": "2026-12-06T11:51:07+01:00",
+  "last_attempt": "2026-12-06T11:51:07+01:00"
 }
