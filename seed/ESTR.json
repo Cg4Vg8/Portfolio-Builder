@@ -6,7 +6,7 @@
   "exchange": "ECB"
  },
  "schema": 3,
- "last_checked": "2026-12-05 09:09:04",
+ "last_checked": "2026-12-06 09:39:33",
  "last_full_download": "2026-12-03 17:33:39",
  "full_download_reason": "new ticker",
  "rows": 1839,
@@ -24,6 +24,6 @@
  ],
  "empty_check": {
   "session": "2026-12-04",
-  "at": "2026-12-05 09:08:59.728719+00:00"
+  "at": "2026-12-06 09:39:31.290811+00:00"
  }
 }
