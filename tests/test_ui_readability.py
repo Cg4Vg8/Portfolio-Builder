@@ -14,6 +14,7 @@ def test_style_wraps_metrics_labels_and_buttons_instead_of_cutting_them():
         assert target in ui.STYLE
     assert "white-space:normal" in ui.STYLE and "text-overflow:clip" in ui.STYLE
     assert "[data-testid='stCaptionContainer']{opacity:.8}" in ui.STYLE  # 7.2:1 on light
+    assert '[data-testid="stMultiSelectTagsContainer"]{flex-wrap:wrap' in ui.STYLE  # chips
 
 
 def test_the_css_lives_only_in_ui():

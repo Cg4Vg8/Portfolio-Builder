@@ -36,9 +36,7 @@ def _keep_widget_state():
     for k in list(ss.keys()):
         if k.startswith(_KEEP_PREFIXES) and not k.startswith(_NOT_SETTABLE):
             v = ss[k]
-            if k in ("cat_group", "mk_uni_grp"):             # earlier group names
-                v = indices.group_name(v)
-            elif k.endswith("_f_Index") and isinstance(v, list):
+            if k.endswith("_f_Index") and isinstance(v, list):    # earlier group names
                 v = list(dict.fromkeys(indices.group_name(x) for x in v))
             ss[k] = v
 

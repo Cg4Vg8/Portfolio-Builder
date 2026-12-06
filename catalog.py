@@ -90,11 +90,37 @@ def needs_download(ticker: str, status: str) -> bool:
     return False
 
 
+GROUP_LABEL = "Market groups"
+GROUP_HELP = ("Instruments in any of the chosen groups (an instrument in two groups is "
+              "listed once). Empty = no group filter. Choosing a group only filters the "
+              "table: it selects, downloads or computes nothing.")
+
+
+def group_options(memberships=None) -> list:
+    """The market groups, in the order of indices.INDICES, then any other
+    membership found in `memberships` (comma-separated texts)."""
+    out = list(indices.INDICES)
+    if memberships is not None:
+        found = {indices.group_name(x.strip()) for v in memberships
+                 for x in str(v).split(",")} - {"", "nan"}
+        out += sorted(found - set(out))
+    return out
+
+
+def in_groups(memberships: pd.Series, groups) -> pd.Series:
+    """Rows belonging to ANY of `groups` (union; earlier group names are read as
+    the current ones). No group = every row."""
+    if not groups:
+        return pd.Series(True, index=memberships.index)
+    want = {indices.group_name(g) for g in groups}
+    return memberships.fillna("").astype(str).map(
+        lambda s: not want.isdisjoint(x.strip() for x in s.split(","))).astype(bool)
+
+
 def filter_frame(df: pd.DataFrame, text: str = "", **equals) -> pd.DataFrame:
     """Rows whose ticker or name contains `text` (case ignored) and whose
-    columns match the chosen values (lists; empty = any). Index matches a
-    membership containing the value (an earlier group name is read as the
-    current one)."""
+    columns match the chosen values (lists; empty = any). Index: the rows in
+    any of the chosen market groups (in_groups)."""
     m = pd.Series(True, index=df.index)
     if text:
         t = text.strip().lower()
@@ -103,8 +129,7 @@ def filter_frame(df: pd.DataFrame, text: str = "", **equals) -> pd.DataFrame:
     for col, values in equals.items():
         if values:
             if col == "Index":
-                v = [indices.group_name(x) for x in values]      # earlier names too
-                m &= df["Index"].apply(lambda s, v=v: any(x in s for x in v))
+                m &= in_groups(df["Index"], values)
             else:
                 m &= df[col].isin(values)
     return df[m]

@@ -144,6 +144,21 @@ def column_filters(df: pd.DataFrame, prefix: str, columns: list | None = None,
             if tuple(rng) != (lo, hi):
                 mask &= s.notna() & (s >= rng[0]) & (s <= rng[1])
                 active.append(f"{c}: {rng[0]:g} → {rng[1]:g}")
+        elif c == "Index":                    # market groups: membership, union
+            import catalog
+            import indices
+            opts = catalog.group_options(s)
+            counts = {g: int(catalog.in_groups(s, [g]).sum()) for g in opts}
+            defaults[key] = []
+            if key in st.session_state:       # earlier group names read as the new ones
+                st.session_state[key] = list(dict.fromkeys(
+                    g for g in map(indices.group_name, st.session_state[key]) if g in opts))
+            chosen = box.multiselect(catalog.GROUP_LABEL, opts, key=key,
+                                     placeholder="All groups", help=catalog.GROUP_HELP,
+                                     format_func=lambda x, counts=counts: f"{x} · {counts[x]}")
+            if chosen:
+                mask &= catalog.in_groups(s, chosen)
+                active.append(f"{catalog.GROUP_LABEL}: " + ", ".join(chosen))
         else:
             vals = _text_values(s)
             counts = vals.value_counts()

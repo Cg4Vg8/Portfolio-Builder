@@ -70,9 +70,10 @@ def test_catalog_scales_to_thousands(monkeypatch, tmp_path):
 
 def test_catalog_tab_group_selection_persists_and_downloads(app, yahoo):
     open_tab(app, "Catalog")
-    app.selectbox(key="cat_group").set_value("S&P 100").run()
-    app.button(key="btn_cat_group").click().run()
-    assert set(indices.SP100) <= app.session_state["cat_sel"]
+    app.multiselect(key="cat_f_Index").set_value(["S&P 100"]).run()
+    assert not app.session_state["cat_sel"]                               # a filter only
+    app.button(key="btn_cat_all").click().run()
+    assert app.session_state["cat_sel"] == set(indices.SP100)
     app.multiselect(key="cat_f_Country").set_value(["Germany"]).run()     # filter: kept
     assert set(indices.SP100) <= app.session_state["cat_sel"]
     app.button(key="btn_cat_clear").click().run()
@@ -212,9 +213,11 @@ def test_markowitz_universe_sources_and_save(app, yahoo, wdir):
     app.multiselect(key="mk_uni_f_Currency").set_value(["USD"]).run()    # filter only:
     assert app.session_state["mk_assets"] == ["ENI.MI", "UNI.MI"]        # selection kept
     assert "mk_frontier" not in app.session_state                       # and no solver run
-    app.radio(key="mk_uni_src").set_value("Market group").run()
-    app.selectbox(key="mk_uni_grp").set_value("S&P 100").run()
-    app.button(key="btn_mk_uni_grp").click().run()
+    app.multiselect(key="mk_uni_f_Currency").set_value([]).run()
+    app.button(key="btn_mk_uni_clear").click().run()
+    app.multiselect(key="mk_uni_f_Index").set_value(["S&P 100"]).run()   # filter only:
+    assert app.session_state["mk_assets"] == []                          # nothing selected
+    app.button(key="btn_mk_uni_all").click().run()                       # explicit
     assert app.session_state["mk_assets"] == ["AAPL", "MSFT"]
     app.text_input(key="mk_uni_wlname").set_value("US pair").run()
     app.button(key="btn_mk_uni_save").click().run()
@@ -222,14 +225,15 @@ def test_markowitz_universe_sources_and_save(app, yahoo, wdir):
 
 
 def test_earlier_group_names_in_a_session_are_read_as_the_new_ones(yahoo, wdir):
+    for t in ("AAPL", "MSFT"):                          # two titles: the source block shows
+        cs.get_data(t)
     app = AppTest.from_file(APP, default_timeout=300)
-    app.session_state["cat_group"] = "FTSE 100 (top 50)"           # set before the widgets
-    app.session_state["cat_f_Index"] = ["FTSE 100 (top 50)", "FTSE MIB 40"]
-    app.session_state["mk_uni_grp"] = "FTSE MIB 40"
+    app.session_state["cat_f_Index"] = ["FTSE 100 (top 50)", "FTSE MIB 40"]  # before the
+    app.session_state["mk_uni_src"] = "Market group"                    # widgets (removed)
     app.run()
     assert not app.exception
-    assert app.session_state["cat_group"] == "FTSE 100"
     assert app.session_state["cat_f_Index"] == ["FTSE 100", "FTSE MIB"]
-    assert app.session_state["mk_uni_grp"] == "FTSE MIB"
-    assert app.selectbox(key="cat_group").options == ["S&P 100", "DAX 40", "FTSE MIB",
-                                                       "FTSE 100"]
+    assert app.multiselect(key="cat_f_Index").options == ["S&P 100", "DAX 40", "FTSE MIB",
+                                                          "FTSE 100"]
+    open_tab(app, "Markowitz")                          # the source runs with its tab
+    assert app.session_state["mk_uni_src"] == "Manual selection"

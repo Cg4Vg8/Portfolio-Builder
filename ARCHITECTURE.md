@@ -4,7 +4,7 @@
 
 | Layer | What it holds | Where | Read when |
 |---|---|---|---|
-| **Asset catalog** | every known instrument, metadata only (ticker, name, type, index, sector, industry, country, exchange, currency, first date) — 239 rows; market groups S&P 100, DAX 40, FTSE MIB, FTSE 100 | `catalog/assets.csv`, `catalog.py` | Catalog tab, Watchlists, Investment Universe (metadata only) |
+| **Asset catalog** | every known instrument, metadata only (ticker, name, type, index, sector, industry, country, exchange, currency, first date) — 239 rows; market groups S&P 100, DAX 40, FTSE MIB, FTSE 100 (one multiple-choice filter everywhere: union, empty = all, `catalog.in_groups`) | `catalog/assets.csv`, `catalog.py` | Catalog tab, Watchlists, Investment Universe (metadata only) |
 | **Shared public histories** | core data shipped read-only, plus every public history downloaded by any user — one physical copy each | `seed/` (core, read-only) + `cache/` (shared) — `cache_store.py` | on demand, column-projected Parquet reads |
 | **Personal workspace** | which shared histories are in *my* cache, my labels, auto-update preferences, my CSV imports, watchlists, saved portfolios, the status of my Update runs | `users/<space>/` — `workspace.py` (resolution, atomic writes, locks), `watchlists.py`, `analyses.py`, `backup.py` | per user, never shared |
 | **Investment universe** | the titles chosen for one optimisation (empty by default) | `st.session_state["mk_assets"]`; reusable as **watchlists** | Markowitz tab |

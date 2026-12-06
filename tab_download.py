@@ -40,25 +40,13 @@ def fx_needs(currencies) -> dict:
     return out
 
 
-def _select_group(group: str):
-    """Callback of *Select entire index*: adds the index to the selection."""
-    import indices
-    from ui import _add_selection
-    _add_selection("cat", indices.INDICES[group])
-
-
 def _catalog_block(start, end, period: str):
     """Browse the catalog (metadata only), select instruments, add them to my
     cache (from the shared storage when possible, else downloaded) or to a
     watchlist."""
     import catalog
-    import indices
     from ui import PICK_FILTERS, pick
     cat = catalog.with_status(start=start, end=end).rename(columns={"Type": "Asset class"})
-    g = ui.flow_row()
-    group = g.selectbox("Market group", list(indices.INDICES), key="cat_group", width=220)
-    g.button("Select entire index", key="btn_cat_group", on_click=_select_group,
-              args=(group,))
     filters = tuple("Asset class" if f == "Type" else f for f in PICK_FILTERS)
     picked = pick(cat, "cat", filters=filters)
     need = []

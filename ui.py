@@ -31,13 +31,20 @@ DATE_FMT, TIME_FMT = "%Y-%m-%d", "%Y-%m-%d %H:%M"
 # "…" when they are wider than their column: here they wrap onto the next line
 # instead (same font size). Captions are drawn at 60% opacity, 3.9:1 on the light
 # theme (below the 4.5:1 of WCAG AA): 80% gives 7.2:1 there (10:1 on the dark
-# theme, measured) and still reads as secondary text. The only CSS of the app, with the hidden "200MB per file" hint
-# under the file uploaders.
+# theme, measured) and still reads as secondary text. The chosen values of a
+# multiselect (e.g. Market groups) sit on one scrolling line, the first ones
+# hidden behind a fade: they wrap onto more lines instead. The only CSS of the
+# app, with the hidden "200MB per file" hint under the file uploaders.
 _WRAP = ", ".join(f'[data-testid="{t}"] [data-testid="stMarkdownContainer"]{p}'
                   for t in ("stMetricValue", "stMetricLabel", "stWidgetLabel")
-                  for p in ("", " p")) + ', button [data-testid="stMarkdownContainer"], '     'button [data-testid="stMarkdownContainer"] p'
+                  for p in ("", " p")) + (', button [data-testid="stMarkdownContainer"], '
+                                          'button [data-testid="stMarkdownContainer"] p')
+_TAGS = '[data-testid="stMultiSelectTagsContainer"]'
 STYLE = (f"<style>{_WRAP}{{white-space:normal;overflow:visible;text-overflow:clip;"
          "overflow-wrap:break-word}"
+         f"{_TAGS}{{flex-wrap:wrap;row-gap:4px;height:auto;overflow:visible;"
+         "-webkit-mask-image:none;mask-image:none}"
+         f'[data-testid="stMultiSelect"] div:has(> {_TAGS}){{height:auto;max-height:none}}'
          "[data-testid='stCaptionContainer']{opacity:.8}"
          "[data-testid='stFileUploaderDropzoneInstructions']{display:none}</style>")
 
@@ -444,8 +451,12 @@ def pick(df: pd.DataFrame, key: str, filters=PICK_FILTERS, initial=None,
     rest = st.columns(max(len(cols) - 3, 1)) if len(cols) > 3 else []
     for i, c in enumerate(cols):
         place = row[i + 1] if i < 3 else rest[i - 3]
-        opts = (sorted({x.strip() for v in df[c] for x in str(v).split(",")} - {""})
-                if c == "Index" else sorted(set(df[c].astype(str)) - {""}))
+        if c == "Index":                                 # market groups: union, fixed order
+            chosen[c] = place.multiselect(catalog.GROUP_LABEL, catalog.group_options(df[c]),
+                                          key=f"{key}_f_{c}", placeholder="All groups",
+                                          help=catalog.GROUP_HELP)
+            continue
+        opts = sorted(set(df[c].astype(str)) - {""})
         chosen[c] = place.multiselect(c, opts, key=f"{key}_f_{c}")
     view = catalog.filter_frame(df, text, **chosen)
     return pick_table(view, df, key, height=height, label=label, columns=columns)

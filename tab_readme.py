@@ -7,8 +7,8 @@ PORTFOLIO OPTIMIZER
 │
 ├── 🔎 CATALOG
 │   ├── Asset catalog (metadata only, nothing downloaded to browse it)
-│   │   ├── Market group · Select whole index
-│   │   ├── Search · filters: index, country, sector, currency,
+│   │   ├── Search · filters: market groups (one, several or
+│   │   │   all; empty = all), country, sector, currency,
 │   │   │   asset class, cache status
 │   │   ├── Status: Not downloaded · Available in shared storage · In my cache
 │   │   │   · Partially available · Stale · Update failed
@@ -59,7 +59,7 @@ PORTFOLIO OPTIMIZER
 │   ├── Data
 │   │   ├── Start date · end date · analysis currency
 │   │   ├── Investment Universe (empty by default)
-│   │   │   ├── Asset selection: Manual · Saved watchlist · Market group
+│   │   │   ├── Asset selection: Manual · Saved watchlist
 │   │   │   │   · Saved portfolio
 │   │   │   ├── Missing data: ⬇️ Download missing data
 │   │   │   │   · Use the available ones only
@@ -143,9 +143,14 @@ def render():
 **The catalog.** The app knows 240 instruments (`catalog/assets.csv`: ticker,
 name, type, index, sector, industry, country, exchange, currency, first date).
 The table is filtered on these metadata only: browsing never reads a price
-history nor contacts a provider. Choose a market group and press *Select whole
-index*, or search and filter and tick rows; *Select all filtered* adds every row
-shown, and the selection is kept when the filters change. Before downloading
+history nor contacts a provider. **Market groups** (S&P 100, DAX 40, FTSE MIB,
+FTSE 100) is a multiple choice, the same in Catalog, Cache, Watchlists and
+Markowitz: none chosen = every instrument; one or more = the instruments in any
+of them (an instrument in two groups is listed once); each group can be removed
+on its own, or all at once. A group only filters the table: it selects,
+downloads, adds or computes nothing. Search, filter and tick rows; *Select all
+filtered* adds every row shown, and the selection is kept when the filters
+change. Before downloading
 the tab shows how many are selected, already cached and to download, the
 approximate size and the currencies that the cached exchange rates cannot
 convert. *Download selected* fetches only the missing histories (default 10
@@ -382,7 +387,8 @@ for a higher estimated return?
 **One page, four blocks**
 1. **Data** — start and end date (default: the last 5 years), the
    **Investment Universe** (empty by default; the cached titles in a filterable
-   table: tick them, or take a watchlist, a market group or a saved portfolio —
+   table: tick them, or filter by market groups and *Select all filtered*, or
+   take a watchlist or a saved portfolio —
    instruments not in your cache are listed, to download or leave out; filters only
    change what is shown, never the selection nor the result; each selected title
    is *eligible* or *excluded* with the reason — incompatible analysis period,

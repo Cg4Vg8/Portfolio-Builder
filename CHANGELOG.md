@@ -1,5 +1,32 @@
 # Changelog
 
+## 2026-12-06 — Market groups: multiple choice
+
+- **Market groups** (S&P 100, DAX 40, FTSE MIB, FTSE 100) is one multiple-choice
+  filter, the same in Catalog, Cache (column filters), Watchlists and Markowitz:
+  none chosen (default) = every instrument of the table; one or more = the
+  instruments in any of them (union; an instrument in two groups is listed
+  once). Each group can be removed with its ×, or all at once; the Cache *Reset*
+  clears it too. Fixed order, the same four options everywhere; earlier group
+  names left in a session are read as the current ones.
+- **A filter only.** Choosing groups selects, downloads, adds to the cache,
+  changes a watchlist or computes nothing. *Select all filtered* selects the rows
+  matching the active filters; the selection is kept when groups are added,
+  removed or cleared. Markowitz still starts with no asset selected.
+- **Single-choice selectors removed**: Catalog *Market group* + *Select entire
+  index* and the Markowitz source *Market group* + *Use group*. The same result:
+  choose the groups, then *Select all filtered*.
+- One implementation: `catalog.group_options` / `catalog.in_groups`, used by the
+  table filter (`ui.pick`, via `catalog.filter_frame`) and by the Cache column
+  filter (`table_tools.column_filters`). The Cache filter now matches membership
+  (before: the exact text of the Index column).
+- Readability: the chosen values of a multiselect wrap onto more lines instead
+  of a single scrolling line where the first ones were hidden (`ui.STYLE`).
+  Checked in the browser at 390 px: four groups on two lines, one removed
+  (231 → 191 instruments), all cleared (239 of 239), nothing selected.
+- Tests: 6 new (`tests/test_market_groups.py`: empty, single, multiple, all,
+  duplicates, removal and reset; Catalog, Cache, Watchlists, Markowitz).
+
 ## 2026-12-06 — Readability and responsive layout
 
 - **Cache metrics cut ("2026-12-…").** Root cause: four fixed `st.columns` per

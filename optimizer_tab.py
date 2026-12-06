@@ -90,8 +90,8 @@ def _apply_pending_load(titles: list):
 
 # --- 1. data -----------------------------------------------------------------------------------
 def set_universe(tickers: list, source: str | None = None, titles=None):
-    """Replace the selection of the Investment Universe (watchlist, market group,
-    saved analysis). The instruments not in my cache are not dropped silently:
+    """Replace the selection of the Investment Universe (watchlist, saved
+    analysis). The instruments not in my cache are not dropped silently:
     they are kept in mk_missing, shown with *Download missing data* / *Use the
     available ones only*, and the calculation waits for that choice."""
     from ui import set_selection
@@ -126,14 +126,15 @@ def _universe_table(titles: list) -> pd.DataFrame:
 
 
 def _universe_source(titles: list):
-    """Fill the selection from a watchlist, a market group or a saved analysis
-    (only instruments in the cache; nothing is downloaded)."""
-    import indices
+    """Fill the selection from a watchlist or a saved analysis (only instruments
+    in the cache; nothing is downloaded). Market groups are a filter of the
+    table below (then *Select all filtered*)."""
     import watchlists as wl
     from analyses import list_allocations, load_allocation
-    src = st.radio("Asset selection", ["Manual selection", "Saved watchlist", "Market group",
-                                       "Saved portfolio"],
-                   key="mk_uni_src", horizontal=True)
+    sources = ["Manual selection", "Saved watchlist", "Saved portfolio"]
+    if st.session_state.get("mk_uni_src") not in (None, *sources):     # earlier versions
+        st.session_state["mk_uni_src"] = "Manual selection"
+    src = st.radio("Asset selection", sources, key="mk_uni_src", horizontal=True)
     if src == "Manual selection":
         return
     c1, c2 = st.columns([2, 1], vertical_alignment="bottom")
@@ -145,11 +146,6 @@ def _universe_source(titles: list):
         c2.button("Use watchlist", key="btn_mk_uni_wl", disabled=name is None,
                   on_click=lambda: set_universe((wl.load(name) or {}).get("tickers", []),
                                                 f"watchlist '{name}'", titles))
-    elif src == "Market group":
-        group = c1.selectbox("Market group", list(indices.INDICES), key="mk_uni_grp")
-        c2.button("Use group", key="btn_mk_uni_grp",
-                  on_click=lambda: set_universe([t for t in indices.INDICES[group]
-                                                 if t in titles], titles=titles))
     else:
         from analyses import summary
         stems = list_allocations()
