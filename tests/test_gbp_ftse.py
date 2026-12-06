@@ -5,6 +5,7 @@ Synthetic data, no network.
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import make_history
 
 import allocation as al
 import cache_store as cs
@@ -23,17 +24,20 @@ def _px(base, seed):
 
 
 def test_universe_lists_are_consistent():
-    top = indices.FTSE100_TOP50
+    top = indices.FTSE100
     assert len(top) == 50 == len(set(top)) and all(t.endswith(".L") for t in top)
     others = set(indices.SP100) | set(indices.DAX40) | set(indices.FTSEMIB40)
     assert not set(top) & others                                   # no duplicates
     core, every = indices.core_tickers(), indices.catalog_tickers()
     assert len(every) == len(set(every)) and set(core) <= set(every) and set(top) <= set(every)
-    assert {"^FTSE", "SONIA", "GBPUSD=X", "GBPEUR=X", "GBPCHF=X", "GBPJPY=X"} <= set(core)
+    assert core == ["EURUSD=X", "GBPUSD=X", "GBPEUR=X", "GBPCHF=X", "GBPJPY=X",
+                    "ESTR", "^IRX", "SONIA"]                       # exactly the 8 core series
+    assert "^FTSE" not in every                                    # no benchmark index
     assert not {"EURGBP=X", "USDEUR=X"} & set(core)                # inverses: derived, not stored
     assert not set(top) & set(core)                                # stocks: on demand only
-    assert indices.membership("AZN.L") == "FTSE 100 (top 50)" and indices.membership("X") == ""
-    assert cs._exchange("^FTSE")[0] == "L"                          # London calendar
+    assert indices.membership("AZN.L") == "FTSE 100" and indices.membership("X") == ""
+    assert list(indices.INDICES) == ["S&P 100", "DAX 40", "FTSE MIB", "FTSE 100"]
+    assert cs._exchange("^FTSE")[0] == "L"          # added by hand: London calendar
 
 
 def test_gbp_pence_are_divided_by_100_once():
@@ -108,8 +112,8 @@ def test_multi_currency_optimization_gbp_base():
 
 def test_daily_update_includes_the_new_instruments(yahoo):
     lst = mu.tickers_to_update()
-    assert not set(indices.FTSE100_TOP50) & set(lst)               # catalog only: not updated
-    assert {"^FTSE", "SONIA", "GBPUSD=X", "GBPJPY=X"} <= set(lst)
+    assert not set(indices.FTSE100) & set(lst)               # catalog only: not updated
+    assert {"SONIA", "GBPUSD=X", "GBPJPY=X"} <= set(lst) and "^FTSE" not in lst
     cs.get_data("AZN.L") if "AZN.L" in yahoo.data else None
     # at 16:00 Rome (15:00 London) today's LSE session is not closed: not expected
     now = pd.Timestamp("2026-12-03 15:00", tz="Europe/London")
@@ -137,3 +141,25 @@ def test_catalog_period_and_extension(yahoo):
     assert pq.ParquetFile(cs._paths("AAPL")[0]).metadata.row_group(0).column(0).compression == "ZSTD"
     cs.set_auto_update("AAPL", False)
     assert "AAPL" not in mu.tickers_to_update()
+
+
+def test_ftse_index_is_no_longer_core_but_can_be_added_by_hand(yahoo):
+    assert not cs.is_core("^FTSE") and "^FTSE" not in cs.seed_tickers()
+    assert "^FTSE" not in mu.tickers_to_update(personal=False)     # workflow: not updated
+    yahoo.data["^FTSE"] = make_history("1984-01-03", cs.expected_last_session("^FTSE"),
+                                       base=1000.0)
+    df, _ = cs.get_data("^FTSE")                                  # Add custom ticker
+    assert df is not None and not df.empty and "^FTSE" in cs.cached_tickers()
+    assert "^FTSE" in mu.tickers_to_update()                      # now a personal series
+    cs.save_imported("^FTSE", df)                                 # not protected as core
+
+
+def test_earlier_group_names_still_select_the_same_components():
+    import catalog
+    cat = catalog.load()
+    for old, new in (("FTSE 100 (top 50)", "FTSE 100"), ("FTSE MIB 40", "FTSE MIB")):
+        assert indices.group_name(old) == new
+        assert set(catalog.filter_frame(cat, "", Index=[old])["Ticker"]) ==             set(catalog.filter_frame(cat, "", Index=[new])["Ticker"]) == set(indices.INDICES[new])
+    assert not cat["Index"].str.contains("top 50|MIB 40").any()
+    assert "^FTSE" not in set(cat["Ticker"])
+    assert len(cat[cat["Ticker"].str.endswith(".L")]) == 50       # UK components kept

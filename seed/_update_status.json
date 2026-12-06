@@ -6,7 +6,6 @@
   "updated": [],
   "up_to_date": [],
   "market_closed": [
-    "^FTSE",
     "EURUSD=X",
     "GBPUSD=X",
     "GBPEUR=X",
@@ -20,7 +19,6 @@
   "stale": [],
   "failed": {},
   "unchanged": [
-    "^FTSE",
     "EURUSD=X",
     "GBPUSD=X",
     "GBPEUR=X",

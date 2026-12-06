@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-06 — Core data and catalog cleanup
+
+- **Core data: 8 series.** Exchange rates EURUSD=X, GBPUSD=X, GBPEUR=X, GBPCHF=X,
+  GBPJPY=X and risk-free rates ESTR, ^IRX, SONIA (`indices.core_tickers()`). `seed/`
+  holds only these (1.3 MB); the daily 16:00 Europe/Rome update covers them plus
+  the symbols of `seed/extra_tickers.txt` (and, locally, the personal assets with
+  automatic updates on).
+- **^FTSE removed** from the seed, the catalog, the protected core list and the
+  automatic update. It is no longer core: it can be added like any symbol with
+  *Add custom ticker* (London calendar kept), imported from CSV, and stays in any
+  watchlist, saved portfolio or personal cache that lists it. Nothing personal is
+  deleted. The FTSE 100 components are unchanged (50 stocks).
+- **Market group names**: S&P 100, DAX 40, FTSE MIB, FTSE 100 (were "FTSE MIB 40"
+  and "FTSE 100 (top 50)") in the catalog, filters, group selectors and docs; same
+  components. An earlier name kept in a session (group selector, Index filter) is
+  read as the new one. `indices.FTSE100_TOP50` is now `indices.FTSE100`.
+- Tests: 3 new (8 core series, ^FTSE downloadable by hand and not core, earlier
+  group names).
+
 ## 2026-12-06 — Hotfix: storage resolution (SONIA shown stale on Streamlit Cloud)
 
 - **Cause**: `_read_paths` chose the Parquet file and the JSON metadata

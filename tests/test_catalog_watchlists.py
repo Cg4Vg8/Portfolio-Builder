@@ -49,10 +49,10 @@ def test_catalog_is_complete_and_metadata_only(monkeypatch):
 
 def test_catalog_filters_and_group():
     cat = catalog.load()
-    uk = catalog.filter_frame(cat, "", Index=["FTSE 100 (top 50)"], Type=["Stock"])
-    assert set(uk["Ticker"]) == set(indices.FTSE100_TOP50)
+    uk = catalog.filter_frame(cat, "", Index=["FTSE 100"], Type=["Stock"])
+    assert set(uk["Ticker"]) == set(indices.FTSE100)
     assert len(catalog.filter_frame(uk, "", Country=["United Kingdom"])) >= 40   # Yahoo domicile
-    assert set(catalog.filter_frame(cat, "", Index=["FTSE MIB 40"])["Ticker"]) == \
+    assert set(catalog.filter_frame(cat, "", Index=["FTSE MIB"])["Ticker"]) == \
         set(indices.FTSEMIB40)
     assert catalog.filter_frame(cat, "apple")["Ticker"].tolist() == ["AAPL"]
     assert len(catalog.filter_frame(cat, "", Currency=["GBp"], Sector=["Energy"])) >= 2
@@ -106,7 +106,7 @@ def test_core_data_are_protected_and_usage_is_reported(yahoo, wdir):
 def test_seed_holds_core_data_only():
     seed = cs.SEED_DIR
     stems = {cs.ticker_of(p.stem) for p in Path(seed).glob("*.parquet")}
-    assert stems == set(indices.core_tickers())
+    assert stems == set(indices.core_tickers()) and len(stems) == 8   # FX + risk-free only
     size = sum(p.stat().st_size for p in Path(seed).iterdir()) / 1e6
     assert size < 5                                                    # MB
     import pyarrow.parquet as pq
@@ -121,7 +121,7 @@ def test_automatic_update_eligibility(yahoo):
     lst = mu.tickers_to_update()
     assert set(indices.core_tickers()) <= set(lst)                     # core: always
     assert {"AAPL", "MSFT"} <= set(lst) and "CSV1" not in lst          # active / imported
-    assert not set(indices.FTSE100_TOP50) & set(lst)                   # catalog only: never
+    assert not set(indices.FTSE100) & set(lst)                   # catalog only: never
     cs.set_auto_update("MSFT", False)
     assert "MSFT" not in mu.tickers_to_update()
     o = cs.cache_overview().set_index("Ticker")
@@ -219,3 +219,17 @@ def test_markowitz_universe_sources_and_save(app, yahoo, wdir):
     app.text_input(key="mk_uni_wlname").set_value("US pair").run()
     app.button(key="btn_mk_uni_save").click().run()
     assert wl.load("US pair")["tickers"] == ["AAPL", "MSFT"]
+
+
+def test_earlier_group_names_in_a_session_are_read_as_the_new_ones(yahoo, wdir):
+    app = AppTest.from_file(APP, default_timeout=300)
+    app.session_state["cat_group"] = "FTSE 100 (top 50)"           # set before the widgets
+    app.session_state["cat_f_Index"] = ["FTSE 100 (top 50)", "FTSE MIB 40"]
+    app.session_state["mk_uni_grp"] = "FTSE MIB 40"
+    app.run()
+    assert not app.exception
+    assert app.session_state["cat_group"] == "FTSE 100"
+    assert app.session_state["cat_f_Index"] == ["FTSE 100", "FTSE MIB"]
+    assert app.session_state["mk_uni_grp"] == "FTSE MIB"
+    assert app.selectbox(key="cat_group").options == ["S&P 100", "DAX 40", "FTSE MIB",
+                                                       "FTSE 100"]

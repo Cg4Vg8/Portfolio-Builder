@@ -31,10 +31,16 @@ _NOT_SETTABLE = ("btn_", "dl_", "mk_dl_", "info_editor_", "imp_", "mk_limits_edi
 
 
 def _keep_widget_state():
+    import indices
     ss = st.session_state
     for k in list(ss.keys()):
         if k.startswith(_KEEP_PREFIXES) and not k.startswith(_NOT_SETTABLE):
-            ss[k] = ss[k]
+            v = ss[k]
+            if k in ("cat_group", "mk_uni_grp"):             # earlier group names
+                v = indices.group_name(v)
+            elif k.endswith("_f_Index") and isinstance(v, list):
+                v = list(dict.fromkeys(indices.group_name(x) for x in v))
+            ss[k] = v
 
 
 @st.cache_resource(ttl=3600, show_spinner=False)

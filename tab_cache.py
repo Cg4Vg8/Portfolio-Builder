@@ -213,7 +213,7 @@ def _market_data_monitor(overview):
             if failed:
                 st.warning("Failed (last valid data kept): " + "; ".join(
                     f"{t} ({why})" for t, why in failed.items()))
-        st.caption("**Core data** (index levels, exchange rates, risk-free rates): updated "
+        st.caption("**Core data** (exchange rates, risk-free rates): updated "
                    "every day at 16:00 Europe/Rome by a scheduled GitHub Actions job, "
                    "independent of this app; closed markets are not requested. **Your "
                    "instruments**: this server has no scheduler and no private persistent "
@@ -245,7 +245,7 @@ def _metrics(overview: pd.DataFrame):
     m[0].metric("Active assets", len(personal),
                 help=f"Personal {int((cat == 'Personal').sum())} · imported "
                      f"{int((cat == 'Imported').sum())}; plus {int((cat == 'Core').sum())} "
-                     "core series (index levels, exchange rates, risk-free rates).")
+                     "core series (exchange rates, risk-free rates).")
     m[1].metric("Historical coverage",
                 f"{personal['Coverage (years)'].median():.1f} y" if len(personal) else "—",
                 help="Median years stored per asset (min "

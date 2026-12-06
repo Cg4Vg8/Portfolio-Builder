@@ -2,7 +2,7 @@
 Local OHLCV cache for Yahoo Finance data.
 
 Storage, same file layout everywhere (<TICKER>.parquet + <TICKER>.json):
-  seed/                 core data shipped with the app, READ ONLY (index levels,
+  seed/                 core data shipped with the app, READ ONLY (8 series:
                         FX, risk-free rates; tools/build_seed.py)
   cache/                SHARED public histories downloaded from Yahoo / ECB / BoE:
                         one physical copy, whoever downloaded it
@@ -283,7 +283,7 @@ def _in_seed(ticker: str) -> bool:
 
 
 def is_core(ticker: str) -> bool:
-    """Official core series (index levels, exchange rates, risk-free rates):
+    """Official core series (exchange rates, risk-free rates):
     never replaced by a user's CSV import."""
     import indices
     return ticker in CB_SERIES or ticker in indices.core_tickers() or _in_seed(ticker)

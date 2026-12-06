@@ -544,14 +544,15 @@ readable.
 
 **Data storage and speed.** Three layers. The **catalog**
 (`catalog/assets.csv`, metadata only: ticker, name, type, index, sector,
-industry, country, exchange, currency, first date) lists the 240 known
-instruments — S&P 100, DAX 40, FTSE MIB 40, the 50 largest FTSE 100
-constituents and the core series — and is browsed, filtered and selected in the
-**Catalog** tab without reading any history. The **core data** (the ^FTSE index,
-the exchange rates EURUSD, GBPUSD, GBPEUR, GBPCHF, GBPJPY — inverses and USD
-crosses are derived — and the risk-free rates €STR, ^IRX, SONIA, 1.8 MB) are
-read in place from the read-only `seed/` folder; single stocks are no longer
-shipped: select them in the Catalog and press *Add to my cache* (default 10
+industry, country, exchange, currency, first date) lists the 239 known
+instruments — the market groups S&P 100, DAX 40, FTSE MIB and FTSE 100 (its 50
+largest constituents) and the core series — and is browsed, filtered and
+selected in the **Catalog** tab without reading any history. The **core data**
+are 8 series: the exchange rates EURUSD, GBPUSD, GBPEUR, GBPCHF, GBPJPY
+(inverses and USD crosses are derived) and the risk-free rates €STR, ^IRX,
+SONIA (1.3 MB), read in place from the read-only `seed/` folder. No benchmark
+index, stock or ETF is shipped: select stocks in the Catalog and press *Add to
+my cache* (an index level such as ^FTSE: *Add custom ticker*; default 10
 years; 1, 3, 5, 20 years, the full history or a custom date range; an earlier
 start re-downloads the history from that date so Adjusted Close stays on one
 adjustment basis, a later one never truncates it; a history already on the
@@ -608,7 +609,7 @@ imports are left as they are). A `seed/` history wins over the local copy in
 and were saved later (a correction); an imported copy always stays, and your
 names and notes are kept.
 
-**UK market, GBP and pence.** The FTSE 100 list (`indices.FTSE100_TOP50`) is
+**UK market, GBP and pence.** The FTSE 100 group (`indices.FTSE100`) is
 the 50 largest constituents as of December 2026 (FTSE Russell review), ranked by
 the Yahoo Finance market capitalisation on 2026-12-05 as a proxy of the
 free-float capitalisation; Ashtead, Phoenix and DS Smith are no longer on Yahoo

@@ -3,8 +3,8 @@ Asset catalog: every instrument the app knows (catalog/assets.csv), metadata
 only — ticker, name, type, index membership, sector, industry, country,
 exchange, trading currency and the first date Yahoo has. No price history is
 needed to browse it; histories are downloaded on demand (Catalog tab) into
-cache/. The core data (index levels, exchange rates, risk-free rates) ship in
-seed/.
+cache/. The core data (exchange rates, risk-free rates) ship
+in seed/.
 
 Rebuild the file after changing the index lists in indices.py (see
 tools/build_catalog.py).
@@ -93,7 +93,8 @@ def needs_download(ticker: str, status: str) -> bool:
 def filter_frame(df: pd.DataFrame, text: str = "", **equals) -> pd.DataFrame:
     """Rows whose ticker or name contains `text` (case ignored) and whose
     columns match the chosen values (lists; empty = any). Index matches a
-    membership containing the value."""
+    membership containing the value (an earlier group name is read as the
+    current one)."""
     m = pd.Series(True, index=df.index)
     if text:
         t = text.strip().lower()
@@ -102,7 +103,8 @@ def filter_frame(df: pd.DataFrame, text: str = "", **equals) -> pd.DataFrame:
     for col, values in equals.items():
         if values:
             if col == "Index":
-                m &= df["Index"].apply(lambda s, v=values: any(x in s for x in v))
+                v = [indices.group_name(x) for x in values]      # earlier names too
+                m &= df["Index"].apply(lambda s, v=v: any(x in s for x in v))
             else:
                 m &= df[col].isin(values)
     return df[m]

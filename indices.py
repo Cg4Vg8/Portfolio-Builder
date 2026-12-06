@@ -41,7 +41,7 @@ FTSEMIB40 = [
 # (GBp): fx.MINOR_UNITS converts them (1 GBP = 100 GBp); CPG.L and IHG.L are quoted
 # in USD on Yahoo. Ashtead (AHT), Phoenix (PHNX) and DS Smith (SMDS) are no longer
 # listed on Yahoo under those symbols and were left out.
-FTSE100_TOP50 = [
+FTSE100 = [
     "AZN.L", "HSBA.L", "SHEL.L", "RR.L", "ULVR.L", "RIO.L", "BATS.L", "BP.L",
     "GSK.L", "NG.L", "BA.L", "GLEN.L", "REL.L", "BARC.L", "LLOY.L", "LSEG.L",
     "CPG.L", "NWG.L", "DGE.L", "STAN.L", "AAL.L", "RKT.L", "TSCO.L", "SSE.L",
@@ -50,10 +50,12 @@ FTSE100_TOP50 = [
     "HLMA.L", "ABF.L", "SGRO.L", "ADM.L", "INF.L", "UU.L", "SGE.L", "SVT.L",
     "AAF.L", "SN.L",
 ]
-INDICES = {"S&P 100": SP100, "DAX 40": DAX40, "FTSE MIB 40": FTSEMIB40,
-           "FTSE 100 (top 50)": FTSE100_TOP50}
-# index levels (type Index, not investable)
-INDEX_SYMBOLS = ["^FTSE"]
+INDICES = {"S&P 100": SP100, "DAX 40": DAX40, "FTSE MIB": FTSEMIB40,
+           "FTSE 100": FTSE100}
+# group names used by earlier versions (session filters, selections): read as the
+# current name
+LEGACY_GROUPS = {"FTSE 100 (top 50)": "FTSE 100", "FTSE 100 Top 50": "FTSE 100",
+                 "FTSE MIB 40": "FTSE MIB"}
 # exchange rates for the analysis currencies. One direction per pair: the inverse
 # (e.g. EURGBP = 1 / GBPEUR) and crosses through USD are derived by fx.resolve_rate.
 FX = ["EURUSD=X", "GBPUSD=X", "GBPEUR=X", "GBPCHF=X", "GBPJPY=X"]
@@ -63,10 +65,10 @@ RATES = ["ESTR", "^IRX", "SONIA"]
 
 
 def core_tickers() -> list:
-    """The core data shipped in seed/ and always updated: index levels,
-    exchange rates, risk-free rates. Single stocks are in the catalog only and
-    are downloaded on demand."""
-    return INDEX_SYMBOLS + FX + RATES
+    """The core data shipped in seed/ and always updated: exchange rates and
+    risk-free rates (8 series). Stocks, ETFs and index levels (e.g. ^FTSE) are
+    in the catalog or added as custom tickers, and downloaded on demand."""
+    return FX + RATES
 
 
 def catalog_tickers() -> list:
@@ -75,6 +77,11 @@ def catalog_tickers() -> list:
     for tks in list(INDICES.values()) + [core_tickers()]:
         out += [t for t in tks if t not in out]
     return out
+
+
+def group_name(name: str) -> str:
+    """The current name of a market group (an earlier name maps to it)."""
+    return LEGACY_GROUPS.get(name, name)
 
 
 def membership(ticker: str) -> str:

@@ -246,7 +246,7 @@ def test_concurrent_writers_leave_a_coherent_pair(layers):
 
 
 # --- 5. core series are never replaced by a private file -------------------------------
-@pytest.mark.parametrize("t", ["SONIA", "ESTR", "^IRX", "EURUSD=X", "^FTSE"])
+@pytest.mark.parametrize("t", ["SONIA", "ESTR", "^IRX", "EURUSD=X", "GBPJPY=X"])
 def test_csv_import_with_a_core_symbol_is_refused(layers, t):
     with pytest.raises(ValueError, match="core series"):
         cs.save_imported(t, hist("AAPL"))
