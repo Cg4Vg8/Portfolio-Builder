@@ -82,3 +82,12 @@ def test_estr_is_a_cached_history_of_type_risk_free(yahoo, monkeypatch):
     s, src = cs.get_data("ESTR")
     assert s is None and "ECB not reachable" in cs.fetch_error("ESTR")[1]
     assert "offline" in cs.fetch_error("ESTR")[1]
+
+
+def test_estr_expected_value_on_weekends():
+    import cache_store as cs
+    # 2026-12-03 is a Thursday; Friday's €STR is published on Monday
+    for now, want in [("2026-12-05 10:00", "2026-12-03"), ("2026-12-06 10:00", "2026-12-03"),
+                      ("2026-12-04 07:00", "2026-12-02"), ("2026-12-04 09:00", "2026-12-03"),
+                      ("2026-12-07 07:30", "2026-12-03"), ("2026-12-07 08:30", "2026-12-04")]:
+        assert cs.expected_last_session("ESTR", now) == pd.Timestamp(want), now

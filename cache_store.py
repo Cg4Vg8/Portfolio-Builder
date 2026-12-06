@@ -202,10 +202,16 @@ def expected_last_session(ticker: str, now=None) -> pd.Timestamp:
                 d -= datetime.timedelta(days=1)
         return pd.Timestamp(d)
     if ticker in CB_SERIES:
+        # last publication day (a business day, from 09:00 Frankfurt) carries the
+        # value of the business day before: on a weekend the latest is Thursday's
+        # (Friday's value is published on Monday)
         local = _utc(now).tz_convert("Europe/Berlin")
-        d = local.date() - datetime.timedelta(days=1)
-        if local.time() < datetime.time(9, 0):
+        d = local.date()
+        if d.weekday() < 5 and local.time() < datetime.time(9, 0):
             d -= datetime.timedelta(days=1)
+        while d.weekday() >= 5:
+            d -= datetime.timedelta(days=1)
+        d -= datetime.timedelta(days=1)
         while d.weekday() >= 5:
             d -= datetime.timedelta(days=1)
         return pd.Timestamp(d)
