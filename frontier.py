@@ -66,8 +66,7 @@ TARGET_TOL = 1e-9         # |w'mu - m|, annual return as a decimal
 KKT_TOL = 1e-10           # multipliers of the excluded titles >= -KKT_TOL x scale
 RET_TOL = 1e-10           # returns closer than this are treated as equal
 COND_MAX = 1e12           # KKT matrix condition number above which it is singular
-MIN_OBS_DEFAULT = 252     # default selection: titles with this many prices in the period
-COVER_TOL_DAYS = 31       # ... whose history covers the period within this tolerance
+COVER_TOL_DAYS = 31       # a history covers the period within this tolerance
 
 
 class DataError(ValueError):
@@ -266,57 +265,6 @@ def universe_status(tickers: list, start, end, base: str) -> pd.DataFrame:
                      "From": None if pd.isna(first) else str(first.date()),
                      "To": None if pd.isna(last) else str(last.date())})
     return pd.DataFrame(rows, columns=["Ticker", "Status", "Reason", "From", "To"])
-
-
-def eligible_assets(tickers: list, start, end, bench: str = "") -> tuple:
-    """(titles with at least MIN_OBS_DEFAULT cached prices in [start, end] and a
-    history covering it, {other ticker: reason}). Used for the default selection
-    only: every title stays selectable. The metadata (type, first and last date,
-    rows) rule most tickers out at once; for the others only the dates are read
-    to count the prices in the period exactly."""
-    import cache_store as cs
-    eligible, excluded = [], {}
-    tol = pd.Timedelta(days=COVER_TOL_DAYS)
-    start = pd.Timestamp(start) if start is not None else None
-    end = pd.Timestamp(end) if end is not None else None
-    for t in tickers:
-        if t == bench:
-            continue
-        typ = cs.asset_info(t)["type"]
-        if typ in ("Currency", "Risk-free"):
-            excluded[t] = "currency" if typ == "Currency" else "risk-free rate"
-            continue
-        if typ == "Index":
-            excluded[t] = "index (not investable; can be the benchmark)"
-            continue
-        meta = cs._read_meta_ro(t)
-        first, last = pd.to_datetime(meta.get("from")), pd.to_datetime(meta.get("to"))
-        if pd.notna(first) and pd.notna(last):          # metadata: no file read
-            if start is not None and first > start + tol:
-                excluded[t] = f"not enough data: starts {first.date()}, after the start date"
-                continue
-            if end is not None and last < end - tol:
-                excluded[t] = f"not enough data: ends {last.date()}, before the end date"
-                continue
-        idx = cs.load_dates(t)
-        if idx is None or not len(idx):
-            excluded[t] = "no data"
-            continue
-        first, last = idx.min(), idx.max()
-        if start is not None:
-            idx = idx[idx >= start]
-        if end is not None:
-            idx = idx[idx <= end]
-        if len(idx) < MIN_OBS_DEFAULT:
-            excluded[t] = (f"not enough data: {len(idx)} days in the period, "
-                           f"from {first.date()}")
-        elif start is not None and first > start + tol:
-            excluded[t] = f"not enough data: starts {first.date()}, after the start date"
-        elif end is not None and last < end - tol:
-            excluded[t] = f"not enough data: ends {last.date()}, before the end date"
-        else:
-            eligible.append(t)
-    return eligible, excluded
 
 
 # --- 2. estimates -------------------------------------------------------------------------------

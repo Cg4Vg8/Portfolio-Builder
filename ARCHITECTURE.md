@@ -5,21 +5,25 @@
 | Layer | What it holds | Where | Read when |
 |---|---|---|---|
 | **Asset catalog** | every known instrument, metadata only (ticker, name, type, index, sector, industry, country, exchange, currency, first date) — 240 rows | `catalog/assets.csv`, `catalog.py` | Catalog tab, Watchlists, Investment Universe (metadata only) |
-| **Active cache** | price histories actually stored: core data shipped read-only, plus what the user downloads or imports | `seed/` (core, read-only) + `cache/` (user, priority) — `cache_store.py` | on demand, column-projected Parquet reads |
-| **Investment universe** | the titles chosen for one optimisation | `st.session_state["mk_assets"]`; reusable as **watchlists** (`watchlists/`, `watchlists.py`) | Markowitz tab |
+| **Shared public histories** | core data shipped read-only, plus every public history downloaded by any user — one physical copy each | `seed/` (core, read-only) + `cache/` (shared) — `cache_store.py` | on demand, column-projected Parquet reads |
+| **Personal workspace** | which shared histories are in *my* cache, my labels, auto-update preferences, my CSV imports, watchlists, saved portfolios, the status of my Update runs | `users/<space>/` — `workspace.py` (resolution, atomic writes, locks), `watchlists.py`, `analyses.py`, `backup.py` | per user, never shared |
+| **Investment universe** | the titles chosen for one optimisation (empty by default) | `st.session_state["mk_assets"]`; reusable as **watchlists** | Markowitz tab |
 
 The three are independent: deleting a history keeps the instrument in the catalog
 and in watchlists; a watchlist may list instruments that are not cached; the
 optimiser uses only the selected titles that are eligible for the period.
 
-Results are separate again: **saved portfolios** (`portfolios/`, `analyses.py`)
-store weights and parameters of an optimisation.
+Results are separate again: **saved portfolios** (`users/<space>/portfolios/`,
+`analyses.py`) store weights, parameters and the original results of an
+optimisation; they are never rewritten by later data updates.
 
 ## 2. Module dependency graph (direct imports)
 
 ```
-ohlcv_app ─┬─ tab_download (Catalog) ── catalog, cache_store, csv_import, frontier, fx, indices, ui
-           ├─ tab_cache ─────────────── cache_store, market_update, table_tools, analyses, watchlists, indices, ui
+ohlcv_app ─┬─ (housekeeping) ────────── workspace, cache_store; backup (pending restore)
+           ├─ tab_download (Catalog) ── catalog, cache_store, csv_import, frontier, fx, indices, ui
+           ├─ tab_cache ─────────────── cache_store, market_update, table_tools, analyses, watchlists,
+           │                            indices, backup, ui
            ├─ tab_watchlists ────────── watchlists, catalog, cache_store, market_update, optimizer_tab, ui
            ├─ optimizer_tab ─────────── frontier, constraints, allocation, risk, charts, analyses, catalog,
            │                            watchlists, indices, fx, cache_store, ui
@@ -28,9 +32,11 @@ ohlcv_app ─┬─ tab_download (Catalog) ── catalog, cache_store, csv_impo
 
 frontier ── constraints, allocation, fx, rates, cache_store        (quantitative engine)
 constraints ── frontier                                             (Clarabel QP + KKT)
-catalog ── cache_store, indices          watchlists ── cache_store, catalog
-market_update ── cache_store, indices    rates ── cache_store
-cache_store ── indices, rates            ui ── cache_store, catalog
+catalog ── cache_store, indices          watchlists ── workspace, cache_store
+market_update ── cache_store, indices, workspace      rates ── cache_store
+cache_store ── indices, rates, workspace              ui ── cache_store, catalog, watchlists
+analyses ── workspace, cache_store       backup ── workspace, cache_store, analyses, watchlists
+workspace: no project imports (the only place that resolves the user and private paths)
 fx, risk, allocation (fx), analyses, indices, table_tools, charts: no project imports
 ```
 
@@ -46,6 +52,9 @@ tab_cache.py            Cache tab        tab_watchlists.py   Watchlists tab
 optimizer_tab.py        Markowitz tab    tab_saved.py        Saved portfolios
 tab_readme.py           README tab       ui.py               shared widgets (pick, tables)
 catalog.py              asset catalog    watchlists.py       watchlist storage
+workspace.py            user space resolution, private folders, atomic writes, locks
+backup.py               Workspace Backup & Restore (versioned JSON / ZIP, validation)
+analyses.py             saved portfolios (index, versioned JSON exchange format)
 cache_store.py          storage, downloads, metadata, fingerprints, freshness
 market_update.py        the single update/download path (scheduled job and buttons)
 frontier.py constraints.py allocation.py risk.py fx.py rates.py   quantitative engine
@@ -55,28 +64,64 @@ seed/                   core data (public): ^FTSE, EURUSD, GBPUSD, GBPEUR, GBPCH
                         ESTR, ^IRX, SONIA, status file, extra_tickers.txt
 tools/                  update_seed.py (GitHub Actions), update_cache.py (local),
                         build_seed.py, build_catalog.py
-cache/ portfolios/ watchlists/   local, ignored by git
+cache/                  shared public histories (ignored by git)
+users/<space>/          private: workspace.json, imported/, watchlists/, portfolios/,
+                        _update_status.json (ignored by git)
 ```
 
-## 4. Persistence and privacy
+## 4. Users, persistence and privacy
 
-* Public, in git: code, `catalog/assets.csv`, `seed/` (core market data), the
-  status of the daily job.
-* Private, never in git (`.gitignore`): `cache/` (downloads and CSV imports),
-  `portfolios/` (saved results), `watchlists/` (one sub-folder per signed-in
-  viewer, named by a SHA-256 of the e-mail, never the e-mail).
-* Session state (selections, filters) is per browser session (Streamlit).
+**Who is the user** (`workspace.space()`, resolved at every call from the running
+Streamlit session — no module global such as `CACHE_DIR` is ever changed per user):
 
-**Streamlit Community Cloud.** The container file system is not persistent:
-a restart or redeploy empties `cache/`, `portfolios/` and `watchlists/`. There is
-no free private storage that the scheduler can reach in this architecture, so:
+| Case | Space | Lifetime |
+|---|---|---|
+| `OHLCV_USER_SPACE` set (single-user local install, tests, tools) | that name | as long as the disk |
+| signed-in viewer (`st.user`) | `u_` + SHA-256(e-mail)[:16] — the e-mail is never stored | as long as the disk |
+| anonymous browser session | `s_` + 24 random hex digits, kept in that session only | deleted 3 days after its last change |
+| no Streamlit session (command-line tools) | `local` | as long as the disk |
 
-* watchlists: export (JSON / CSV) and import again;
-* histories: downloaded again from the Catalog (only what is selected);
-* saved portfolios: export the table (CSV); the analysis settings are kept in the
-  JSON of `portfolios/` while the container lives.
+There is no shared anonymous identity: two anonymous sessions never see each
+other's data. Space names are checked against `^[A-Za-z0-9_-]{1,64}$`;
+portfolio ids, watchlist ids (random hex), ticker file stems and ZIP members are
+checked as well, so no path can be built from user input.
 
-Nothing simulates persistence that does not exist, and no paid service is used.
+**Storage kinds**
+
+| Kind | What | Where | Survives a restart on Streamlit Community Cloud |
+|---|---|---|---|
+| Session | selections, filters, widget values, the anonymous token | `st.session_state` | no |
+| Shared public | catalog, core data, public price histories (one copy) | `catalog/`, `seed/` (git), `cache/` | `catalog/`, `seed/` yes; `cache/` no |
+| Private persistent (local) | workspace, imports, watchlists, portfolios, update status | `users/<space>/` | no (container file system) |
+
+Rules: writes are atomic (temporary file + rename) and read-modify-write of one
+file is serialised by a lock file (two tabs of the same user); reads never create
+folders, so an anonymous visit leaves nothing on disk. A shared history is
+deleted only when no workspace lists it any more; removing an asset from *my*
+cache only edits my `workspace.json`. CSV imports are private files
+(`users/<space>/imported/`) and are read before the shared copy, only by their
+owner. Labels (name, type, currency, sector) are per user; the shared metadata
+keep the provider's values.
+
+**Streamlit Community Cloud.** Nothing simulates persistence that does not
+exist: anonymous data are not kept across restarts, and the app says so.
+**Workspace Backup & Restore** (Cache tab) exports a versioned configuration
+(JSON) or a ZIP that also holds the CSV imports; public prices are never in a
+backup. Restore validates everything before writing (schema, version, types,
+tickers, labels, Parquet content; ZIP: allow-listed member names only, no `..`,
+at most 4,000 files, 300 MB expanded and a 100:1 ratio per large member), keeps
+existing items unless *Replace* is ticked, and reports which histories are
+available on the server and which must be downloaded — it never downloads.
+
+**Simplest future authenticated persistence (not built).** Streamlit's built-in
+OIDC login (`st.login`, already used for `st.user`) plus one small external
+key-value or object store keyed by the `u_…` space: the private part of a
+workspace is a few KB per user (measured below), so a free tier of a managed
+Postgres / SQLite-over-HTTP / object storage would hold it. Only
+`workspace.folder()` / `atomic_write` / `locked` would change (a storage backend
+behind the same three calls); shared public histories stay in `cache/` and are
+re-downloaded on demand. Needs the owner's choice of provider and credentials in
+Streamlit secrets — not introduced without authorisation.
 
 ## 5. Automatic updates
 
@@ -87,12 +132,23 @@ Nothing simulates persistence that does not exist, and no paid service is used.
   against a manual run in the same checkout). It updates `seed/` and commits it with
   the status file (ok / partial / failed; each series updated, up to date, stale or
   failed). Independent of Streamlit.
-* **Active assets** — histories in `cache/` with automatic updates enabled
-  (Cache tab; on for downloads, never for CSV imports). Updated by the *Update*
-  buttons, or by `python tools/update_cache.py` on a computer where `cache/`
-  persists (schedule it with the system scheduler). On Streamlit Cloud they are not
-  updated while the app is not running.
+* **Personal assets** — shared histories that at least one workspace lists with
+  automatic updates on (Cache tab; on for downloads, never for CSV imports).
+  Updated by *Update my cache now* / *Update selected*, or by
+  `python tools/update_cache.py` on a computer where `cache/` and `users/` persist
+  (schedule it with the system scheduler). On Streamlit Cloud they are **not**
+  updated in the background: the app does not present them as automatic there.
 * **Inactive assets** — catalog-only instruments are never requested.
+
+Scheduling: a run started before 16:00 Rome (e.g. by hand in the morning) does not
+count for the day; a failed run is retried at the next trigger; CET/CEST is handled
+by computing the slot in Europe/Rome. Every run writes a status report, also when it
+stops on an unexpected error (`failed_status`; the workflow commits it with
+`if: always()`). Outcome per series: *Updated* · *Up to date* · *Market closed* (no
+session today) · *Awaiting publication* (the last session is due since less than 12
+hours: provider delay) · *Stale* · *Failed*; a failed history is shown as *Update
+failed* until an update succeeds. €STR of day D is published on D+1 (TARGET2 days),
+SONIA on D+1 (London): weekends are not flagged as stale.
 
 Rules for every update: incremental (only missing sessions), today's session only
 after its exchange closed (London 17:00 local, so not at 16:00 Rome), weekends and
@@ -129,6 +185,27 @@ ZSTD levels on the shipped data (241 series, lossless, Float64 round trip exact)
 Snappy 77.2 MB, write 2.3 s, read 0.72 s; ZSTD-3 55.0 MB, 2.9 s, 0.83 s;
 ZSTD-6 53.4 MB, 3.8 s, 0.80 s; ZSTD-9 53.3 MB, 6.5 s, 0.81 s → level 3.
 
+### 2026-12-06 — per-user isolation (before = e778731, after = this version)
+
+Clean copies, empty `cache/`, same machine (AppTest, fixed core data of 1.64 MB).
+
+| Metric | Before | After |
+|---|---|---|
+| Cold startup | 1.50 s | 1.33 s |
+| Warm rerun | 71 ms | 76 ms |
+| Tab: Catalog / Cache / Watchlists | 67 / 1,155 / 94 ms | 68 / 562 / 35 ms |
+| Tab: Markowitz / Saved / README | 210 / 54 / 78 ms | 209 / 77 / 94 ms |
+| Cache listing (9 series) | 129 ms | 163 ms |
+| Peak traced memory (app run) | 11.9 MB | 12.2 MB |
+| HTTP at startup / after every tab | 0 / 0 | 0 / 0 |
+| Seed | 1.64 MB, 20 files | 1.64 MB, 20 files |
+
+Isolation cost (200 simulated users, each with 10–59 assets, a watchlist and a
+saved portfolio): median private folder 3.4 KB per user (669 KB in all); "is this
+shared history used by anyone" 0.7 ms; list of every auto-updated history 55 ms
+(scheduled tool only); `cached_tickers()` 0.35 ms; workspace read 67 µs (memo on
+modification time); peak traced memory 4.4 MB. Prices are not duplicated per user.
+
 ## 7. Quantitative equivalence
 
 Same dataset (the full seed of 9fcb86d), 20 titles in USD, EUR and GBp, 2021-12-01 to
@@ -138,6 +215,10 @@ volatility), the max-Sharpe portfolio (weights, Sharpe), the capital market line
 and CVaR (historical and parametric, 95%, 10 days) and the KKT residuals are
 **identical** before and after (maximum absolute difference 0.0). No tolerance was
 changed.
+
+Repeated on 2026-12-06 (e778731 vs this version, same dataset and settings): μ, Σ,
+the 52 + 52 frontier points, max-Sharpe, CML, VaR / CVaR and KKT residuals
+**identical** (maximum absolute difference 0.0).
 
 ## 8. Migration
 
@@ -150,3 +231,10 @@ changed.
 * To get back a history that was in the old seed: Catalog → select it (or *Select
   whole index*) → *Download selected* (choose *Full history* for the whole series).
 * Git history was not rewritten: old seed files remain in past commits.
+* 2026-12-06 (per-user storage): CSV imports left in the shared `cache/` by older
+  versions are moved to `users/local/imported/` (never shown to visitors of a shared
+  server). A single-user install that sets `OHLCV_USER_SPACE` gets, once
+  (`adopt_legacy_cache`), the histories already in `cache/` as its personal cache
+  and a copy of the old `watchlists/` and `portfolios/` (the old files stay). On a
+  shared server they are not adopted by anyone: import them in the Watchlists /
+  Saved portfolios tabs (the old formats are accepted).

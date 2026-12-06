@@ -30,8 +30,6 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-import cache_store as cs
-
 PERIODS_PER_YEAR = 252
 ECB_ESTR_URL = ("https://data-api.ecb.europa.eu/service/data/EST/B.EU000A2X2A25.WT"
                 "?format=csvdata")

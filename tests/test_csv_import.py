@@ -1,7 +1,6 @@
 """Tests for csv_import: CSV histories with optional Adj Close / Dividends."""
 import io
 
-import pandas as pd
 import pytest
 
 from csv_import import detect_csv_extras, import_history_csv
@@ -93,8 +92,8 @@ def test_mixed_header_without_close_is_an_error():
     ("___.csv", "IMPORTED"),
 ])
 def test_ticker_from_filename(name, expected):
-    from csv_import import ticker_from_filename
     import cache_store as cs
+    from csv_import import ticker_from_filename
     got = ticker_from_filename(name)
     assert got == expected and cs.is_valid_ticker(got)
 

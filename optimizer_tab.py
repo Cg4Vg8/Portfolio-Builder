@@ -61,7 +61,7 @@ def _apply_pending_load(titles: list):
         return
     s = load.get("settings", {}) or {}
     saved = list(s.get("mk_assets") or [])
-    set_universe([t for t in saved if t in titles])
+    set_universe(saved, source=f"saved portfolio '{load.get('name', '')}'", titles=titles)
     for k in ("mk_start", "mk_end"):
         if s.get(k):
             st.session_state[k] = pd.Timestamp(s[k]).date()
@@ -84,18 +84,25 @@ def _apply_pending_load(titles: list):
         st.session_state["mk_rf"] = float(s["mk_rf"])
     st.session_state["mk_loaded"] = {"name": load.get("name", ""),
                                      "point": bool(load.get("target")),
-                                     "missing": [t for t in saved if t not in titles]}
+                                     "missing": []}           # listed by the universe block
     st.session_state["_mk_autocalc"] = load.get("target") or {}
 
 
 # --- 1. data -----------------------------------------------------------------------------------
-def set_universe(tickers: list):
+def set_universe(tickers: list, source: str | None = None, titles=None):
     """Replace the selection of the Investment Universe (watchlist, market group,
-    saved analysis): a new table, so earlier ticks do not override it."""
+    saved analysis). The instruments not in my cache are not dropped silently:
+    they are kept in mk_missing, shown with *Download missing data* / *Use the
+    available ones only*, and the calculation waits for that choice."""
+    from ui import set_selection
     ss = st.session_state
-    ss["mk_assets"] = list(tickers)
-    ss["mk_uni_sel"] = set(tickers)
-    ss["mk_uni_ver"] = ss.get("mk_uni_ver", 0) + 1
+    have = set(cached_titles() if titles is None else titles)
+    ss["mk_assets"] = [t for t in tickers if t in have]
+    ss["mk_missing"] = {"source": source or "the selection",
+                        "tickers": [t for t in tickers if t not in have]}
+    if not ss["mk_missing"]["tickers"]:
+        ss.pop("mk_missing")
+    set_selection("mk_uni", ss["mk_assets"])
 
 
 def _universe_table(titles: list) -> pd.DataFrame:
@@ -124,35 +131,31 @@ def _universe_source(titles: list):
     import indices
     import watchlists as wl
     from analyses import list_allocations, load_allocation
-    src = st.radio("Universe from", ["Manual selection", "Load watchlist",
-                                     "Select cached market group", "Load saved portfolio"],
+    src = st.radio("Asset selection", ["Manual selection", "Saved watchlist", "Market group",
+                                       "Saved portfolio"],
                    key="mk_uni_src", horizontal=True)
     if src == "Manual selection":
         return
     c1, c2 = st.columns([2, 1], vertical_alignment="bottom")
-    if src == "Load watchlist":
+    if src == "Saved watchlist":
         names = wl.names()
         name = c1.selectbox("Watchlist", names, key="mk_uni_wl", index=None,
                             placeholder="No watchlist yet (Watchlists tab)" if not names
                             else "Choose a watchlist")
-        if c2.button("Use watchlist", key="btn_mk_uni_wl", disabled=name is None):
-            tks = (wl.load(name) or {}).get("tickers", [])
-            missing = [t for t in tks if t not in titles]
-            set_universe([t for t in tks if t in titles])
-            if missing:
-                st.session_state["mk_uni_msg"] = (
-                    f"{len(missing)} instruments of '{name}' are not in the cache and were "
-                    "not added: " + ", ".join(missing) + ". Download them with *Download "
-                    "missing data* in the Watchlists tab.")
-    elif src == "Select cached market group":
+        c2.button("Use watchlist", key="btn_mk_uni_wl", disabled=name is None,
+                  on_click=lambda: set_universe((wl.load(name) or {}).get("tickers", []),
+                                                f"watchlist '{name}'", titles))
+    elif src == "Market group":
         group = c1.selectbox("Market group", list(indices.INDICES), key="mk_uni_grp")
-        if c2.button("Use group", key="btn_mk_uni_grp"):
-            set_universe([t for t in indices.INDICES[group] if t in titles])
+        c2.button("Use group", key="btn_mk_uni_grp",
+                  on_click=lambda: set_universe([t for t in indices.INDICES[group]
+                                                 if t in titles], titles=titles))
     else:
+        from analyses import summary
         stems = list_allocations()
         stem = c1.selectbox("Saved portfolio", stems, key="mk_uni_pf", index=None,
-                            placeholder="Choose a saved analysis",
-                            format_func=lambda x: load_allocation(x).get("name", x))
+                            placeholder="Choose a saved portfolio",
+                            format_func=lambda x: summary(x)["name"])
         if c2.button("Load portfolio", key="btn_mk_uni_pf", disabled=stem is None):
             data = load_allocation(stem)
             st.session_state["_mk_load"] = {"settings": data.get("settings") or {},
@@ -168,16 +171,17 @@ def _universe_block(titles: list, start, end, base: str) -> list:
     ss = st.session_state
     st.markdown("**Investment Universe**")
     _universe_source(titles)
-    msg = ss.pop("mk_uni_msg", None)
-    if msg:
-        st.warning(msg)
-    if "mk_uni_sel" not in ss or set(ss["mk_uni_sel"]) != set(ss.get("mk_assets", [])):
-        ss["mk_uni_sel"] = set(ss.get("mk_assets", []))
-        ss["mk_uni_ver"] = ss.get("mk_uni_ver", 0) + 1
+    _missing_block()
+    # mk_assets set elsewhere (saved settings, a restored backup...) replaces the
+    # table selection; otherwise the table (ticks, Select all, Clear) decides
+    if "mk_uni_sel" not in ss or ss.get("_mk_uni_synced") != ss.get("mk_assets", []):
+        from ui import set_selection
+        set_selection("mk_uni", ss.get("mk_assets", []))
     selected = pick(_universe_table(titles), "mk_uni", height=240,
                     filters=("Index", "Country", "Currency", "Sector", "Type", "Coverage",
                              "Data"))
     ss["mk_assets"] = selected
+    ss["_mk_uni_synced"] = list(selected)
     w1, w2 = st.columns([2, 1], vertical_alignment="bottom")
     wname = w1.text_input("Save the selection as a watchlist", key="mk_uni_wlname",
                           placeholder="Watchlist name")
@@ -189,8 +193,11 @@ def _universe_block(titles: list, start, end, base: str) -> list:
             st.success(f"Watchlist '{wname.strip()}' saved ({len(selected)} assets).")
         except ValueError as e:
             st.error(str(e))
+    missing = len((ss.get("mk_missing") or {}).get("tickers", []))
     if not selected:
-        st.caption(f"Available: **{len(titles)}** titles in the cache · none selected.")
+        st.caption(f"Available: **{len(titles)}** · Selected: **0** · Missing data: "
+                   f"**{missing}** — choose the titles to optimise (nothing is selected by "
+                   "default).")
         return []
     if start >= end:
         st.error("The start date must be before the end date.")
@@ -199,8 +206,8 @@ def _universe_block(titles: list, start, end, base: str) -> list:
     ok = stat.loc[stat["Status"] == "Eligible", "Ticker"].tolist()
     bad = stat[stat["Status"] == "Excluded"]
     st.caption(f"Available: **{len(titles)}** · Selected: **{len(selected)}** · "
-               f"Eligible: **{len(ok)}** · Excluded: **{len(bad)}** — only the eligible "
-               "selected titles are optimised.")
+               f"Eligible: **{len(ok)}** · Excluded: **{len(bad)}** · Missing data: "
+               f"**{missing}** — only the eligible selected titles are optimised.")
     notes = stat[stat["Reason"] != ""]
     if not notes.empty:
         with st.expander(f"Eligibility of the selected titles ({len(bad)} excluded, "
@@ -209,15 +216,48 @@ def _universe_block(titles: list, start, end, base: str) -> list:
     return ok
 
 
+def _missing_block():
+    """One compact warning for the instruments of a loaded universe that are not
+    in my cache: download them, or explicitly use the available ones only."""
+    ss = st.session_state
+    miss = ss.get("mk_missing")
+    if not miss or not miss.get("tickers"):
+        return
+    t = miss["tickers"]
+    st.warning(f"**{len(t)}** asset{'s' if len(t) != 1 else ''} of {miss['source']} "
+               f"{'are' if len(t) != 1 else 'is'} not in your cache: {', '.join(t)}.")
+    c1, c2, _ = st.columns([1.3, 1.3, 1.4])
+    if c1.button(f"⬇️ Download missing data ({len(t)})", key="btn_mk_missing",
+                 type="primary", width="stretch"):
+        import cache_store as cs
+        import market_update as mu
+        bar = st.progress(0.0, text="Downloading...")
+        stt = mu.update(t, start=cs.history_start(cs.DEFAULT_PERIOD),
+                        progress=lambda q, x: bar.progress(q, text=f"Downloading {x}"))
+        done = [x for x in t if x not in stt["failed"]]
+        from ui import set_selection
+        ss["mk_assets"] = list(ss.get("mk_assets", [])) + done
+        set_selection("mk_uni", ss["mk_assets"])
+        ss["mk_missing"]["tickers"] = sorted(stt["failed"])
+        if not ss["mk_missing"]["tickers"]:
+            ss.pop("mk_missing")
+        st.rerun()
+    c2.button("Use the available ones only", key="btn_mk_missing_skip", width="stretch",
+              on_click=lambda: ss.pop("mk_missing", None))
+
+
 def _data_block(titles: list):
     """Inputs, the button and (next to them) the reason of a failed calculation."""
     st.subheader("Data")
     today = datetime.date.today()
     default_start = (pd.Timestamp(today) - pd.DateOffset(years=DEFAULT_YEARS)).date()
-    if "mk_assets" not in st.session_state:          # default: titles covering the period
-        set_universe(fr.eligible_assets(titles, default_start, today)[0])
-    elif any(t not in titles for t in st.session_state["mk_assets"]):
-        set_universe([t for t in st.session_state["mk_assets"] if t in titles])  # deleted
+    ss = st.session_state
+    if "mk_assets" not in ss:                         # default: nothing selected
+        ss["mk_assets"] = []
+    elif any(t not in titles for t in ss["mk_assets"]):         # removed from my cache
+        ss["mk_assets"] = [t for t in ss["mk_assets"] if t in titles]
+        from ui import set_selection
+        set_selection("mk_uni", ss["mk_assets"])
     with st.container(border=True):
         c1, c2, c3 = st.columns([1, 1, 1.2])
         start = c1.date_input("Start date", value=default_start, key="mk_start",
@@ -262,8 +302,12 @@ def _data_block(titles: list):
                     + (" and the saved point is selected again." if loaded.get("point")
                        else ". Its objective and constraints are not used here."))
         auto = st.session_state.pop("_mk_autocalc", None)       # just loaded: compute now
+        import constraints as cn
+        infeasible = bool(limits is not None and selected and cn.feasibility(limits, selected))
+        pending = bool((st.session_state.get("mk_missing") or {}).get("tickers"))
+        blocked = len(selected) < 2 or rf is None or infeasible or pending
         if st.button("Calculate frontier", type="primary", key="btn_frontier",
-                     disabled=len(selected) < 2 or rf is None):
+                     disabled=blocked):
             st.session_state.pop("mk_loaded", None)
             if sel != fr.CUSTOM_RF:           # explicit action: a stale rate series is updated
                 rf, rf_txt = fr.risk_free_of(sel, base, end, manual / 100.0, download=True)
@@ -271,12 +315,19 @@ def _data_block(titles: list):
                                  round(rf.rate, 12) if rf else None, limits)
             if rf is not None:
                 _calculate(list(selected), start, end, base, rf, rf_txt, sig, limits)
-        elif auto is not None and len(selected) >= 2 and rf is not None:
+        elif auto is not None and not blocked:
             _calculate(list(selected), start, end, base, rf, rf_txt, sig, limits)
             if auto and "mk_frontier" in st.session_state:
                 st.session_state["_mk_pick"] = auto                 # restore the saved point
         if len(selected) < 2:
-            st.caption("Choose at least two titles.")
+            st.caption("Choose at least two eligible titles.")
+        elif pending:
+            st.caption("Some assets are missing: download them or use the available ones "
+                       "only (above).")
+        elif rf is None:
+            st.caption("Choose a valid risk-free rate for this currency and end date.")
+        elif infeasible:
+            st.caption("The weight limits cannot be met (see above).")
         err = st.session_state.get("mk_error")
         if err is not None:
             st.error("**Frontier not calculated.** " + err["message"])
@@ -738,6 +789,10 @@ def saved_report(res: dict, p, sel_kind: str, capital: float, alloc,
                         if abs(cash) > ZERO_W else "No position at r_f."],
         "estimation": "μ = 252 × mean, Σ = 252 × sample covariance (T − 1) of daily "
                       "Adjusted Close returns on common dates",
+        "asset_expected_returns": {k: float(v) for k, v in front.mu.items()},
+        "asset_volatilities": {k: float(np.sqrt(front.sigma.at[k, k]))
+                               for k in front.sigma.index},
+        "assets": list(panel.titles),
         "settings": dict(res["inputs"]),
     }
     if table is not None:                             # the table exactly as shown
@@ -1138,7 +1193,7 @@ def render():
                "risk-free rate (maximum Sharpe ratio)? Formulas in *Data and method* below "
                "and in the README tab.")
     titles = cached_titles()
-    if len(titles) < 2:
+    if len(titles) < 2 and not st.session_state.get("mk_missing"):
         st.info("At least two titles are needed in the cache: download them in the "
                 "*Catalog* tab first.")
         return

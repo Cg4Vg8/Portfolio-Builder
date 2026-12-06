@@ -1,86 +1,128 @@
-"""Saved portfolios tab: the analyses saved from the Markowitz tab (and by earlier
-versions): the table as saved, CSV export, Load into the Markowitz tab, delete."""
+"""Saved portfolios tab: my saved portfolios, listed from a small index (a
+portfolio file is read only when its panel is opened): the original results as
+saved, CSV / JSON export, *Recalculate using current data* in the Markowitz tab,
+delete; JSON export of all, JSON import of one or more files."""
 from __future__ import annotations
 
 import streamlit as st
 
+import analyses
 import optimizer_tab
-from analyses import (
-    delete_allocation,
-    list_allocations,
-    load_allocation,
-    portfolios_dir,
-)
 from ui import show_df
 
 
-def render(markowitz_label: str):
-    st.write("### Saved analyses")
-    saved_pf = list_allocations()
-    if not saved_pf:
-        st.info("No saved analyses. Analyses saved by earlier versions of the "
-                f"{optimizer_tab.TAB_TITLE} tab are listed here; the current tab computes the "
-                "frontier without saving it.")
-    else:
-        st.write(f"**{len(saved_pf)}** saved in `{portfolios_dir()}`.")
-        for stem in saved_pf:
-            data = load_allocation(stem)
-            title = data.get("name", stem)
-            with st.expander(f"💼 {title} — saved {data.get('saved_at', '-')}"):
-                st.markdown(f"**Portfolio:** {data.get('objective', '-')}")
-                m = st.columns(3)
+def _num(data, key, fmt):              # files from older versions may lack a field
+    v = data.get(key)
+    return fmt.format(v) if isinstance(v, (int, float)) else "-"
 
-                def _num(key, fmt):          # files from older versions may lack a field
-                    v = data.get(key)
-                    return fmt.format(v) if isinstance(v, (int, float)) else "-"
-                m[0].metric("Expected return", _num("expected_return", "{:.2%}"))
-                m[1].metric("Volatility", _num("volatility", "{:.2%}"))
-                m[2].metric("Sharpe", _num("sharpe", "{:.2f}"))
-                per = data.get("effective_period")
-                st.caption(
-                    (f"Period {per[0]} → {per[1]} · " if per else "")
-                    + f"risk-free {data.get('risk_free_rate', 0) * 100:.2f}%"
-                    + (f" · cash {data.get('cash_share', 0) * 100:.0f}%"
-                       if data.get("cash_share") else "")
-                    + (f" · data fingerprint {data['data_fingerprint']}"
-                       if data.get("data_fingerprint") else ""))
-                tab_saved_pf = optimizer_tab.saved_table(data)
-                show_df(tab_saved_pf, hide_index=True, width="stretch",
-                        column_config=optimizer_tab.table_config(
-                            tab_saved_pf, data.get("whole_shares", True)))
-                if data.get("constraints"):
-                    st.caption(" ".join(c.lstrip("- ") for c in data["constraints"]))
-                if data.get("allocation"):
-                    a = data["allocation"]
-                    st.caption(f"Capital {a['capital']:,.2f} · invested {a['invested']:,.2f} · "
-                               f"costs {a['costs']:,.2f} · remaining cash "
-                               f"{a['remaining_cash']:,.2f} ({a['mode']} shares)")
-                if data.get("kind") == "frontier":
-                    st.caption("Saved from the Markowitz optimization tab: *Load* opens it "
-                               "there and recomputes its frontier on the current data.")
-                else:
-                    st.caption("Saved by an earlier version of the app: the results are "
-                               "shown as saved; *Load* sets its titles, period, currency "
-                               "and risk-free choice in the Markowitz tab.")
-                c_dl, c_load, c_del = st.columns(3)
-                c_dl.download_button("⬇️ Table (CSV)",
-                                     data=tab_saved_pf.to_csv(index=False).encode("utf-8"),
-                                     file_name=f"{stem}.csv", mime="text/csv",
-                                     key=f"dl_{stem}", width="stretch")
-                if c_load.button("🔁 Load", key=f"load_{stem}",
-                                 disabled=not data.get("settings"), width="stretch",
-                                 help="Opens the Markowitz optimization tab with the saved "
-                                      "titles, period, currency and risk-free choice, "
-                                      "recalculates the frontier on the current data and, "
-                                      "for portfolios saved there, selects the saved point "
-                                      "again. This file is not changed."):
-                    st.session_state["_mk_load"] = {
-                        "settings": data["settings"], "name": title,
-                        "target": ({"alpha": data.get("alpha"),
-                                    "ret": data.get("expected_return")}
-                                   if data.get("kind") == "frontier" else {})}
-                    st.session_state["_goto_tab"] = markowitz_label      # show the result
-                    st.rerun()
-                if c_del.button("🗑️ Delete", key=f"del_{stem}", width="stretch"):
-                    delete_allocation(stem)
-                    st.rerun()
+
+def _show(stem: str, markowitz_label: str):
+    try:
+        data = analyses.load_allocation(stem)
+    except Exception as e:                                           # noqa: BLE001
+        st.error(f"Unreadable file: {e}")
+        return
+    title = data.get("name", stem)
+    st.markdown(f"**Original saved results** — {data.get('objective', '-')}")
+    m = st.columns(3)
+    m[0].metric("Expected return", _num(data, "expected_return", "{:.2%}"))
+    m[1].metric("Volatility", _num(data, "volatility", "{:.2%}"))
+    m[2].metric("Sharpe", _num(data, "sharpe", "{:.2f}"))
+    per = data.get("effective_period")
+    s = data.get("settings") or {}
+    st.caption(
+        (f"Period {per[0]} → {per[1]} · " if per else "")
+        + (f"{data['base_currency']} · " if data.get("base_currency") else "")
+        + f"risk-free {_num(data, 'risk_free_rate', '{:.2%}')}"
+        + (f" ({data['risk_free']})" if data.get("risk_free") else "")
+        + (f" · cash {data.get('cash_share', 0) * 100:.0f}%" if data.get("cash_share") else "")
+        + (" · short selling" if s.get("mk_short") else "")
+        + (f" · data fingerprint {data['data_fingerprint']}"
+           if data.get("data_fingerprint") else ""))
+    table = optimizer_tab.saved_table(data)
+    show_df(table, hide_index=True, width="stretch",
+            column_config=optimizer_tab.table_config(table, data.get("whole_shares", True)))
+    if data.get("constraints"):
+        st.caption(" ".join(c.lstrip("- ") for c in data["constraints"]))
+    if data.get("allocation"):
+        a = data["allocation"]
+        st.caption(f"Capital {a['capital']:,.2f} · invested {a['invested']:,.2f} · "
+                   f"costs {a['costs']:,.2f} · remaining cash {a['remaining_cash']:,.2f} "
+                   f"({a['mode']} shares)")
+    st.caption("These are the results as saved: updates of the market data never change "
+               "them. *Recalculate* opens the Markowitz tab with the same settings and "
+               "computes the frontier again on the current data — the numbers can differ "
+               "if prices were updated or corrected (exact reproduction is not guaranteed).")
+    c = st.columns(4)
+    c[0].download_button("⬇️ Table (CSV)", data=table.to_csv(index=False).encode("utf-8"),
+                         file_name=f"{stem}.csv", mime="text/csv", key=f"dl_{stem}",
+                         width="stretch")
+    c[1].download_button("⬇️ Portfolio (JSON)", data=analyses.export_json([stem]),
+                         file_name=f"{stem}.json", mime="application/json",
+                         key=f"dl_json_{stem}", width="stretch")
+    if c[2].button("🔁 Recalculate using current data", key=f"btn_load_{stem}",
+                   disabled=not data.get("settings"), width="stretch",
+                   help="Opens the Markowitz tab with the saved assets, period, currency, "
+                        "risk-free choice and limits, and recalculates; the saved point is "
+                        "selected again. This file is not changed."):
+        st.session_state["_mk_load"] = {
+            "settings": data["settings"], "name": title,
+            "target": ({"alpha": data.get("alpha"), "ret": data.get("expected_return")}
+                       if data.get("kind") == "frontier" else {})}
+        st.session_state["_goto_tab"] = markowitz_label
+        st.rerun()
+    with c[3].popover("🗑️ Delete", width="stretch"):
+        st.write(f"Delete '{title}'?")
+        if st.button("Delete", key=f"btn_del_{stem}", type="primary"):
+            analyses.delete_allocation(stem)
+            st.rerun()
+
+
+def _import_export(stems: list):
+    with st.expander("⇅ Import / export portfolios (JSON)"):
+        ss = st.session_state
+        if stems and st.button(f"Prepare export of all ({len(stems)})", key="btn_pf_all"):
+            ss["_pf_all"] = analyses.export_json(stems)
+        if ss.get("_pf_all"):
+            st.download_button("⬇️ All portfolios (JSON)", ss["_pf_all"], "portfolios.json",
+                               "application/json", key="dl_pf_all")
+        ups = st.file_uploader("Import portfolios (JSON files exported here)", type=["json"],
+                               accept_multiple_files=True, key="imp_portfolios")
+        replace = st.checkbox("Replace portfolios with the same name", key="pf_imp_replace")
+        if ups and st.button(f"Import {len(ups)} file(s)", key="btn_pf_import"):
+            done, errors = [], []
+            for f in ups:
+                try:
+                    done += analyses.import_portfolios(analyses.parse_import(f.getvalue()),
+                                                       replace=replace)
+                except (ValueError, TimeoutError) as e:
+                    errors.append(f"{f.name}: {e}")
+            ss["_pf_msg"] = (done, errors)
+            ss.pop("_pf_all", None)
+            st.rerun()
+        done, errors = ss.pop("_pf_msg", ([], []))
+        if done:
+            st.success("Imported: " + ", ".join(done))
+        for e in errors:
+            st.error("Not imported — " + e)
+
+
+def render(markowitz_label: str):
+    st.write("### Saved portfolios")
+    stems = analyses.list_allocations()
+    if not stems:
+        st.info("No saved portfolio: save one at the end of the Markowitz optimization tab, "
+                "or import a JSON file below.")
+    else:
+        st.caption(f"**{len(stems)}** saved, private to you. On Streamlit Community Cloud "
+                   "export them (JSON here, or the whole workspace in the Cache tab) to keep "
+                   "them after a restart.")
+    for stem in stems:
+        s = analyses.summary(stem)
+        exp = st.expander(f"💼 {s['name']} — {s.get('objective') or '-'} · saved "
+                          f"{s.get('saved_at') or '-'}", key=f"pf_open_{stem}",
+                          on_change="rerun")
+        if exp.open:                       # the file is read only when opened
+            with exp:
+                _show(stem, markowitz_label)
+    _import_export(stems)

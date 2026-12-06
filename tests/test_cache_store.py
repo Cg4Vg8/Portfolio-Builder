@@ -11,9 +11,9 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import make_history
 
 import cache_store as cs
-from conftest import make_history
 
 EURO = pd.Timestamp("2002-01-01")
 OHLCV = ["Open", "High", "Low", "Close", "Volume"]
@@ -123,6 +123,7 @@ def _write_old_cache(yahoo, ticker, fmt):
         meta.update(rows=len(old), columns=list(old.columns), last_close=1.0,
                     to=str(old.index.max().date()), **{"from": str(old.index.min().date())})
     (cs.CACHE_DIR / f"{ticker}.json").write_text(json.dumps(meta))
+    __import__("workspace").add_assets([ticker])            # in this user's cache
 
 
 @pytest.mark.parametrize("fmt", ["csv", "parquet"])
@@ -326,6 +327,7 @@ def test_adj_close_matches_backward_adjustment_formula():
 def test_corrupt_cache_file_is_rebuilt_not_fatal(yahoo):
     (cs.CACHE_DIR / "AAPL.parquet").write_bytes(b"not a parquet file")
     (cs.CACHE_DIR / "AAPL.json").write_text('{"schema": 3}')
+    __import__("workspace").add_assets(["AAPL"])
     ov = cs.cache_overview().set_index("Ticker")           # listed, with its error
     assert ov.at["AAPL", "Error"]
     df, src = cs.get_data("AAPL")                           # no exception
@@ -512,16 +514,12 @@ def test_cache_has_priority_over_seed(seeded, yahoo):
     assert cs.load_cache("AAPL")[0] is not None
 
 
-def test_deleting_a_seed_ticker_leaves_a_tombstone(seeded):
+def test_seed_tickers_are_core_data_and_protected(seeded):
+    """Everything in seed/ is core data: in every user's cache, never removed."""
     before = _snapshot(seeded)
-    cs.delete_cached_ticker("AAPL")
-    assert "AAPL" not in cs.cached_tickers()
-    assert cs.load_cache("AAPL")[0] is None and cs.load_column("AAPL", "Close") is None
-    assert "AAPL" not in set(cs.cache_overview()["Ticker"])
+    assert cs.delete_cached_ticker("AAPL") is False
+    assert "AAPL" in cs.cached_tickers() and cs.load_cache("AAPL")[0] is not None
     assert _snapshot(seeded) == before                      # seed untouched
-    cs.get_data("AAPL")                                     # loaded again: visible again
-    assert "AAPL" in cs.cached_tickers()
-    assert (cs.CACHE_DIR / "AAPL.parquet").exists()
 
 
 def test_no_seed_env_hides_the_seed(seeded, monkeypatch):
@@ -684,7 +682,8 @@ def test_info_is_skipped_while_rate_limited(monkeypatch):
 
 def test_newer_seed_wins_over_an_older_local_copy(seeded, yahoo):
     full = cs.load_cache("AAPL")[0]
-    cs.save_cache("AAPL", full.iloc[:-10], {"user": {"name": "Mine"}})   # old local copy
+    cs.save_cache("AAPL", full.iloc[:-10], {})                          # old local copy
+    cs.set_user_info("AAPL", name="Mine")
     assert len(cs.load_cache("AAPL")[0]) == len(full)                   # seed is newer: used
     assert cs.asset_info("AAPL")["name"] == "Mine"                      # user's name kept
     cs.set_user_info("AAPL", sector="Tech")                            # edit: still the seed data

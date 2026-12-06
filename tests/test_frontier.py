@@ -296,7 +296,6 @@ def test_risk_free_rate_from_the_cache_or_custom(yahoo):
 
 
 def test_rf_choices_are_local_causal_and_default_by_currency(yahoo):
-    import rates
     assert fr.rf_choices("EUR", yahoo.estr.index[-1]) == []         # nothing cached yet
     __import__("cache_store").get_data("ESTR")
     yahoo.calls.clear()

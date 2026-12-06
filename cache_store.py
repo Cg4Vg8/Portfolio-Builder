@@ -1,15 +1,20 @@
 """
 Local OHLCV cache for Yahoo Finance data.
 
-Storage, two layers, same file layout (<TICKER>.parquet + <TICKER>.json):
-  seed/   shipped with the app, READ ONLY (index constituents, FX, risk-free
-          rates; rebuilt by tools/build_seed.py)
-  cache/  everything downloaded, updated, imported or edited here.
-A file in cache/ takes precedence over the same file in seed/; nothing is copied
-at start-up. Deleting a ticker that is also in seed/ writes a tombstone
-(cache/_deleted.json) so it does not come back; downloading it again removes the
-tombstone. OHLCV_NO_SEED=1 disables the seed layer (tests). Legacy CSV caches
-are migrated on first read. Writes are atomic (temporary file + os.replace).
+Storage, same file layout everywhere (<TICKER>.parquet + <TICKER>.json):
+  seed/                 core data shipped with the app, READ ONLY (index levels,
+                        FX, risk-free rates; tools/build_seed.py)
+  cache/                SHARED public histories downloaded from Yahoo / ECB / BoE:
+                        one physical copy, whoever downloaded it
+  users/<space>/imported/   PRIVATE CSV imports of one user (workspace.py)
+Reading: my import, else cache/, else seed/ (a newer seed copy wins over an
+older cache/ copy). My cache = core data + the shared histories listed in my
+workspace (workspace.assets) + my imports: removing a history from my cache
+removes it from my list; the shared file is deleted only when no user lists it.
+Labels a user sets (name, type, currency, sector) live in the workspace too:
+the shared metadata hold the provider's values only. OHLCV_NO_SEED=1 disables
+the seed layer (tests). Legacy CSV caches are migrated on first read. Writes are
+atomic (temporary file + os.replace).
 
 Columns: OHLCV is the base. "Adj Close" and "Dividends" are optional extras,
 stored only when requested (`extras=True`) or present in an imported file.
@@ -241,15 +246,27 @@ def ticker_of(stem: str) -> str:
 
 
 def _paths(ticker: str):
-    """Files in cache/ (where every write goes): (parquet, json, legacy csv).
-    Extensions are appended, never substituted: Path.with_suffix() would turn
-    'ENI.MI' into 'ENI.csv'."""
+    """Files in the shared cache/ (public histories): (parquet, json, legacy
+    csv). Extensions are appended, never substituted: Path.with_suffix() would
+    turn 'ENI.MI' into 'ENI.csv'."""
     s = file_stem(ticker)
     return (CACHE_DIR / f"{s}.parquet", CACHE_DIR / f"{s}.json", CACHE_DIR / f"{s}.csv")
 
 
+def _private_paths(ticker: str):
+    """(parquet, json) of the current user's CSV import of `ticker`."""
+    import workspace as ws
+    d = ws.folder("imported")
+    s = file_stem(ticker)
+    return d / f"{s}.parquet", d / f"{s}.json"
+
+
+def is_private(ticker: str) -> bool:
+    """True if `ticker` is one of the current user's CSV imports."""
+    return _private_paths(ticker)[0].exists()
+
+
 SEED_DIR = Path(__file__).parent / "seed"
-_TOMBSTONES = "_deleted.json"
 
 
 def _seed_dir():
@@ -260,33 +277,19 @@ def _seed_dir():
     return d if d.is_dir() else None
 
 
-def _tombstones() -> set:
-    f = Path(CACHE_DIR) / _TOMBSTONES
-    try:
-        return set(_memo_read(f, lambda q: json.loads(q.read_text())) or [])
-    except Exception:
-        return set()
-
-
-def _set_tombstone(ticker: str, on: bool):
-    dead = _tombstones()
-    if (ticker in dead) == on:
-        return
-    dead = (dead | {ticker}) if on else (dead - {ticker})
-    _atomic_write(Path(CACHE_DIR) / _TOMBSTONES,
-                  lambda q: q.write_text(json.dumps(sorted(dead))))
-
-
 def _in_seed(ticker: str) -> bool:
     d = _seed_dir()
     return d is not None and (d / f"{file_stem(ticker)}.parquet").exists()
 
 
 def _read_paths(ticker: str):
-    """(parquet, json) to READ: cache/ first, else seed/ (unless deleted here)."""
+    """(parquet, json) to READ: my import, else cache/, else seed/."""
+    ppq, pjs = _private_paths(ticker)
+    if ppq.exists():
+        return ppq, pjs
     pq, js, _ = _paths(ticker)
     d = _seed_dir()
-    if d is None or ticker in _tombstones():
+    if d is None:
         return pq, js
     st = file_stem(ticker)
     spq, sjs = d / f"{st}.parquet", d / f"{st}.json"
@@ -363,18 +366,14 @@ def _memo_read(path: Path, reader, kind: str = "json"):
 def _read_meta_ro(ticker: str) -> dict:
     """The metadata as kept in memory: READ ONLY (no copy, so it is fast for the
     many label look-ups of a page; use _read_meta to change it)."""
-    reader = lambda q: json.loads(q.read_text())                    # noqa: E731
     try:
-        js = _read_paths(ticker)[1]
-        meta = _memo_read(js, reader) or {}
-        local = _paths(ticker)[1]
-        if js != local and local.exists():          # newer seed data in use: keep the
-            user = (_memo_read(local, reader) or {}).get("user")   # user's own values
-            if user:
-                meta = {**meta, "user": user}
-        return meta
+        return _memo_read(_read_paths(ticker)[1], _json_reader) or {}
     except Exception:
         return {}
+
+
+def _json_reader(q):
+    return json.loads(q.read_text())
 
 
 def _read_meta(ticker: str) -> dict:
@@ -382,8 +381,11 @@ def _read_meta(ticker: str) -> dict:
 
 
 def _write_meta(ticker: str, meta: dict):
-    _atomic_write(_paths(ticker)[1],
-                  lambda p: p.write_text(json.dumps(meta, indent=1, default=str)))
+    """Metadata next to the history actually read (my import or the shared copy)."""
+    js = _private_paths(ticker)[1] if meta.get("imported") else _paths(ticker)[1]
+    js.parent.mkdir(parents=True, exist_ok=True)
+    meta = {k: v for k, v in meta.items() if k not in ("user", "name")}   # labels: private
+    _atomic_write(js, lambda p: p.write_text(json.dumps(meta, indent=1, default=str)))
 
 
 def _clean_frame(df: pd.DataFrame) -> pd.DataFrame:
@@ -541,15 +543,17 @@ _COLUMN_READERS = {c: _column_reader(c) for c in PRICE_COLS}
 def save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
     """Clean, sanitize and store `df`; returns the frame actually saved."""
     meta = dict(meta)
-    for old_key in ("converted_dividends", "pre_euro_dropped"):   # older versions
+    for old_key in ("converted_dividends", "pre_euro_dropped",   # older versions
+                    "last_failure"):                             # data saved: no failure
         meta.pop(old_key, None)
     df = _clean_frame(df)
     df, ignored = sanitize_extras(df)
     if ignored:
         meta["ignored_dividends"] = ignored
         meta["adj_close_recomputed"] = True
-    _atomic_write(_paths(ticker)[0], lambda p: df.to_parquet(p, **PARQUET_OPTS))
-    _set_tombstone(ticker, False)                     # stored again: visible again
+    pq = _private_paths(ticker)[0] if meta.get("imported") else _paths(ticker)[0]
+    pq.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write(pq, lambda p: df.to_parquet(p, **PARQUET_OPTS))
     meta.setdefault("schema", SCHEMA_VERSION)
     meta.update({
         "rows": len(df),
@@ -575,28 +579,126 @@ def data_notes(ticker: str) -> dict:
             "ignored_dividends": meta.get("ignored_dividends", [])}
 
 
-def delete_cached_ticker(ticker: str):
-    """Remove the ticker: its files in cache/ and, if it is also in seed/, a
-    tombstone so the shipped copy is hidden too."""
-    for p in _paths(ticker):
-        p.unlink(missing_ok=True)
+def delete_cached_ticker(ticker: str) -> bool:
+    """Remove `ticker` from MY cache: my CSV import is deleted, the instrument
+    leaves my list; the shared public history is deleted only when no other
+    user lists it. Core data (seed/) are protected: False, nothing done."""
+    import workspace as ws
     if _in_seed(ticker):
-        _set_tombstone(ticker, True)
+        return False
+    for p in _private_paths(ticker):
+        p.unlink(missing_ok=True)
+    ws.remove_assets([ticker])
+    if not ws.used_by_anyone(ticker):
+        for p in _paths(ticker):
+            p.unlink(missing_ok=True)
+    return True
+
+
+def _stems(d, exts) -> set:
+    """File stems with the given extensions in folder `d` (memoised on the
+    folder's modification time; a folder changed in the last 2 s is listed
+    again, as file-system clocks can be coarser than two quick writes)."""
+    try:
+        stamp = os.stat(d).st_mtime_ns
+    except OSError:
+        return set()
+    key = (str(d), exts)
+    hit = _STEMS.get(key)
+    if hit is None or hit[0] != stamp or time.time_ns() - stamp < 2_000_000_000:
+        try:
+            names = {e.name.rsplit(".", 1)[0] for e in os.scandir(d)
+                     if e.name.rsplit(".", 1)[-1] in exts}
+        except OSError:
+            names = set()
+        hit = _STEMS[key] = (stamp, names)
+    return hit[1]
+
+
+_STEMS: dict = {}
+
+
+def seed_tickers() -> set:
+    d = _seed_dir()
+    return set() if d is None else {ticker_of(s) for s in _stems(d, ("parquet",))}
+
+
+def shared_tickers() -> list:
+    """Every public history on this server: seed/ and the shared cache/ (all
+    users together; used for housekeeping and to avoid new downloads)."""
+    found = {ticker_of(s) for s in _stems(CACHE_DIR, ("parquet", "csv"))}  # csv: legacy
+    return sorted(found | seed_tickers())
+
+
+def private_tickers() -> list:
+    """The current user's CSV imports."""
+    import workspace as ws
+    return sorted(ticker_of(s) for s in _stems(ws.folder("imported"), ("parquet",)))
 
 
 def cached_tickers() -> list:
-    """Tickers stored in cache/ or seed/ (minus those deleted here)."""
-    def stems(d, exts):
+    """MY cache: core data (seed/), the shared histories in my workspace, my
+    CSV imports."""
+    import workspace as ws
+    shared = {ticker_of(s) for s in _stems(CACHE_DIR, ("parquet", "csv"))}
+    mine = set(ws.assets()) & (shared | seed_tickers())
+    return sorted(mine | seed_tickers() | set(private_tickers()))
+
+
+def migrate_legacy_imports() -> int:
+    """CSV imports stored by older versions in the shared cache/ are moved to
+    the private space "local" (users/local/imported/): never shown to the
+    visitors of a shared server. Returns how many were moved."""
+    import workspace as ws
+    n = 0
+    dest = ws.root() / "local" / "imported"
+    for s in _stems(CACHE_DIR, ("json",)):
+        js = CACHE_DIR / f"{s}.json"
         try:
-            return {e.name.rsplit(".", 1)[0] for e in os.scandir(d)
-                    if e.name.rsplit(".", 1)[-1] in exts}
-        except OSError:
-            return set()
-    found = stems(CACHE_DIR, ("parquet", "csv"))          # csv: not yet migrated
-    d = _seed_dir()
-    if d is not None:
-        found |= stems(d, ("parquet",))
-    return sorted({ticker_of(s) for s in found} - _tombstones())
+            meta = json.loads(js.read_text())
+        except Exception:                                            # noqa: BLE001
+            continue
+        if not (isinstance(meta, dict) and meta.get("imported")):
+            continue
+        dest.mkdir(parents=True, exist_ok=True)
+        for ext in ("parquet", "json", "csv"):
+            src = CACHE_DIR / f"{s}.{ext}"
+            if src.exists():
+                os.replace(src, dest / src.name)
+        n += 1
+    return n
+
+
+def adopt_legacy_cache(app_dir: Path | None = None) -> int:
+    """Single-user install upgraded from a version without private spaces
+    (OHLCV_USER_SPACE set, no workspace.json yet): the histories already in the
+    shared cache/ become that user's cache, and the watchlists / saved
+    portfolios of the old app folders watchlists/ and portfolios/ are imported
+    (copied; the old files are left in place). Done once (the workspace file
+    then exists). Returns how many histories."""
+    import analyses
+    import watchlists as wl
+    import workspace as ws
+    if not os.environ.get("OHLCV_USER_SPACE") or (ws.folder() / ws.WORKSPACE).exists():
+        return 0
+    app_dir = Path(app_dir or Path(__file__).parent)
+    mine = sorted(shared_tickers())
+    ws.add_assets(mine)
+    if not (ws.folder() / ws.WORKSPACE).exists():                   # nothing to add: mark it
+        ws._update(lambda d: None)
+    for f in sorted((app_dir / "watchlists").rglob("*.json")):
+        try:
+            name, tks = wl.parse_import(f.read_bytes(), f.name)
+            if name and name not in wl.names():
+                wl.save(name, tks, overwrite=False)
+        except (OSError, ValueError):
+            continue
+    for f in sorted((app_dir / "portfolios").glob("*.json")):
+        try:
+            analyses.import_portfolios(analyses.parse_import(f.read_bytes()))
+        except (OSError, ValueError, TimeoutError):
+            continue
+    return len(mine)
 
 
 def export_frame(ticker: str, extended: bool = False) -> pd.DataFrame:
@@ -697,7 +799,8 @@ def fetch_error(ticker: str) -> tuple:
     return LAST_ERRORS.get(ticker, ("no_data", ""))
 
 
-def _cb_download(ticker: str, start=None, now=None, extras: bool = False) -> pd.DataFrame:
+def _cb_download(ticker: str, start=None, now=None, extras: bool = False,
+                 end=None) -> pd.DataFrame:
     """A rate series from its central bank (€STR: ECB, SONIA: Bank of England)
     as a history: Open = High = Low = Close = the quote in % p.a., Volume 0
     (and Adj Close = Close, no dividends)."""
@@ -711,6 +814,8 @@ def _cb_download(ticker: str, start=None, now=None, extras: bool = False) -> pd.
     if start is not None:
         q = q[q.index >= pd.Timestamp(start)]
     q = q[q.index <= expected_last_session(ticker, now)].dropna()
+    if end is not None:
+        q = q[q.index <= pd.Timestamp(end)]
     if q.empty:
         LAST_ERRORS[ticker] = ("no_data", "")
         return pd.DataFrame(columns=cols)
@@ -722,15 +827,21 @@ def _cb_download(ticker: str, start=None, now=None, extras: bool = False) -> pd.
     return _clean_frame(df[cols])
 
 
-def download(ticker: str, start=None, now=None, extras: bool = False) -> pd.DataFrame:
+def download(ticker: str, start=None, now=None, extras: bool = False,
+             end=None) -> pd.DataFrame:
     """Download daily OHLCV (+ Adj Close and Dividends if `extras`), full
-    history or from `start`. For euro-area tickers the start is never before
-    2002-01-01 (see download_start). Bars of sessions not closed yet are
-    dropped. On an empty result the reason is stored in LAST_ERRORS.
-    Central-bank series (€STR, SONIA) come from the ECB and the Bank of England."""
+    history or from `start`, up to `end` (None: the last completed session).
+    For euro-area tickers the start is never before 2002-01-01 (see
+    download_start). Bars of sessions not closed yet are dropped. On an empty
+    result the reason is stored in LAST_ERRORS. Central-bank series (€STR,
+    SONIA) come from the ECB and the Bank of England."""
+    if start == FULL:
+        start = None
     if ticker in CB_SERIES:
-        return _cb_download(ticker, start, now, extras)
+        return _cb_download(ticker, start, now, extras, end)
     kw = dict(progress=False, auto_adjust=False, actions=extras, threads=False)
+    if end is not None:                      # Yahoo's end is exclusive
+        kw["end"] = (pd.Timestamp(end) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
     requested = start
     start = download_start(ticker, start)
     yf_logger = logging.getLogger("yfinance")
@@ -773,7 +884,8 @@ def download(ticker: str, start=None, now=None, extras: bool = False) -> pd.Data
         raw["Dividends"] = 0.0          # Yahoo returned no dividend events
     raw = raw[[c for c in cols if c in raw.columns]]
     df = _clean_frame(raw)
-    return df[df.index <= expected_last_session(ticker, now)]
+    df = df[df.index <= expected_last_session(ticker, now)]
+    return df if end is None else df[df.index <= pd.Timestamp(end)]
 
 
 ASSET_TYPES = ["Stock", "ETF", "Fund", "Index", "Currency", "Crypto", "Future", "Bond",
@@ -877,29 +989,59 @@ def _adjusted_since_cache(cached: pd.DataFrame, new: pd.DataFrame) -> bool:
 
 HISTORY_PERIODS = {"1 year": 1, "3 years": 3, "5 years": 5, "10 years": 10,
                    "20 years": 20, "Full history": None}
+CUSTOM_RANGE = "Custom date range"
+COVERAGE_CHOICES = list(HISTORY_PERIODS) + [CUSTOM_RANGE]
 DEFAULT_PERIOD = "10 years"
+FULL = "full"        # start of a request for the whole history the provider has
 
 
 def history_start(period: str, now=None):
-    """First date requested for a history period (None = full history)."""
+    """First date requested for a coverage choice: a Timestamp, or FULL for
+    "Full history" (never None, which means "keep the stored range")."""
     years = HISTORY_PERIODS[period]
     if years is None:
-        return None
+        return FULL
     return (_utc(now).tz_localize(None).normalize() - pd.DateOffset(years=years))
 
 
+def stored_range(ticker: str) -> tuple:
+    """(first date requested, last date requested) of the stored history:
+    (None = everything the provider has, None = up to the last session)."""
+    meta = _read_meta_ro(ticker)
+    s, e = meta.get("history_start"), meta.get("history_end")
+    return (pd.Timestamp(s) if s else None, pd.Timestamp(e) if e else None)
+
+
+def covers(ticker: str, start, end=None) -> bool:
+    """True if the stored history already covers [start, end] as requested
+    (no download needed for the range; freshness is a separate question)."""
+    meta = _read_meta_ro(ticker)
+    if not meta.get("to"):
+        return False
+    s, e = stored_range(ticker)
+    if start is not None:
+        if start == FULL:
+            if s is not None:
+                return False
+        elif s is not None and pd.Timestamp(start) < s:
+            return False
+    if e is not None and (end is None or pd.Timestamp(end) > e):
+        return False
+    return True
+
+
 def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None):
-    """The whole history from meta["history_start"] (None: everything Yahoo has).
+    """The whole history from meta["history_start"] (none: everything the
+    provider has) to meta["history_end"] (none: the last completed session).
     One download, so Adjusted Close is on a single adjustment basis."""
-    start = meta.get("history_start")
-    new = download(ticker, start=start, now=now, extras=extras)
+    start, end = meta.get("history_start"), meta.get("history_end")
+    new = download(ticker, start=start, now=now, extras=extras, end=end)
     if new.empty:
         return None
     info = fetch_info(ticker)
-    # keep: the user's overrides, Yahoo info already known (if this fetch fails)
+    # keep: Yahoo info already known (if this fetch fails) and the stored range
     meta = {k: v for k, v in meta.items()
-            if k in ("currency", "exchange", "name", "user", "info", "history_start",
-                     "auto_update")}
+            if k in ("currency", "exchange", "info", "history_start", "history_end")}
     if info:
         meta["info"] = {**meta.get("info", {}), **info}
     meta.update({"schema": SCHEMA_VERSION, "last_checked": _now_str(),
@@ -908,18 +1050,33 @@ def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None)
 
 
 def get_data(ticker: str, force: bool = False, extras: bool = False, now=None,
-             start=None):
+             start=None, end=None, add: bool = True):
     """
-    Return (df, source). `extras=True` also fetches Adj Close + Dividends
-    (kept from then on). `start`: first date wanted (None: the full history for
-    a new ticker, the stored range otherwise); a start earlier than the stored
-    one extends the history (downloaded again from `start`, so Adjusted Close
-    stays on one adjustment basis); a later one never truncates it. source is
-    one of:
-      "cache", "updated", "downloaded", "extended" (re-downloaded to add the
-      extras), "redownloaded" (Yahoo re-adjusted the history: split/dividend),
-      "empty" (no data on Yahoo).
+    Return (df, source) and, when `add`, put the instrument in the current
+    user's cache (workspace). `extras=True` also fetches Adj Close + Dividends
+    (kept from then on).
+
+    Coverage — what the stored history holds, never the period of an analysis:
+      start=None   keep the stored range (a new history: everything available)
+      start=FULL   the whole history (a stored shorter one is extended)
+      start=date   from that date; an earlier start than the stored one extends
+                   the history (downloaded again from `start`, so Adjusted Close
+                   stays on one adjustment basis); a later one never truncates
+      end=date     custom range: the history stops there (not updated after
+                   it); end=None, or a later end, brings it up to date again.
+    The incremental daily update is what happens when nothing above applies.
+    source is one of: "cache", "updated", "downloaded", "extended",
+    "redownloaded" (Yahoo re-adjusted the history: split/dividend), "empty".
     """
+    df, src = _get_data(ticker, force, extras, now, start, end)
+    if add and df is not None and not df.empty and not is_private(ticker) \
+            and not _in_seed(ticker):
+        import workspace as ws
+        ws.add_assets([ticker])
+    return df, src
+
+
+def _get_data(ticker, force, extras, now, start, end):
     df, meta = load_cache(ticker)
 
     if meta.get("imported") and df is not None and not df.empty:
@@ -939,13 +1096,30 @@ def get_data(ticker: str, force: bool = False, extras: bool = False, now=None,
 
     pre_euro = has_pre_euro_rows(ticker, df, meta)
     longer = False
+    have = meta.get("history_start") if cached else None     # None: full history
     if start is not None:
-        s = str(pd.Timestamp(start).date())
-        have = meta.get("history_start", "") if cached else None
+        s = None if start == FULL else str(pd.Timestamp(start).date())
         if not cached:
-            meta["history_start"] = s
-        elif have and s < have:             # an extension (None/"" = full history kept)
-            meta["history_start"], longer = s, True
+            meta.pop("history_start", None)
+            if s:
+                meta["history_start"] = s
+        elif have and (s is None or s < have):      # an extension
+            meta.pop("history_start", None)
+            if s:
+                meta["history_start"] = s
+            longer = True
+    expected = expected_last_session(ticker, now)
+    if not cached:
+        meta.pop("history_end", None)
+        if end is not None and pd.Timestamp(end) < expected:
+            meta["history_end"] = str(pd.Timestamp(end).date())
+    elif meta.get("history_end") and (end is None or str(pd.Timestamp(end).date())
+                                      > meta["history_end"]):
+        # a later end (or none: up to date) -> the custom range is lifted
+        if end is not None and pd.Timestamp(end) < expected:
+            meta["history_end"] = str(pd.Timestamp(end).date())
+        else:
+            meta.pop("history_end", None)
     if not cached or force or (extras and not has_extras(df)) or pre_euro or longer:
         reason = ("forced" if force else "new ticker" if not cached
                   else "history extended" if longer
@@ -959,7 +1133,8 @@ def get_data(ticker: str, force: bool = False, extras: bool = False, now=None,
         return new, "downloaded"
 
     last_cached = df.index.max()
-    expected = expected_last_session(ticker, now)
+    if meta.get("history_end"):                       # custom range: not updated after it
+        expected = min(expected, pd.Timestamp(meta["history_end"]))
     if last_cached >= expected:
         meta["last_checked"] = _now_str()
         _write_meta(ticker, meta)
@@ -974,7 +1149,8 @@ def get_data(ticker: str, force: bool = False, extras: bool = False, now=None,
         if pd.notna(at) and now_utc - at < pd.Timedelta(minutes=RECHECK_MINUTES):
             return df, "cache"
 
-    new = download(ticker, start=last_cached, now=now, extras=keep_extras)
+    new = download(ticker, start=last_cached, now=now, extras=keep_extras,
+                   end=meta.get("history_end"))
     meta["last_checked"] = _now_str()
     if new.empty or new.index.max() <= last_cached:
         meta["empty_check"] = {"session": str(expected.date()), "at": str(now_utc)}
@@ -993,11 +1169,57 @@ def get_data(ticker: str, force: bool = False, extras: bool = False, now=None,
 
 
 # --- Overview ----------------------------------------------------------------------
+def coverage_label(meta: dict) -> str:
+    """The stored range as requested: "Full history", "From 2016-12-06",
+    "2010-01-04 → 2020-12-31" (custom range) or "Imported"."""
+    if meta.get("imported"):
+        return "Imported"
+    s, e = meta.get("history_start"), meta.get("history_end")
+    if e:
+        return f"{s or 'start'} → {e}"
+    return f"From {s}" if s else "Full history"
+
+
+def freshness(ticker: str, meta: dict, now=None) -> str:
+    """Up to date · Stale · Update failed · Range end (custom range) · Imported."""
+    if meta.get("imported"):
+        return "Imported"
+    to = pd.to_datetime(meta.get("to"), errors="coerce")
+    if meta.get("history_end"):
+        return "Range end" if pd.notna(to) else "Stale"
+    stale = pd.isna(to) or to < expected_last_session(ticker, now) or (
+        euro_cutoff(ticker) is not None and pd.notna(pd.to_datetime(meta.get("from")))
+        and pd.Timestamp(meta.get("from")) < EURO_START)
+    if not stale:
+        return "Up to date"
+    return "Update failed" if meta.get("last_failure") else "Stale"
+
+
+def note_failure(ticker: str, why):
+    """Remember (why: text) or clear (None) the failure of the last update of a
+    shared history: a stale history is shown as "Update failed" until an update
+    succeeds. Only the shared copy actually read is touched (never seed/ from
+    the app, never an import)."""
+    if _read_paths(ticker)[0] != _paths(ticker)[0] or not _paths(ticker)[0].exists():
+        return
+    meta = _read_meta(ticker)
+    old = (meta.get("last_failure") or {}).get("why")
+    new = str(why)[:300] if why else None
+    if not meta or meta.get("imported") or old == new:
+        return
+    if new:
+        meta["last_failure"] = {"at": _now_str(), "why": new}
+    else:
+        meta.pop("last_failure", None)
+    _write_meta(ticker, meta)
+
+
 def cache_overview(now=None) -> pd.DataFrame:
-    """One row per cached ticker. Uses the stats stored in the metadata, so the
-    data files are only read for caches that predate them."""
+    """One row per history of MY cache (core data, my shared histories, my
+    imports). Uses the stats stored in the metadata, so the data files are only
+    read for caches that predate them."""
     import indices
-    core = set(indices.core_tickers())
+    core = set(indices.core_tickers()) | seed_tickers()
     rows = []
     for tk in cached_tickers():
         try:
@@ -1012,10 +1234,11 @@ def cache_overview(now=None) -> pd.DataFrame:
             ai = asset_info(tk)
             pq = _read_paths(tk)[0]
             first = pd.to_datetime(meta.get("from"))
+            fresh = freshness(tk, meta, now)
             rows.append({
                 "Ticker": tk,
                 "Category": ("Core" if tk in core else "Imported" if imported
-                             else "Downloaded"),
+                             else "Personal"),
                 "Name": ai["name"] or "",
                 "Type": ai["type"] or "",
                 "Sector": ai["sector"] or "",
@@ -1029,6 +1252,7 @@ def cache_overview(now=None) -> pd.DataFrame:
                 "To": to,
                 "Rows": int(meta.get("rows", 0)),
                 "Coverage (years)": round((to - first).days / 365.25, 1),
+                "Stored range": coverage_label(meta),
                 "Size (KB)": round(pq.stat().st_size / 1024, 1),
                 "Last update": pd.to_datetime(meta.get("saved") or meta.get(
                     "last_full_download"), errors="coerce", utc=True).tz_localize(None)
@@ -1037,22 +1261,20 @@ def cache_overview(now=None) -> pd.DataFrame:
                 "Last close": meta.get("last_close"),
                 "Adj Close": "Adj Close" in cols,
                 "Dividends": "Dividends" in cols,
-                "Stale": (not imported) and (
-                    to < expected_last_session(tk, now)
-                    or (euro_cutoff(tk) is not None
-                        and pd.Timestamp(meta.get("from")) < EURO_START)),
+                "Freshness": fresh,
+                "Stale": fresh in ("Stale", "Update failed"),
                 "Last checked": pd.to_datetime(meta.get("last_checked"), errors="coerce"),
                 "Error": "",
             })
         except Exception as e:
             rows.append({
                 "Ticker": tk, "Category": "", "Name": "", "Type": "", "Sector": "",
-                "Exchange": "", "Coverage (years)": float("nan"), "Size (KB)": float("nan"),
-                "Last update": pd.NaT, "Auto update": False,
+                "Exchange": "", "Coverage (years)": float("nan"), "Stored range": "",
+                "Size (KB)": float("nan"), "Last update": pd.NaT, "Auto update": False,
                 "Country": "", "Index": "", "Source": "?",
                 "Currency": "", "From": pd.NaT,
                 "To": pd.NaT, "Rows": 0, "Last close": float("nan"),
-                "Adj Close": False, "Dividends": False,
+                "Adj Close": False, "Dividends": False, "Freshness": "",
                 "Stale": False, "Last checked": pd.NaT, "Error": str(e),
             })
     return pd.DataFrame(rows)
@@ -1097,9 +1319,11 @@ def asset_info(ticker: str, auto_only: bool = False) -> dict:
     yahoo = dict(meta.get("info", {}))
     if meta.get("currency"):                             # stored by older versions
         yahoo.setdefault("currency", meta["currency"])
-    user = {} if auto_only else dict(meta.get("user", {}))
-    if not auto_only and meta.get("name"):               # set_display_name of older versions
-        user.setdefault("name", meta["name"])
+    if auto_only:
+        user = {}
+    else:
+        import workspace as ws
+        user = ws.labels(ticker)                         # the current user's labels only
     guess = _inferred_info(ticker)
     if ticker in RISK_FREE_INFO:                         # a rate, whatever Yahoo calls it
         yahoo.update(RISK_FREE_INFO[ticker])
@@ -1107,11 +1331,12 @@ def asset_info(ticker: str, auto_only: bool = False) -> dict:
 
 
 def set_user_info(ticker: str, **fields):
-    """Store the user's values (name, type, currency, sector, industry) for a
-    ticker. An empty value removes the override, so Yahoo's value is used again.
-    Only labels/metadata: the ticker, its file and its updates never change."""
-    meta = _read_meta(ticker)
-    user = dict(meta.get("user", {}))
+    """Store the current user's values (name, type, currency, sector, industry)
+    for a ticker, in their private workspace: other users keep the provider's
+    values. An empty value removes the override. Only labels: the ticker, its
+    file and its updates never change."""
+    import workspace as ws
+    user = dict(ws.labels(ticker))
     for f, v in fields.items():
         if f not in INFO_FIELDS:
             raise ValueError(f"unknown field {f}")
@@ -1122,13 +1347,7 @@ def set_user_info(ticker: str, **fields):
             user[f] = v
         else:
             user.pop(f, None)
-            if f == "name":
-                meta.pop("name", None)                   # legacy display name
-    pq = _paths(ticker)[0]
-    if pq.exists() and _read_paths(ticker)[0] != pq:    # local copy older than the seed:
-        pq.unlink(missing_ok=True)                       # obsolete, the seed data is used
-    meta["user"] = user
-    _write_meta(ticker, meta)
+    ws.set_labels(ticker, user)
 
 
 # Yahoo's sector names (the keys of yfinance.const.SECTOR_INDUSTY_MAPPING; a fixed
@@ -1197,16 +1416,19 @@ def refresh_info(ticker: str) -> dict:
 
 
 def auto_update_enabled(ticker: str) -> bool:
-    """Daily updates: on for downloaded histories unless the user turned them
-    off (Cache tab); never for CSV imports."""
-    meta = _read_meta_ro(ticker)
-    return not meta.get("imported") and meta.get("auto_update", True) is not False
+    """The current user's preference: include this history of my cache in the
+    updates of my cache (on by default for downloads; never CSV imports; core
+    data are always updated by the scheduled job)."""
+    import workspace as ws
+    if is_private(ticker):
+        return False
+    p = ws.assets().get(ticker)
+    return p is not None and p.get("auto_update", True) is not False
 
 
 def set_auto_update(ticker: str, on: bool):
-    meta = _read_meta(ticker)
-    meta["auto_update"] = bool(on)
-    _write_meta(ticker, meta)
+    import workspace as ws
+    ws.set_pref([ticker], "auto_update", bool(on))
 
 
 def fingerprint(tickers) -> tuple:

@@ -8,18 +8,16 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from conftest import open_tab
 from streamlit.testing.v1 import AppTest
 
 import frontier as fr
-from conftest import open_tab
 
 APP = str(Path(__file__).resolve().parents[1] / "ohlcv_app.py")
 
 
 @pytest.fixture
 def app(yahoo, tmp_path, monkeypatch):
-    monkeypatch.setenv("OHLCV_PORTFOLIOS_DIR", str(tmp_path / "portfolios"))
-    import rates
     __import__("cache_store").get_data("ESTR")                       # €STR and ^IRX in the cache, as shipped in seed/
     import cache_store as cs
     cs.get_data("^IRX")
@@ -330,10 +328,10 @@ def test_every_table_is_autofitted(app):
 
 
 # --- saved analyses stay readable ---------------------------------------------------------------
-def test_saved_analyses_load_titles_and_period(app, tmp_path):
+def test_saved_analyses_load_titles_and_period(app, private_space):
     load(app, "AAPL, MSFT, USDEUR=X")
     open_tab(app, "Saved")
-    folder = tmp_path / "portfolios"
+    folder = private_space / "portfolios"
     folder.mkdir(exist_ok=True)
     (folder / "old_run.json").write_text(json.dumps({
         "weights": {"AAPL": 0.6, "MSFT": 0.4}, "objective": "Max Sharpe ratio",
@@ -347,14 +345,18 @@ def test_saved_analyses_load_titles_and_period(app, tmp_path):
     app.run()
     labels = [e.label for e in app.expander]
     assert any("try_1" in lb for lb in labels) and any("old run" in lb for lb in labels)
-    assert app.button(key="load_try_1").disabled
-    assert any("Saved by an earlier version" in c.value for c in app.caption)
-    app.button(key="load_old_run").click().run()
+    app.session_state["pf_open_try_1"] = app.session_state["pf_open_old_run"] = True
+    app.run()                                                  # panels read when opened
+    assert app.button(key="btn_load_try_1").disabled
+    assert any("Original saved results" in m.value for m in app.markdown)
+    app.button(key="btn_load_old_run").click().run()
     assert not app.exception
     assert app.session_state["mk_assets"] == ["AAPL", "MSFT"]
     assert app.date_input(key="mk_start").value == dt.date(2023, 1, 2)
     assert app.selectbox(key="mk_base").value == "USD"
-    assert any("old run" in i.value and "GONE" in i.value for i in app.info)
+    assert any("old run" in i.value for i in app.info)
+    assert any("GONE" in w.value for w in app.warning)        # missing: listed, not dropped
+    app.button(key="btn_mk_missing_skip").click().run()
     calculate(app)
     p = app.session_state["mk_frontier"]["panel"]
     assert p.R.index[0] >= fr.pd.Timestamp("2023-01-02") and p.base == "USD"
@@ -367,7 +369,7 @@ def test_almost_riskless_title_is_explained():
     assert [t for t, _, _ in fr.near_riskless(mu, sigma)] == ["CASH"]
 
 
-def test_selected_table_amounts_shares_csv_and_save(app, tmp_path):
+def test_selected_table_amounts_shares_csv_and_save(app, private_space):
     import numpy as np
     calculate(ready(app))
     res = app.session_state["mk_frontier"]
@@ -399,7 +401,7 @@ def test_selected_table_amounts_shares_csv_and_save(app, tmp_path):
     app.text_input(key="mk_save_name").set_value("cml point").run()
     app.button(key="btn_save_portfolio").click().run()
     assert not app.exception
-    saved = json.loads((tmp_path / "portfolios" / "cml_point.json").read_text())
+    saved = json.loads((private_space / "portfolios" / "cml_point.json").read_text())
     p = selected(app)
     assert saved["kind"] == "frontier" and saved["cash_share"] == pytest.approx(p.cash)
     assert sum(saved["weights"].values()) == pytest.approx(1.0)
@@ -410,20 +412,22 @@ def test_selected_table_amounts_shares_csv_and_save(app, tmp_path):
     mk_table = table(app, "Actual amount (EUR)")
     open_tab(app, "Saved")
     assert any("cml point" in e.label for e in app.expander)
+    app.session_state["pf_open_cml_point"] = True
+    app.run()
     same = [d.value for d in app.dataframe if "Actual amount (EUR)" in d.value.columns]
     assert len(same) == 1                     # the Saved tab table (only the open tab runs)
     pd.testing.assert_frame_equal(mk_table.reset_index(drop=True),
                                   same[0].reset_index(drop=True), check_dtype=False)
     assert not [b for b in app.get("download_button") if "Report (JSON)" in str(b.proto)]
-    assert any("**Portfolio:** CML α = " in m.value for m in app.markdown)
-    assert any("*Load* opens it there" in c.value for c in app.caption)
+    assert any("Original saved results** — CML α = " in m.value for m in app.markdown)
+    assert any("*Recalculate* opens the Markowitz tab" in c.value for c in app.caption)
     assert saved["alpha"] == pytest.approx(p.alpha)
     # load it back from a different state: other titles and another point
     open_tab(app, "Markowitz")
     choose(app, ["AAPL", "MSFT"])
     assert "mk_frontier" not in app.session_state
     open_tab(app, "Saved")
-    app.button(key="load_cml_point").click().run()
+    app.button(key="btn_load_cml_point").click().run()
     assert not app.exception
     assert app.session_state["main_tab"] == "📊 Markowitz optimization"   # tab switched
     assert sorted(app.session_state["mk_assets"]) == sorted(saved["settings"]["mk_assets"])
@@ -435,6 +439,7 @@ def test_selected_table_amounts_shares_csv_and_save(app, tmp_path):
 
 def test_var_and_cvar_of_the_selected_portfolio(app):
     import numpy as np
+
     import optimizer_tab as ot
     import risk as pf_
     calculate(ready(app))
@@ -483,7 +488,7 @@ def test_weight_limits_and_short_selling_in_the_tab(app, tmp_path):
     assert any("No portfolio meets these limits" in e.value for e in app.error)
 
 
-def test_saved_limits_are_restored_and_kept_across_tabs(app, tmp_path):
+def test_saved_limits_are_restored_and_kept_across_tabs(app, private_space):
     ready(app, titles=("AAPL", "MSFT", "ENI.MI", "UNI.MI"))
     app.toggle(key="mk_cons_on").set_value(True).run()
     app.session_state["mk_limits_per"] = {"AAPL": (None, 30.0)}
@@ -496,12 +501,13 @@ def test_saved_limits_are_restored_and_kept_across_tabs(app, tmp_path):
     assert lim.hi[list(app.session_state["mk_frontier"]["frontier"].mu.index).index("AAPL")] == 0.30
     app.text_input(key="mk_save_name").set_value("capped").run()
     app.button(key="btn_save_portfolio").click().run()
-    saved = json.loads((tmp_path / "portfolios" / "capped.json").read_text())
+    saved = json.loads((private_space / "portfolios" / "capped.json").read_text())
     assert saved["settings"]["mk_cons_on"] is True and saved["settings"]["mk_hi"] == 45.0
     app.toggle(key="mk_cons_on").set_value(False).run()
     app.session_state["mk_limits_per"] = {}
+    app.session_state["pf_open_capped"] = True
     open_tab(app, "Saved")
-    app.button(key="load_capped").click().run()
+    app.button(key="btn_load_capped").click().run()
     assert not app.exception
     assert app.toggle(key="mk_cons_on").value is True and app.number_input(key="mk_hi").value == 45.0
     assert app.session_state["mk_limits_per"] == {"AAPL": (None, 30.0)}

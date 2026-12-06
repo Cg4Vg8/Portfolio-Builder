@@ -323,22 +323,42 @@ def show_ticker(ticker: str, df: pd.DataFrame, source: str,
 
 
 
-PICK_FILTERS = ("Index", "Country", "Currency", "Sector", "Type", "Cache")
+PICK_FILTERS = ("Index", "Country", "Sector", "Currency", "Type", "Cache")
+
+
+# --- selection: one implementation for Catalog, Cache, Watchlists and Markowitz ------
+# The selection is APPLICATION state: a set in st.session_state[key + "_sel"]. The
+# table that shows it is a widget whose key changes (key + "_ver") whenever the
+# selection is replaced, so the widget is rebuilt from the set and never written
+# after it exists. Every button changes the set in an on_click callback (run before
+# the script), never after the widgets were drawn.
+def selection(key: str) -> set:
+    return st.session_state.setdefault(key + "_sel", set())
+
+
+def set_selection(key: str, tickers):
+    """Replace the selection (callbacks, or before the table is drawn)."""
+    ss = st.session_state
+    ss[key + "_sel"] = set(tickers)
+    ss[key + "_ver"] = ss.get(key + "_ver", 0) + 1
+
+
+def _add_selection(key: str, tickers):
+    set_selection(key, selection(key) | set(tickers))
 
 
 def pick(df: pd.DataFrame, key: str, filters=PICK_FILTERS, initial=None,
-         height: int = 300, label: str = "selected") -> list:
-    """The asset selection table shared by Catalog, Watchlists and Markowitz:
-    search (ticker or name), multiselect filters on the given columns, a Select
-    tick per row, *Select all filtered* and *Clear selection*. The selection is
-    kept in st.session_state[key + "_sel"] across filter changes and reruns,
-    and returned in table order. Works on metadata only: nothing is read or
-    downloaded here."""
+         height: int = 300, label: str = "selected", columns=None) -> list:
+    """The asset selection table: search (ticker or name), multiselect filters
+    on the given columns, a Select tick per row, *Select all filtered* (the
+    rows matching the filters only) and *Clear selection*. Changing a filter
+    keeps the selection. Returns the selection in table order. Works on
+    metadata only: nothing is read or downloaded here. `columns`: the columns
+    shown (default: all)."""
     import catalog
     ss = st.session_state
     if key + "_sel" not in ss:
-        ss[key + "_sel"] = set(initial or [])
-    sel = ss[key + "_sel"]
+        set_selection(key, initial or [])
     cols = [c for c in filters if c in df.columns]
     widths = [1.6] + [1] * min(len(cols), 3)
     row = st.columns(widths)
@@ -351,24 +371,83 @@ def pick(df: pd.DataFrame, key: str, filters=PICK_FILTERS, initial=None,
                 if c == "Index" else sorted(set(df[c].astype(str)) - {""}))
         chosen[c] = place.multiselect(c, opts, key=f"{key}_f_{c}")
     view = catalog.filter_frame(df, text, **chosen)
+    return pick_table(view, df, key, height=height, label=label, columns=columns)
+
+
+def pick_table(view: pd.DataFrame, df: pd.DataFrame, key: str, height: int = 300,
+               label: str = "selected", columns=None, column_config=None) -> list:
+    """The selectable table of `view` (rows already filtered / sorted by the
+    caller; `df` = every row, for the order of the result): Select ticks,
+    *Select all filtered*, *Clear selection*."""
+    ss = st.session_state
+    sel = selection(key)
+    sel &= set(df["Ticker"])                             # rows that no longer exist
     b1, b2, b3 = st.columns([1.2, 1, 2.4], vertical_alignment="center")
-    ver = ss.get(key + "_ver", 0)
-    if b1.button(f"Select all filtered ({len(view)})", key=f"btn_{key}_all",
-                 disabled=view.empty):
-        sel |= set(view["Ticker"])
-        ss[key + "_ver"] = ver = ver + 1
-    if b2.button("Clear selection", key=f"btn_{key}_clear", disabled=not sel):
-        sel.clear()
-        ss[key + "_ver"] = ver = ver + 1
-    shown = view.assign(Select=view["Ticker"].isin(sel))
+    b1.button(f"Select all filtered ({len(view)})", key=f"btn_{key}_all",
+              disabled=view.empty, on_click=_add_selection,
+              args=(key, list(view["Ticker"])))
+    b2.button("Clear selection", key=f"btn_{key}_clear", disabled=not sel,
+              on_click=set_selection, args=(key, []))
+    shown = view if columns is None else view[[c for c in columns if c in view.columns]]
+    shown = shown.assign(Select=view["Ticker"].isin(sel))
     shown = shown[["Select"] + [c for c in shown.columns if c != "Select"]]
+    ver = ss.get(key + "_ver", 0)
+    cfg = {**(column_config or {}), "Select": st.column_config.CheckboxColumn(width="small")}
     ed = st.data_editor(shown, key=f"ed_{key}_{ver}_{hash(tuple(view['Ticker']))}",
                         hide_index=True, height=height, width="stretch",
                         disabled=[c for c in shown.columns if c != "Select"],
-                        column_config=autofit_columns(shown, index=False, config={
-                            "Select": st.column_config.CheckboxColumn(width="small")}))
+                        column_config=autofit_columns(shown, index=False, config=cfg))
     for t, on in zip(ed["Ticker"], ed["Select"]):        # edits of the visible rows only
         (sel.add if on else sel.discard)(t)
     b3.caption(f"**{len(sel)}** {label} · {len(view)} of {len(df)} shown")
     order = {t: i for i, t in enumerate(df["Ticker"])}
     return sorted(sel, key=lambda t: order.get(t, len(order)))
+
+
+NEW_WATCHLIST = "➕ New watchlist…"
+
+
+def add_to_watchlist(tickers: list, key: str):
+    """⭐ Add to watchlist: an existing watchlist or a new one, in one popover."""
+    import watchlists as wl
+    with st.popover(f"⭐ Add to watchlist ({len(tickers)})", disabled=not tickers,
+                    width="stretch"):
+        names = wl.names()
+        target = st.selectbox("Watchlist", [NEW_WATCHLIST] + names, key=f"{key}_wl_target")
+        new = (st.text_input("Name of the new watchlist", key=f"{key}_wl_new")
+               if target == NEW_WATCHLIST else "")
+        name = new.strip() if target == NEW_WATCHLIST else target
+        if st.button("Add", key=f"btn_{key}_wl_add", type="primary", disabled=not name):
+            try:
+                w = wl.add(name, tickers)
+                st.success(f"'{w['name']}': {len(w['tickers'])} assets.")
+            except ValueError as e:
+                st.error(str(e))
+
+
+def coverage_input(key: str):
+    """Historical coverage of a download: (label, start, end) for
+    cache_store.get_data. Custom date range shows Start date and End date."""
+    import datetime
+    ss = st.session_state
+    ss.setdefault(key, cs.DEFAULT_PERIOD)
+    choice = st.selectbox("Historical coverage", cs.COVERAGE_CHOICES, key=key,
+                          help="Stored history of new downloads (default 10 years). An "
+                               "earlier start, or Full history, extends a stored history; "
+                               "a shorter one never truncates it. This is not the period of "
+                               "an analysis (chosen in the Markowitz tab).")
+    if choice != cs.CUSTOM_RANGE:
+        return choice, cs.history_start(choice), None
+    today = datetime.date.today()
+    ss.setdefault(key + "_start",                                         # set before the
+                  (pd.Timestamp(today) - pd.DateOffset(years=10)).date())
+    ss.setdefault(key + "_end", today)                                   # widgets: no value=
+    c1, c2 = st.columns(2)
+    s = c1.date_input("Start date", key=key + "_start", min_value=datetime.date(1950, 1, 1),
+                      max_value=today)
+    e = c2.date_input("End date", key=key + "_end", min_value=datetime.date(1950, 1, 1),
+                      max_value=today)
+    if s >= e:
+        st.error("The start date must be before the end date.")
+        return choice, None, None
+    return f"{s} → {e}", pd.Timestamp(s), (None if e >= today else pd.Timestamp(e))

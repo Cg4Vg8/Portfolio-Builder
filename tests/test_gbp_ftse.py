@@ -124,10 +124,10 @@ def test_catalog_period_and_extension(yahoo):
     assert set(catalog.filter_frame(cat, "", Index=["DAX 40"])["Ticker"]) == set(indices.DAX40)
     assert "AZN.L" in set(catalog.filter_frame(cat, "astrazeneca")["Ticker"])
     st = catalog.with_status()
-    assert st.set_index("Ticker").loc["AAPL", "Cache"] == "Not cached"
+    assert st.set_index("Ticker").loc["AAPL", "Cache"] == "Not downloaded"
     s10 = cs.history_start("10 years")
     df, _ = cs.get_data("AAPL", start=s10)                         # 10 years by default
-    assert df.index.min() >= s10 and catalog.with_status().set_index("Ticker").loc["AAPL", "Cache"] == "Cached"
+    assert df.index.min() >= s10 and catalog.with_status().set_index("Ticker").loc["AAPL", "Cache"] == "In my cache"
     df2, src = cs.get_data("AAPL", start=cs.history_start("5 years"))
     assert src == "cache" and df2.index.min() == df.index.min()   # never truncated
     df3, src = cs.get_data("AAPL", start=cs.history_start("20 years"))

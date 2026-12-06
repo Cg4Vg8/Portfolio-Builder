@@ -1,7 +1,6 @@
 """Tests for fx.py and the closed-form frontier."""
 import numpy as np
 import pandas as pd
-import pytest
 
 import fx
 

@@ -49,28 +49,34 @@ def next_scheduled(now: dt.datetime | None = None) -> dt.datetime:
 
 
 def is_due(now: dt.datetime | None = None, status: dict | None = None) -> bool:
-    """16:00 or later in Rome (any day) and no completed run today: the job is
-    triggered several times in the afternoon (UTC cron, CET/CEST, scheduler
-    delays) and only the first trigger after 16:00 Rome does the update."""
+    """16:00 or later in Rome (any day) and no completed run since today's
+    16:00: the job is triggered several times in the afternoon (UTC cron,
+    CET/CEST, scheduler delays) and only the first trigger after 16:00 Rome
+    does the update. A run started before 16:00 (e.g. by hand in the morning)
+    does not count, and a failed run is retried at the next trigger."""
     now = (now or dt.datetime.now(ROME)).astimezone(ROME)
-    if now.hour < RUN_HOUR:
+    slot = dt.datetime.combine(now.date(), dt.time(RUN_HOUR), ROME)
+    if now < slot:
         return False
-    last = (status or {}).get("started", "")
-    return not (last[:10] == now.date().isoformat() and status.get("status") != "failed")
+    try:
+        last = dt.datetime.fromisoformat((status or {}).get("started", "")).astimezone(ROME)
+    except ValueError:
+        return True
+    return not (last >= slot and status.get("status") != "failed")
 
 
 EXTRA_NAME = "extra_tickers.txt"
 
 
-def tickers_to_update(extra_file: Path | None = None) -> list:
-    """Core data (always), the histories kept in the store with automatic
-    updates enabled (downloaded instruments: on by default; CSV imports never),
-    and the symbols of `extra_file` (one per line, # comments). Instruments
-    only in the catalog are never downloaded. Only public symbols: no
-    portfolio or personal data is involved."""
+def tickers_to_update(extra_file: Path | None = None, personal: bool = True) -> list:
+    """Core data (always), with `personal` the histories of the current user's
+    cache with automatic updates enabled (downloads: on by default; CSV imports
+    never), and the symbols of `extra_file` (one per line, # comments).
+    Instruments only in the catalog are never downloaded. Only public symbols:
+    no portfolio, watchlist or other personal data is involved."""
     import indices
     out = list(indices.core_tickers())
-    for t in cs.cached_tickers():
+    for t in (cs.cached_tickers() if personal else []):
         if t not in out and cs.auto_update_enabled(t):
             out.append(t)
     if extra_file is not None and Path(extra_file).exists():
@@ -86,33 +92,83 @@ def _last_date(ticker: str):
     return None if d is None or len(d) == 0 else d.max()
 
 
+AWAIT_HOURS = 12        # a session missing less than this after its expected publication
+
+
+def published_since(ticker: str, now=None) -> dt.timedelta:
+    """How long the last expected session of `ticker` has been due (its market
+    closed, or the central bank published it): the time since
+    cache_store.expected_last_session last moved forward (30-minute steps)."""
+    now = cs._utc(now)
+    exp = cs.expected_last_session(ticker, now)
+    t = now
+    for _ in range(4 * 24 * 2):                    # at most 4 days back
+        t = t - dt.timedelta(minutes=30)
+        if cs.expected_last_session(ticker, t) < exp:
+            return now - t
+    return dt.timedelta(days=4)
+
+
+def market_closed_today(ticker: str, now=None) -> bool:
+    """No session of the ticker's market today (weekend or exchange holiday;
+    central-bank series: no publication today)."""
+    now = cs._utc(now)
+    if ticker in cs.CB_SERIES:
+        tz = "Europe/London" if ticker == "SONIA" else "Europe/Berlin"
+    else:
+        tz = cs._exchange(ticker)[1][0]
+    day = now.tz_convert(tz).date()
+    market = cs._exchange(ticker)[0]
+    return day.weekday() >= 5 or (market == "US" and ticker not in cs.CB_SERIES
+                                  and day in cs._NYSE_HOLIDAYS)
+
+
+def classify(ticker: str, before, after, now=None) -> str:
+    """Outcome of one history after an update without errors:
+    updated · up_to_date · market_closed (nothing new, the market had no
+    session today) · awaiting (the last session is due since less than
+    AWAIT_HOURS: provider publication delay) · stale."""
+    exp = cs.expected_last_session(ticker, now)
+    end = cs.stored_range(ticker)[1]
+    if end is not None:                              # custom range: not updated after it
+        exp = min(exp, end)
+    if after is not None and after >= exp:
+        if before is None or after > before:
+            return "updated"
+        return "market_closed" if market_closed_today(ticker, now) else "up_to_date"
+    if after is not None and published_since(ticker, now) < dt.timedelta(hours=AWAIT_HOURS):
+        return "awaiting"
+    return "stale"
+
+
+OUTCOMES = {"updated": "Updated", "up_to_date": "Up to date", "market_closed": "Market closed",
+            "awaiting": "Awaiting publication", "stale": "Stale", "failed": "Failed"}
+
+
 def update(tickers: list, retries: int = RETRIES, backoff: float = BACKOFF_S,
-           pause: float = PAUSE_S, sleep=time.sleep, progress=None, start=None) -> dict:
-    """Update (or download) `tickers` in the current cache_store.CACHE_DIR: the
-    single download path of the app (scheduled job, Cache and Watchlists
-    buttons). `start`: first date wanted (see cache_store.get_data: new
-    histories from there, earlier starts extend). Returns the status."""
+           pause: float = PAUSE_S, sleep=time.sleep, progress=None, start=None,
+           end=None, add: bool = True, now=None) -> dict:
+    """Update (or download) `tickers`: the single download path of the app
+    (scheduled job, Catalog, Cache and Watchlists buttons). `start` / `end`:
+    coverage wanted (see cache_store.get_data). `add`: put them in the current
+    user's cache. Returns the status: every ticker in exactly one outcome list
+    (see classify; "failed": {ticker: reason})."""
     t0 = time.perf_counter()
     started = dt.datetime.now(ROME)
-    updated, unchanged, stale, failed = [], [], [], {}
+    out = {k: [] for k in OUTCOMES if k != "failed"}
+    failed = {}
     for i, tk in enumerate(tickers, 1):
         before = _last_date(tk)
         err = None
         cs.LAST_ERRORS.pop(tk, None)
         for attempt in range(retries):
             try:
-                df, src = cs.get_data(tk, extras=True, start=start)
+                df, src = cs.get_data(tk, extras=True, start=start, end=end, add=add)
                 if df is not None and not df.empty and tk not in cs.LAST_ERRORS:
                     if not (df.index.is_monotonic_increasing and df.index.is_unique):
                         raise ValueError("dates not increasing or duplicated")
                     err = None
                     break
-                if tk in cs.LAST_ERRORS:       # download failed, old data returned: a failure
-                    kind, detail = cs.fetch_error(tk)
-                    err = detail or kind
-                    if attempt < retries - 1:
-                        sleep(backoff * 2 ** attempt)
-                    continue
                 kind, detail = cs.fetch_error(tk)
                 err = detail or kind or "no data"
             except Exception as e:                                   # noqa: BLE001
@@ -122,36 +178,38 @@ def update(tickers: list, retries: int = RETRIES, backoff: float = BACKOFF_S,
         after = _last_date(tk)
         if err is not None:
             failed[tk] = err
+            cs.note_failure(tk, err)
             if cs.fetch_error(tk)[0] == "rate_limited":      # blocked: try the rest next run
                 for t in tickers[i:]:
                     failed[t] = "not attempted: Yahoo rate limit"
                 break
-        elif after is None or after < cs.expected_last_session(tk):
-            stale.append(tk)                   # no error, but the last session is missing
-        elif before is None or after > before:
-            updated.append(tk)
         else:
-            unchanged.append(tk)               # already up to date
+            cs.note_failure(tk, None)
+            out[classify(tk, before, after, now)].append(tk)
         if progress:
             progress(i / len(tickers), tk)
         if pause and i < len(tickers):
             sleep(pause)
+    ok = out["updated"] + out["up_to_date"] + out["market_closed"] + out["awaiting"]
     status = {
         "started": started.isoformat(timespec="seconds"),
         "finished": dt.datetime.now(ROME).isoformat(timespec="seconds"),
         "duration_s": round(time.perf_counter() - t0, 1),
-        "status": ("ok" if not (failed or stale) else
-                   "failed" if not (updated or unchanged or stale) else "partial"),
-        "updated": updated, "unchanged": unchanged, "stale": stale, "failed": failed,
+        "status": ("ok" if not (failed or out["stale"]) else
+                   "failed" if not (ok or out["stale"]) else "partial"),
+        **out, "failed": failed,
+        "unchanged": out["up_to_date"] + out["market_closed"],      # older readers
         "next_scheduled": next_scheduled().isoformat(timespec="minutes"),
     }
     return status
 
 
 def write_status(status: dict, folder: Path | None = None) -> Path:
-    """Status JSON in `folder` (default: the cache); the last successful run is
-    kept from the previous status when this one failed completely."""
-    folder = Path(folder or cs.CACHE_DIR)
+    """Status JSON in `folder` (default: the current user's private folder: an
+    Update run there lists the user's own instruments); the last successful
+    run is kept from the previous status when this one is not ok."""
+    import workspace as ws
+    folder = Path(folder or ws.folder(create=True))
     path = folder / STATUS_NAME
     prev = read_status(path) or {}
     status = dict(status)
@@ -169,10 +227,22 @@ def read_status(path: Path):
         return None
 
 
+def failed_status(error: str, started: dt.datetime | None = None) -> dict:
+    """The status of a run that stopped on an unexpected error (still written,
+    so every run leaves a report)."""
+    now = dt.datetime.now(ROME)
+    return {"started": (started or now).isoformat(timespec="seconds"),
+            "finished": now.isoformat(timespec="seconds"), "duration_s": 0.0,
+            "status": "failed", **{k: [] for k in OUTCOMES if k != "failed"},
+            "unchanged": [], "failed": {"(run)": str(error)[:500]},
+            "next_scheduled": next_scheduled().isoformat(timespec="minutes")}
+
+
 def latest_status():
-    """The most recent status among cache/ (button) and seed/ (scheduled run)."""
+    """The most recent status among mine (Update button) and seed/ (scheduled run)."""
+    import workspace as ws
     found = []
-    for folder, origin in ((cs.CACHE_DIR, "Update button"), (cs._seed_dir(), "Scheduled")):
+    for folder, origin in ((ws.folder(), "Update button"), (cs._seed_dir(), "Scheduled")):
         if folder is None:
             continue
         s = read_status(Path(folder) / STATUS_NAME)

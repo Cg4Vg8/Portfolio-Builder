@@ -33,17 +33,20 @@ def main(argv):
     except FileExistsError:
         print("Another update is running (seed/_update.lock): nothing to do.")
         return 0
+    started = mu.dt.datetime.now(mu.ROME)
     try:
         os.close(fd)
-        cs.CACHE_DIR = SEED
-        tickers = mu.tickers_to_update(SEED / mu.EXTRA_NAME)   # shipped + stored + listed
-        status = mu.update(tickers,
-                           progress=lambda f, t: print(f"[{f:5.0%}] {t}", flush=True))
+        cs.CACHE_DIR = SEED                      # a command-line process: no user sessions
+        tickers = mu.tickers_to_update(SEED / mu.EXTRA_NAME, personal=False)
+        try:
+            status = mu.update(tickers, add=False,
+                               progress=lambda f, t: print(f"[{f:5.0%}] {t}", flush=True))
+        except Exception as e:                   # noqa: BLE001 - every run leaves a report
+            status = mu.failed_status(f"{type(e).__name__}: {e}", started)
         mu.write_status(status, SEED)
-        print(f"{status['status']}: {len(status['updated'])} updated, "
-              f"{len(status['unchanged'])} up to date, {len(status['stale'])} stale, "
-              f"{len(status['failed'])} failed "
-              f"in {status['duration_s']} s")
+        print(f"{status['status']}: " + ", ".join(
+            f"{len(status[k]) if k != 'failed' else len(status['failed'])} {v.lower()}"
+            for k, v in mu.OUTCOMES.items()) + f" in {status['duration_s']} s")
         for t, why in status["failed"].items():
             print(f"  failed {t}: {why}")
         return 1 if status["status"] == "failed" else 0

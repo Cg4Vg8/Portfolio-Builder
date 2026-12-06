@@ -39,7 +39,8 @@ jobs:
           else
             python tools/update_seed.py
           fi
-      - name: Commit changed data only
+      - name: Commit changed data and the run report (also after a failure)
+        if: always()
         run: |
           git add seed/
           if git diff --cached --quiet -- seed/; then

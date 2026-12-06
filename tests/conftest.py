@@ -16,6 +16,15 @@ import cache_store as cs
 os.environ["OHLCV_NO_SEED"] = "1"
 
 
+@pytest.fixture(autouse=True)
+def private_space(tmp_path, monkeypatch):
+    """Every test: private user data in a temporary folder, one fixed user space
+    ("test"; the isolation tests change it)."""
+    monkeypatch.setenv("OHLCV_USERS_DIR", str(tmp_path / "users"))
+    monkeypatch.setenv("OHLCV_USER_SPACE", "test")
+    return tmp_path / "users" / "test"
+
+
 def make_history(start, end, base=50.0, dividends=None):
     """Synthetic daily history (business days) with Yahoo-like columns.
 
@@ -75,8 +84,6 @@ def yahoo(tmp_path, monkeypatch):
     ticker whose history ends on the last completed session (as of now)."""
     fake = FakeYahoo()
     monkeypatch.setattr(cs, "CACHE_DIR", tmp_path)
-    # saved analyses in a temporary folder too: no test reads or writes portfolios/
-    monkeypatch.setenv("OHLCV_PORTFOLIOS_DIR", str(tmp_path / "portfolios"))
     monkeypatch.setattr(cs.yf, "download", fake.download)
     monkeypatch.setattr(cs, "fetch_info", lambda t: {"currency": "EUR" if "." in t else "USD"})
     # the ECB (EUR risk-free rate) is never contacted: a synthetic €STR in % p.a.

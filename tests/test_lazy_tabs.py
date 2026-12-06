@@ -5,9 +5,8 @@ network, and widget values survive a visit to another tab.
 import socket
 from pathlib import Path
 
-from streamlit.testing.v1 import AppTest
-
 from conftest import open_tab
+from streamlit.testing.v1 import AppTest
 
 APP = str(Path(__file__).resolve().parents[1] / "ohlcv_app.py")
 

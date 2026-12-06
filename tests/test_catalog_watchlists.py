@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from conftest import open_tab
 from streamlit.testing.v1 import AppTest
 
 import cache_store as cs
@@ -17,22 +18,17 @@ import frontier as fr
 import indices
 import market_update as mu
 import watchlists as wl
-from conftest import open_tab
 
 APP = str(Path(__file__).resolve().parents[1] / "ohlcv_app.py")
 
 
 @pytest.fixture
-def wdir(tmp_path, monkeypatch):
-    monkeypatch.setenv("OHLCV_WATCHLISTS_DIR", str(tmp_path / "wl"))
-    return tmp_path / "wl"
+def wdir(private_space):
+    return private_space / "watchlists"
 
 
 @pytest.fixture
-def app(yahoo, wdir, tmp_path, monkeypatch):
-    monkeypatch.setenv("OHLCV_PORTFOLIOS_DIR", str(tmp_path / "portfolios"))
-    monkeypatch.setattr(wl, "_user_space", lambda: "")       # AppTest signs in a test user
-    import rates
+def app(yahoo, wdir):
     __import__("cache_store").get_data("ESTR")
     at = AppTest.from_file(APP, default_timeout=300)
     at.run()
@@ -82,8 +78,10 @@ def test_catalog_tab_group_selection_persists_and_downloads(app, yahoo):
     app.button(key="btn_cat_clear").click().run()
     assert not app.session_state["cat_sel"]
     app.session_state["cat_sel"] = {"AAPL", "MSFT"}
+    app.session_state["cat_ver"] = 99
     app.run()
-    assert any("**2** selected" in c.value and "2 to download" in c.value for c in app.caption)
+    assert any("**2** selected" in c.value and "2 network requests" in c.value
+               for c in app.caption)
     yahoo.calls.clear()
     app.button(key="btn_cat_dl").click().run()
     assert not app.exception
@@ -94,9 +92,8 @@ def test_catalog_tab_group_selection_persists_and_downloads(app, yahoo):
 
 
 # --- core data and cache ---------------------------------------------------------------
-def test_core_data_are_protected_and_usage_is_reported(yahoo, wdir, tmp_path, monkeypatch):
+def test_core_data_are_protected_and_usage_is_reported(yahoo, wdir):
     import tab_cache
-    monkeypatch.setenv("OHLCV_PORTFOLIOS_DIR", str(tmp_path / "portfolios"))
     wl.save("Mine", ["AAPL", "SAP.DE"])
     used = tab_cache.usage(["AAPL", "MSFT"])
     assert used == {"AAPL": ["watchlist 'Mine'"]}
@@ -128,7 +125,7 @@ def test_automatic_update_eligibility(yahoo):
     cs.set_auto_update("MSFT", False)
     assert "MSFT" not in mu.tickers_to_update()
     o = cs.cache_overview().set_index("Ticker")
-    assert o.at["MSFT", "Auto update"] == False and o.at["AAPL", "Category"] == "Downloaded"  # noqa: E712
+    assert o.at["MSFT", "Auto update"] == False and o.at["AAPL", "Category"] == "Personal"  # noqa: E712
     assert o.at["CSV1", "Category"] == "Imported" and o.at["AAPL", "Size (KB)"] > 0
 
 
@@ -149,26 +146,21 @@ def test_watchlist_crud_import_export(wdir):
     assert wl.parse_import(b"Symbol\nENI.MI\nSAP.DE\n", "eu.csv") == ("eu", ["ENI.MI", "SAP.DE"])
     wl.delete("Copy")
     assert wl.names() == ["Big tech"]
-    assert json.loads((wdir / "Big_tech.json").read_text())["tickers"] == ["AAPL", "MSFT"]
+    data = json.loads((wdir / f"{a['id']}.json").read_text())     # file named by the id
+    assert data["tickers"] == ["AAPL", "MSFT"] and set(data) == {
+        "id", "name", "tickers", "created", "modified"}               # references only
+    with pytest.raises(ValueError):
+        wl.save("x" * 200, ["AAPL"])                                   # name too long
+    wl.save("../../etc/passwd", ["AAPL"])                              # a name, never a path
+    assert all(p.parent == wdir for p in wdir.rglob("*.json"))
 
 
-def test_watchlist_status_missing_and_stale(yahoo, wdir):
+def test_watchlist_add_and_missing(yahoo, wdir):
     cs.get_data("AAPL")
-    st_ = wl.status(["AAPL", "AZN.L"]).set_index("Ticker")
-    assert st_.at["AAPL", "Cache"] == "Cached" and st_.at["AZN.L", "Cache"] == "Missing"
-    assert st_.at["AZN.L", "Currency"] == "GBp" and st_.at["AZN.L", "Name"]  # from the catalog
-
-
-def test_watchlists_are_per_user(wdir, monkeypatch):
-    import streamlit as st
-
-    class U(dict):
-        is_logged_in = True
-    monkeypatch.setattr(st, "user", U(email="someone@example.com"))
-    wl.save("Private", ["AAPL"])
-    monkeypatch.setattr(st, "user", U(email="other@example.com"))
-    assert wl.names() == []                                            # other viewer: not seen
-    assert all("example" not in p.name for p in wdir.rglob("*"))       # no e-mail on disk
+    wl.add("New", ["AAPL", "AZN.L"])                                   # created on the fly
+    wl.add("New", ["MSFT", "AAPL"])
+    assert wl.load("New")["tickers"] == ["AAPL", "AZN.L", "MSFT"]
+    assert wl.missing(wl.load("New")["tickers"]) == ["AZN.L", "MSFT"]
 
 
 def test_watchlists_tab_flow(app, yahoo):
@@ -176,15 +168,17 @@ def test_watchlists_tab_flow(app, yahoo):
     open_tab(app, "Watchlists")
     app.text_input(key="wl_new_name").set_value("Mix").run()
     app.button(key="btn_wl_new").click().run()
-    assert wl.names() == ["Mix"]
+    assert wl.names() == ["Mix"] and app.session_state["wl_name"] == "Mix"
+    assert not app.metric                                              # no dashboard
     wl.save("Mix", ["AAPL", "MSFT"])
     app.run()
-    assert [m.value for m in app.metric][:3] == ["2", "1", "1"]       # total, cached, missing
+    assert "(1)" in app.button(key="btn_wl_missing").label           # MSFT missing
     app.button(key="btn_wl_missing").click().run()
     assert not app.exception and "MSFT" in cs.cached_tickers()
     app.button(key="btn_wl_to_mk").click().run()
     assert app.session_state["mk_assets"] == ["AAPL", "MSFT"]
     assert "Markowitz" in app.session_state["main_tab"]
+    assert not app.exception
 
 
 # --- Markowitz investment universe -----------------------------------------------------
@@ -207,15 +201,18 @@ def test_markowitz_universe_sources_and_save(app, yahoo, wdir):
         cs.get_data(t, extras=True)
     wl.save("EU", ["ENI.MI", "UNI.MI", "SAP.DE"])
     open_tab(app, "Markowitz")
-    app.radio(key="mk_uni_src").set_value("Load watchlist").run()
+    app.radio(key="mk_uni_src").set_value("Saved watchlist").run()
     app.selectbox(key="mk_uni_wl").set_value("EU").run()
     app.button(key="btn_mk_uni_wl").click().run()
     assert app.session_state["mk_assets"] == ["ENI.MI", "UNI.MI"]
-    assert any("SAP.DE" in w.value for w in app.warning)                 # missing: not downloaded
+    assert any("SAP.DE" in w.value for w in app.warning)                 # missing: listed
+    assert app.button(key="btn_frontier").disabled                       # until a choice
+    app.button(key="btn_mk_missing_skip").click().run()                  # use the available
+    assert not app.button(key="btn_frontier").disabled
     app.multiselect(key="mk_uni_f_Currency").set_value(["USD"]).run()    # filter only:
     assert app.session_state["mk_assets"] == ["ENI.MI", "UNI.MI"]        # selection kept
     assert "mk_frontier" not in app.session_state                       # and no solver run
-    app.radio(key="mk_uni_src").set_value("Select cached market group").run()
+    app.radio(key="mk_uni_src").set_value("Market group").run()
     app.selectbox(key="mk_uni_grp").set_value("S&P 100").run()
     app.button(key="btn_mk_uni_grp").click().run()
     assert app.session_state["mk_assets"] == ["AAPL", "MSFT"]

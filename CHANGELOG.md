@@ -1,5 +1,57 @@
 # Changelog
 
+## 2026-12-06 — Privacy, per-user storage, backup, simpler watchlists
+
+- **Per-user isolation** (`workspace.py`): shared public data (catalog, core data,
+  public histories — one physical copy) vs a private folder per user
+  (`users/<space>/`, ignored by git): my cache list, labels, auto-update preferences,
+  CSV imports, watchlists, saved portfolios, update status. Signed-in viewers by a
+  hash of the e-mail, each anonymous session by a random token (no shared anonymous
+  identity; folders deleted 3 days after the last change). Atomic writes, lock files,
+  validated names and ids (no path traversal). Removing an asset from my cache never
+  deletes data another user needs; CSV imports are visible to their owner only.
+- **Workspace Backup & Restore** (Cache tab, `backup.py`): versioned JSON
+  configuration or ZIP with my imports; validated restore (schema, version, types,
+  ZIP allow-list, size / ratio / file-count limits) that reports available and
+  missing data and never downloads by itself.
+- **Coverage**: 1 / 3 / 5 / 10 (default) / 20 years, Full history, Custom date range
+  (start and end); `history_start` no longer returns `None` (Full history is an
+  explicit sentinel); never truncates; a custom range is not updated after its end.
+- **Catalog**: filters Index, Country, Sector, Currency, Asset class, Cache status;
+  statuses Not downloaded / Available in shared storage / In my cache / Partially
+  available / Stale / Update failed; *Add to my cache* (no download when the history
+  is already on the server; the caption counts the network requests); *⭐ Add to
+  watchlist*; *Add custom ticker(s)*.
+- **Cache tab** = my cache (Core / Personal / Imported): stored range, freshness,
+  *Download full history*, *Extend history*, *Remove from my cache*, auto update on /
+  off, *Add to watchlist*, export built on request, logical vs server storage.
+- **Watchlists simplified**: id, name, assets, created, modified; select / edit (one
+  catalog table) / save, rename, delete, download missing data, open in Markowitz;
+  import / export in a secondary section. Dashboards and distributions removed.
+- **Markowitz**: empty universe by default; *Asset selection*: Manual / Saved
+  watchlist / Market group / Saved portfolio; missing instruments listed with
+  *Download missing data* or *Use the available ones only*; *Calculate* disabled
+  (with the reason) for fewer than 2 assets, impossible limits, pending missing data
+  or no risk-free rate; never auto-run.
+- **Saved portfolios**: original saved results (never rewritten) vs *Recalculate
+  using current data*; JSON export of one / all, import of several files (validated,
+  versioned schema); panels read only when opened.
+- **Updates**: a manual run before 16:00 Rome no longer blocks the scheduled run;
+  outcomes Updated / Up to date / Market closed / Awaiting publication / Stale /
+  Failed; a run that crashes still writes its report (committed with `if: always()`);
+  *Update failed* shown until the next success.
+- **Fixed**: `StreamlitWidgetAlreadyInstantiatedError` on *Clear selection* in the
+  Cache tab (selection state now changed only in callbacks, shared by every table);
+  *Select all filtered* in the Markowitz universe was undone on the next run; two
+  concurrent writes of one workspace could lose an update (fresh read under the
+  lock; an unreadable file is never taken as empty, a corrupt one is kept aside).
+- Removed unused code (`frontier.eligible_assets`, the default-selection constant,
+  the Cache tab portfolio reset, the watchlist dashboard).
+- Tests: 48 new (`tests/test_isolation.py`): users, isolation, dedup, deletion,
+  concurrency, traversal, backup / restore, unsafe archives, coverage, scheduler,
+  publication calendars, failure reports, Streamlit interaction regressions.
+  Quantitative results identical to the previous version (max difference 0.0).
+
 ## 2026-12-05 — Catalog-first storage (second step): watchlists, universe, cache
 
 - Six tabs: Catalog, Cache, Watchlists, Markowitz optimization, Saved portfolios, README.

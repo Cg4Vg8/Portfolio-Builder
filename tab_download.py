@@ -36,52 +36,72 @@ def fx_needs(currencies) -> dict:
     return out
 
 
-def _catalog_block():
-    """Browse the catalog (metadata only), select instruments and download them."""
+def _select_group(group: str):
+    """Callback of *Select entire index*: adds the index to the selection."""
+    import indices
+    from ui import _add_selection
+    _add_selection("cat", indices.INDICES[group])
+
+
+def _catalog_block(start, end, period: str):
+    """Browse the catalog (metadata only), select instruments, add them to my
+    cache (from the shared storage when possible, else downloaded) or to a
+    watchlist."""
     import catalog
     import indices
-    from ui import pick
-    cat = catalog.with_status()
+    from ui import PICK_FILTERS, pick
+    cat = catalog.with_status(start=start, end=end).rename(columns={"Type": "Asset class"})
     g1, g2, _ = st.columns([1.4, 1, 2], vertical_alignment="bottom")
     group = g1.selectbox("Market group", list(indices.INDICES), key="cat_group")
-    if g2.button("Select whole index", key="btn_cat_group"):
-        st.session_state.setdefault("cat_sel", set()).update(indices.INDICES[group])
-        st.session_state["cat_ver"] = st.session_state.get("cat_ver", 0) + 1
-    picked = pick(cat, "cat")
+    g2.button("Select entire index", key="btn_cat_group", on_click=_select_group,
+              args=(group,))
+    filters = tuple("Asset class" if f == "Type" else f for f in PICK_FILTERS)
+    picked = pick(cat, "cat", filters=filters)
+    need = []
     if picked:
         info = cat.set_index("Ticker").loc[picked]
-        missing = [t for t in picked if info.at[t, "Cache"] == "Not cached"]
-        p = st.session_state.get("single_period", cs.DEFAULT_PERIOD)
-        yrs = cs.HISTORY_PERIODS.get(p) or 25
+        need = [t for t in picked if catalog.needs_download(t, info.at[t, "Cache"])]
+        mine = [t for t in picked if info.at[t, "Cache"] in ("Core", "In my cache")]
+        shared = [t for t in picked if info.at[t, "Cache"] == "Available (shared)"
+                  and t not in need]
+        yrs = (cs.HISTORY_PERIODS.get(period) or 25) if period in cs.HISTORY_PERIODS else (
+            ((end or pd.Timestamp.today()) - start).days / 365.25 if start is not None else 10)
         needs = {c: b for c, b in fx_needs(info["Currency"]).items() if b}
         st.caption(
-            f"**{len(picked)}** selected · {len(picked) - len(missing)} already in the cache · "
-            f"{len(missing)} to download ({p}, ≈ {len(missing) * yrs * KB_PER_YEAR / 1024:.1f} MB)"
+            f"**{len(picked)}** selected · {len(mine)} already in my cache · "
+            f"{len(shared)} from the shared storage (no download) · **{len(need)} network "
+            f"request{'s' if len(need) != 1 else ''}** ({period}, ≈ "
+            f"{len(need) * yrs * KB_PER_YEAR / 1024:.1f} MB)"
             + (" · no exchange rate in the cache for: "
                + "; ".join(f"{c} → {', '.join(b)}" for c, b in needs.items())
                + " (download the pair, e.g. " + next(
                    f"{c}{b[0]}=X" for c, b in needs.items()) + ", if you analyse in "
                "those currencies)" if needs else " · exchange rates: available"))
-    return picked
+    return picked, need
 
 
 def render():
-    import cache_store as _cs
-    st.session_state.setdefault("single_period", _cs.DEFAULT_PERIOD)
-    with st.expander("📚 Asset catalog — browse, select and download", expanded=True):
-        picked = _catalog_block()
+    from ui import add_to_watchlist, coverage_input
+    with st.expander("📚 Asset catalog — browse, select, add to my cache", expanded=True):
+        c1, _ = st.columns([1, 1])
+        with c1:
+            period, start, end = coverage_input("cat_cov")
+        picked, need = _catalog_block(start, end, period)
         p1, p2 = st.columns([1, 1], vertical_alignment="bottom")
-        p1.selectbox("Historical period", list(_cs.HISTORY_PERIODS), key="single_period",
-                              help="For new downloads; an earlier start extends a cached "
-                                   "history, a later one never truncates it.")
-        if p2.button(f"Download selected ({len(picked)})", key="btn_cat_dl",
-                     type="primary", disabled=not picked, width="stretch"):
+        if p1.button(f"Add to my cache ({len(picked)})", key="btn_cat_dl",
+                     type="primary", disabled=not picked or start is None, width="stretch",
+                     help="Instruments already on the server with enough history are "
+                          "added without downloading; the others are downloaded (batch, "
+                          "with Yahoo rate-limit pauses)."):
             st.session_state["_cat_load"] = picked
+        with p2:
+            add_to_watchlist(picked, "cat")
     # Left: tickers typed · right: a CSV list of tickers; options and Load below
     with st.container(border=True):
         c_txt, c_csv = st.columns(2, gap="medium")
         ticker_text = c_txt.text_area(
-            "Ticker(s)", value="", key="multi_text", height=128,
+            "Add custom ticker(s) — any Yahoo Finance symbol, also outside the catalog",
+            key="multi_text", height=128,
             placeholder="AAPL, MSFT, ENI.MI\nRACE.MI ISP.MI\n...",
             help="Separate tickers with commas, spaces or new lines. Each one is "
                  "downloaded from Yahoo Finance (or taken from the cache).",
@@ -113,13 +133,12 @@ def render():
                  "On: the whole history of these tickers is downloaded again (imported "
                  "CSVs excepted).")
         load_clicked = ck3.button("Load", key="btn_single", type="primary",
-                                  width="stretch")
+                                  width="stretch", disabled=start is None)
     cat_load = st.session_state.pop("_cat_load", None)
     if cat_load:
         load_clicked, ticker_text = True, " ".join(cat_load)
     if load_clicked and ticker_text.strip():
         tickers_in, invalid = cs.normalize_tickers(ticker_text)
-        start = cs.history_start(st.session_state.get("single_period", cs.DEFAULT_PERIOD))
         results = []                                      # (ticker, source)
         failed = [(t, FAIL_REASONS["invalid"]) for t in invalid]   # (ticker, why)
         bar = st.progress(0.0) if len(tickers_in) > 1 else None
@@ -127,7 +146,7 @@ def render():
             with st.spinner(f"Fetching data for {ticker}..."):
                 try:
                     df, source = cs.get_data(ticker, force=force, extras=want_ext,
-                                             start=start)
+                                             start=start, end=end)
                 except Exception as e:
                     failed.append((ticker, f"download error: {e}"))
                     df = None

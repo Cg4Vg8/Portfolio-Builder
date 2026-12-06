@@ -25,10 +25,9 @@ MARKOWITZ = TAB_LABELS[3]
 # state of widgets not rendered in a run. Re-assigning their values at the top of
 # every run keeps them (selections, dates, currency, risk-free rate, filters...).
 # Buttons, download buttons, file uploaders and editors cannot be set: excluded.
-_KEEP_PREFIXES = ("mk_", "cache_", "single_", "multi_text", "info_autosave_", "cat_",
+_KEEP_PREFIXES = ("mk_", "cache_", "single_", "multi_text", "info_autosave_", "cat_", "pf_",
                   "wl_")
-_NOT_SETTABLE = ("btn_", "dl_", "mk_dl_", "cache_table", "info_editor_", "imp_",
-                 "mk_limits_editor")
+_NOT_SETTABLE = ("btn_", "dl_", "mk_dl_", "info_editor_", "imp_", "mk_limits_editor")
 
 
 def _keep_widget_state():
@@ -38,9 +37,27 @@ def _keep_widget_state():
             ss[k] = ss[k]
 
 
+@st.cache_resource(ttl=3600, show_spinner=False)
+def _housekeeping():
+    """Once an hour per server process (no network): folders of anonymous
+    sessions older than workspace.ANON_TTL_DAYS are deleted; CSV imports left
+    by older versions in the shared cache/ become private (users/local); a
+    single-user install (OHLCV_USER_SPACE) keeps the histories it had."""
+    import cache_store
+    import workspace
+    workspace.prune_anonymous()
+    cache_store.migrate_legacy_imports()
+    cache_store.adopt_legacy_cache()
+    return True
+
+
 st.set_page_config(page_title="Portfolio Optimizer", page_icon="📊",
                    menu_items={"About": ABOUT})
+_housekeeping()
 _keep_widget_state()
+if "_ws_restore_settings" in st.session_state:          # a workspace backup was restored
+    import backup
+    backup.apply_pending(st.session_state)
 # hide Streamlit's "200MB per file • CSV" hint under every file uploader (the
 # Upload button and drag-and-drop still work)
 st.markdown("<style>[data-testid='stFileUploaderDropzoneInstructions']"

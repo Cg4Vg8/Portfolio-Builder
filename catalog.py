@@ -35,10 +35,30 @@ def load() -> pd.DataFrame:
     return _MEMO["df"]
 
 
-def with_status(df: pd.DataFrame | None = None) -> pd.DataFrame:
-    """The catalog plus the instruments only in the cache (added by the user),
-    with a Cache column: Core (shipped in seed/), Cached or Not cached. Only
-    file names are listed: no history is read."""
+STATUSES = ("Core", "In my cache", "Stale", "Update failed", "Available (shared)",
+            "Partially available", "Not downloaded")
+
+
+def status_of(ticker: str, mine: set, shared: set, core: set, start=None, end=None) -> str:
+    """Cache status of one instrument for the current user (metadata only).
+    `start` / `end`: the coverage about to be requested (Partially available =
+    on the server, but shorter than that)."""
+    import cache_store as cs
+    if ticker in core and ticker in mine:
+        return "Core"
+    if ticker in mine:
+        f = cs.freshness(ticker, cs._read_meta_ro(ticker))
+        return f if f in ("Stale", "Update failed") else "In my cache"
+    if ticker in shared:
+        return ("Available (shared)" if start is None or cs.covers(ticker, start, end)
+                else "Partially available")
+    return "Not downloaded"
+
+
+def with_status(df: pd.DataFrame | None = None, start=None, end=None) -> pd.DataFrame:
+    """The catalog plus the instruments only in my cache (added by me), with a
+    Cache column (see STATUSES). Only file names and metadata are read: no
+    history."""
     import cache_store as cs
     cat = load() if df is None else df
     cached = set(cs.cached_tickers())
@@ -52,11 +72,22 @@ def with_status(df: pd.DataFrame | None = None) -> pd.DataFrame:
                          "Industry": ai["industry"] or "", "Country": "", "Exchange": "",
                          "Currency": ai["currency"] or "", "From": ""})
         cat = pd.concat([cat, pd.DataFrame(rows, columns=COLUMNS)], ignore_index=True)
-    core = set(indices.core_tickers())
+    core = set(indices.core_tickers()) | cs.seed_tickers()
+    shared = set(cs.shared_tickers())
     out = cat.copy()
-    out["Cache"] = ["Core" if t in core and t in cached else
-                    "Cached" if t in cached else "Not cached" for t in out["Ticker"]]
+    out["Cache"] = [status_of(t, cached, shared, core, start, end) for t in out["Ticker"]]
     return out
+
+
+def needs_download(ticker: str, status: str) -> bool:
+    """A network request is needed to add the instrument to my cache (or bring
+    it up to date): not on the server, shorter than requested, or stale."""
+    import cache_store as cs
+    if status in ("Not downloaded", "Partially available", "Stale", "Update failed"):
+        return True
+    if status == "Available (shared)":
+        return cs.freshness(ticker, cs._read_meta_ro(ticker)) != "Up to date"
+    return False
 
 
 def filter_frame(df: pd.DataFrame, text: str = "", **equals) -> pd.DataFrame:

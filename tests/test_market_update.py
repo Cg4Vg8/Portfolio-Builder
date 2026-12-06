@@ -8,11 +8,11 @@ import datetime as dt
 from pathlib import Path
 
 import pandas as pd
+from conftest import open_tab
 from streamlit.testing.v1 import AppTest
 
 import cache_store as cs
 import market_update as mu
-from conftest import open_tab
 
 ROME = mu.ROME
 
@@ -98,7 +98,7 @@ def test_cache_tab_monitor_and_update_button(yahoo, monkeypatch):
     assert "Next scheduled update" in labels and "Last successful update" in labels
     at.button(key="btn_market_update").click().run()
     assert not at.exception
-    assert mu.read_status(cs.CACHE_DIR / mu.STATUS_NAME)["status"] == "ok"
+    assert mu.read_status(__import__("workspace").folder() / mu.STATUS_NAME)["status"] == "ok"
     assert "MSFT" in cs.cached_tickers()
 
 

@@ -12,6 +12,9 @@ venv/
 cache/
 portfolios/
 watchlists/
+# Private user data (one folder per user: workspace, imports, watchlists,
+# portfolios): never published
+users/
 
 # Experiment data snapshots (reports .md / .json are kept)
 experiments/results/*.parquet

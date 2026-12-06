@@ -8,53 +8,56 @@ PORTFOLIO OPTIMIZER
 ├── 🔎 CATALOG
 │   ├── Asset catalog (metadata only, nothing downloaded to browse it)
 │   │   ├── Market group · Select whole index
-│   │   ├── Search · filters: index, country, currency, sector, type, cache status
+│   │   ├── Search · filters: index, country, sector, currency, asset class, cache status
+│   │   ├── Status: Not downloaded · Available in shared storage · In my cache
+│   │   │   · Partially available · Stale · Update failed
 │   │   ├── Table with a Select tick (kept across filters)
-│   │   ├── Select all filtered · Clear selection · counts, size, FX needs
-│   │   └── Historical period (10 years) · Download selected
-│   ├── Tickers: typed and/or a CSV list (one per row)
-│   ├── Also download Adj Close & Dividends (on)
-│   ├── Force refresh — ignore cache (off)
-│   ├── Load
+│   │   ├── Select all filtered · Clear selection · N selected · network requests
+│   │   ├── Historical coverage: 1 · 3 · 5 · 10 (default) · 20 years · Full history
+│   │   │   · Custom date range (start and end)
+│   │   └── Add to my cache · ⭐ Add to watchlist
+│   ├── Add custom ticker(s): typed and/or a CSV list (one per row) · Load
 │   │   ├── One ticker: last day, chart, dividends, history
 │   │   └── Several: loaded / NOT loaded, with the reason
 │   ├── Name, type, currency, sector (checked vs Yahoo)
-│   └── Not on Yahoo Finance? Import CSV histories
-│       └── Ticker from the file name; extras detected
+│   └── Not on Yahoo Finance? Import CSV histories (private to you)
 │
-├── 🗂️ CACHE
-│   ├── Totals: cached · core · downloaded · imported · size · stale · auto-updated
-│   ├── Search (ticker or name) · Reset
-│   ├── Sort by: several levels (column ↑ / ↓), as in Excel
-│   ├── Show only: Stale · No Adj Close · Errors · Imported
-│   ├── Filter by column, as in Excel (combined)
-│   ├── Table of the histories (tick rows · Select all filtered · Clear)
-│   │   · category, coverage, size, last update, auto update
+├── 🗂️ CACHE (my cache: Core · Personal · Imported)
+│   ├── Metrics: assets · core / personal / imported · stale · auto-updated
+│   │   · storage (mine) · storage (on the server)
+│   ├── Search · Reset · Sort (several levels) · Show only · Filter by column
+│   ├── Table (tick rows · Select all filtered · Clear selection)
+│   │   · category, coverage, stored range, freshness, last update, auto update
 │   ├── ⬇️ Ticker list: CSV, one column (tickers shown)
-│   ├── Edit name, type, currency and sector
-│   └── Actions on the selected rows
-│       ├── 🔄 Update from Yahoo · 📏 Extend history
-│       ├── Enable / disable automatic updates
-│       ├── ⬇️ Download CSV (one file, ZIP or combined)
-│       └── 🗑️ Delete · 🧨 Clear entire cache (core data protected)
+│   ├── ✏️ My labels: name, type, currency and sector
+│   ├── Actions on the selected rows
+│   │   ├── 🔄 Update selected · 📜 Download full history · 📏 Extend history
+│   │   ├── 🗑️ Remove from my cache · ⭐ Add to watchlist
+│   │   ├── Enable / disable auto update
+│   │   └── ⬇️ Export data / update options (built on request)
+│   ├── Market data updates: last run, outcome per asset
+│   ├── 💾 Workspace Backup & Restore (JSON configuration · ZIP with my data)
+│   └── 🧨 Clear my cache (core data protected)
 │
 ├── ⭐ WATCHLISTS
-│   ├── Create (empty or from the Markowitz selection) · Import JSON / CSV
-│   ├── Watchlist: total · cached · missing · stale · currencies · sectors
-│   ├── ⬇️ Download missing data · 📊 Load into Markowitz · Export JSON / CSV
-│   ├── Edit assets (catalog table)
-│   └── Rename · Duplicate · Delete
+│   ├── A. Select a watchlist (or ➕ New watchlist…)
+│   ├── B. Assets: one table of the catalog (ticker · name · currency · cache)
+│   ├── C. 💾 Save · ✏️ Rename · 🗑️ Delete · ⬇️ Download missing data
+│   │   · 📊 Open in Markowitz
+│   └── ⇅ Import / export (JSON · CSV)
 │
 ├── 📊 MARKOWITZ OPTIMIZATION
 │   ├── Data
 │   │   ├── Start date · end date · analysis currency
-│   │   ├── Investment Universe
-│   │   │   ├── From: manual · watchlist · cached market group · saved portfolio
+│   │   ├── Investment Universe (empty by default)
+│   │   │   ├── Asset selection: Manual · Saved watchlist · Market group
+│   │   │   │   · Saved portfolio
+│   │   │   ├── Missing data: ⬇️ Download missing data · Use the available ones only
 │   │   │   ├── Table of the cached titles (filters keep the selection)
 │   │   │   ├── Save as watchlist
-│   │   │   └── Available · selected · eligible · excluded (with the reason)
+│   │   │   └── Available · selected · missing · eligible · excluded (with the reason)
 │   │   ├── Risk-free rate: cached series (default for the currency) or Custom
-│   │   └── ▶ Calculate frontier (reason shown here if it fails)
+│   │   └── ▶ Calculate frontier (disabled, with the reason, until it can run)
 │   ├── Data and method (collapsible)
 │   │   ├── Effective period · common returns · r_f
 │   │   ├── Estimated return, volatility, Sharpe per title
@@ -74,18 +77,17 @@ PORTFOLIO OPTIMIZER
 │   │   │   | actual amount | actual weight (titles held only, total)
 │   │   └── ⬇️ Download this table (CSV)
 │   ├── VaR and CVaR of the selected portfolio
+│   │   ├── Historical / parametric normal · confidence · horizon (days)
+│   │   └── In % and in the analysis currency · loss distribution
 │   └── Save portfolio (name · 💾 Save) → Saved portfolios
-│       ├── Historical / parametric normal · confidence · horizon (days)
-│       └── In % and in the analysis currency · loss distribution
 │
 ├── 💼 SAVED PORTFOLIOS
-│   └── For each saved analysis
-│       ├── Portfolio · expected return · volatility · Sharpe · period
-│       ├── Table as saved: title | weight | amount | price | shares
-│       │   | actual amount | actual weight
-│       ├── ⬇️ Table (CSV)
-│       ├── 🔁 Load (opens it in the Markowitz tab)
-│       └── 🗑️ Delete
+│   ├── For each saved portfolio (read only when its panel is opened)
+│   │   ├── Original saved results: return · volatility · Sharpe · period · table
+│   │   ├── ⬇️ Table (CSV) · ⬇️ Portfolio (JSON)
+│   │   ├── 🔁 Recalculate using current data (opens the Markowitz tab)
+│   │   └── 🗑️ Delete
+│   └── ⇅ Import / export: all portfolios (JSON) · import one or more JSON files
 │
 └── 📖 README
     ├── 1. Map of the app (this tree)
@@ -271,35 +273,42 @@ matter**. Names are case-insensitive:
 | Column | Meaning |
 |---|---|
 | Ticker / Name | symbol; name (from Yahoo, editable) |
+| Category | *Core* (shipped with the app, protected), *Personal* (a public history you added), *Imported* (your CSV, private) |
 | Type / Sector | Stock, ETF, Fund, Index, Currency, Crypto, …; sector for stocks (from Yahoo, editable) |
 | Source | *Yahoo* or *CSV import* |
 | Currency | trading currency (from Yahoo or the symbol, editable) |
 | From / To / Rows | first and last date, number of daily rows |
 | Last close | last Close in the cache |
 | Adj Close / Dividends | ✓ if those optional columns are stored |
-| Stale | ✓ if not up to date with the last completed session, or a euro-area history saved by an older version with pre-2002 data |
+| Stored range | coverage requested when downloading (e.g. 10 years, full, or a custom range) |
+| Freshness | *Up to date* · *Stale* (behind the last completed session) · *Update failed* (the last update failed) · *Range end* (custom range, not updated after its end) · *Imported* |
+| Auto update | whether *Update my cache now* includes it |
 | Last checked | last time the ticker was checked against Yahoo |
 
-- **Filter & sort**: text search, source, last-date range, only stale; sort by
-  any column (or click a header). **Reset filters** restores the defaults.
-- Tick rows in the table to select them, then:
-  - **🔄 Update from Yahoo** — refresh the selected tickers (*Full re-download*
-    to rebuild them; *Add Adj Close & Dividends*, ticked by default, to add the
-    optional columns). CSV imports are skipped.
-  - **⬇️ Download CSV** — one ticker → its CSV; several → a ZIP with one CSV
-    each, or a single CSV with one price column per ticker. *Include Adj Close &
-    Dividends* adds those columns (Adj Close prices in the single CSV).
-  - **🗑️ Delete** — remove the selected histories (asks for confirmation).
-- **✏️ Edit name, type, currency and sector** (expander below the table, for the
+- **Search, sort, filters**: text search, several sort levels, *Show only*
+  (Stale, No Adj Close, Errors, Imported) and Excel-style column filters;
+  **Reset** restores the defaults.
+- Tick rows (or *Select all filtered*), then:
+  - **🔄 Update selected** — missing sessions only; CSV imports are skipped.
+  - **📜 Download full history** / **📏 Extend history** — download the history
+    again from an earlier start (never truncates).
+  - **🗑️ Remove from my cache** — the instrument leaves *your* cache; the public
+    history is deleted from the server only when no other user has it in theirs;
+    your CSV imports are deleted. Core data cannot be removed.
+  - **⭐ Add to watchlist**, **Enable / Disable auto update**, **⬇️ Export data**
+    (one CSV, a ZIP with one CSV each, or a single CSV; built when you press
+    *Prepare export*).
+- **✏️ My labels: name, type, currency and sector** (expander below the table, for the
   rows shown by the filters; save with *💾 Save changes*, or tick *Save
   automatically*, off by default): your values override Yahoo's and are kept when the
-  ticker is updated; clear a cell to go back to Yahoo's value. Use it e.g. to give
+  ticker is updated and are private to you; clear a cell to go back to Yahoo's value. Use it e.g. to give
   `^892400-USD-STRD` a name, or to set the currency of an imported fund (needed for
   the currency conversion). Only labels: the ticker does not change, so the history
   keeps updating from Yahoo.
 - Name, type, currency and sector are downloaded from Yahoo with the history
   (sector and industry for stocks); **Update** downloads them again.
-- **🧨 Clear entire cache** deletes everything (asks for confirmation).
+- **🧨 Clear my cache** removes every personal and imported history from your
+  cache (asks for confirmation); core data are kept.
 - Euro-area tickers are flagged with a note (history from 2002-01-01).
 """
     )
@@ -308,28 +317,37 @@ matter**. Names are case-insensitive:
     st.subheader("⭐ Watchlists — how it works", anchor="readme-watchlists")
     st.markdown(
         """
-A **watchlist** is a reusable investment universe: a name and a list of tickers
-(with creation and modification dates), never prices. It may hold instruments
-not in the cache yet: the tab counts cached, missing and stale ones and shows
-their currencies and sectors; *Download missing data* fetches only the missing
-ones, *Load into Markowitz* sets the Investment Universe to the cached ones.
-A **saved portfolio** is different: the result of an optimisation (weights and
-parameters, *Saved portfolios* tab).
+A **watchlist** is a named list of instruments (an id, a name, the tickers,
+created and modified dates): references only, never prices, so it may list
+instruments not downloaded yet. Select one (or create a new one), tick its
+assets in the catalog table (the *Cache* column says which ones you have),
+then **💾 Save**, **✏️ Rename**, **🗑️ Delete**, **⬇️ Download missing data**
+(only the missing ones, 10 years) or **📊 Open in Markowitz** (the missing
+ones are listed there, to download or leave out). *⭐ Add to watchlist* in the
+Catalog and Cache tabs adds the selected rows. A **saved portfolio** is
+different: the result of an optimisation (*Saved portfolios* tab).
 
-**Storage and privacy.** Watchlists are JSON files in `watchlists/` (one
-sub-folder per signed-in viewer, named by a hash of the e-mail), saved
-portfolios in `portfolios/`, downloaded histories in `cache/`: all three are
-ignored by git, so nothing personal is ever published. The repository holds only
-public data: the catalog and the core data in `seed/`.
+**Who sees what.** Shared and public (one copy for every user): the catalog,
+the core data in `seed/` and the public histories downloaded from Yahoo
+Finance, the ECB or the Bank of England in `cache/` — if two users download
+AAPL there is one file. Private, one folder per user in `users/` (never
+published: ignored by git): which histories are in *my* cache, my labels,
+automatic-update preferences, CSV imports, watchlists, saved portfolios and the
+outcome of my *Update* runs. A signed-in viewer has a folder named by a hash
+of the e-mail (the e-mail is not stored); an anonymous visitor gets a random
+folder for the browser session only, deleted 3 days after its last change.
 
-**Streamlit Community Cloud.** Its file system is not persistent: a restart or a
-redeploy empties `cache/`, `watchlists/` and `portfolios/`. Export the
-watchlists (JSON or CSV) and import them again; histories are downloaded again
-from the Catalog. The daily GitHub Actions update works without Streamlit and
-covers the core data in `seed/` (and the symbols of `seed/extra_tickers.txt`);
-the instruments you downloaded are updated by the *Update* buttons of the app,
-or — on a computer where `cache/` persists — by `python tools/update_cache.py`,
-which you can schedule with the system scheduler. No paid storage is used.
+**Streamlit Community Cloud.** Its file system is not persistent: a restart or
+a redeploy empties `cache/` and `users/`. Keep your work with **💾 Workspace
+Backup & Restore** (Cache tab): a JSON configuration (cache list, labels,
+preferences, watchlists, saved portfolios, Markowitz settings) or a ZIP that
+also holds your CSV imports; public prices are not included. Restoring shows
+what is available on the server and what must be downloaded, and downloads
+nothing by itself. The daily GitHub Actions update (16:00 Rome) covers the core
+data in `seed/`; the histories you added are updated by the *Update* buttons —
+or, on a computer where `users/` persists, by `python tools/update_cache.py`.
+For a single-user local install set `OHLCV_USER_SPACE` (e.g. `local`) so your
+data stay in one folder across sessions. No paid storage is used.
 """
     )
     st.subheader("📊 Markowitz optimization — how it works", anchor="readme-markowitz")
@@ -341,8 +359,9 @@ for a higher estimated return?
 
 **One page, four blocks**
 1. **Data** — start and end date (default: the last 5 years), the
-   **Investment Universe** (the cached titles in a filterable table: tick them,
-   or take a watchlist, a cached market group or a saved portfolio; filters only
+   **Investment Universe** (empty by default; the cached titles in a filterable
+   table: tick them, or take a watchlist, a market group or a saved portfolio —
+   instruments not in your cache are listed, to download or leave out; filters only
    change what is shown, never the selection nor the result; each selected title
    is *eligible* or *excluded* with the reason — incompatible analysis period,
    insufficient historical data, missing FX conversion, unknown currency — and
@@ -516,8 +535,12 @@ the weights are flagged as one of several equivalent solutions.
   modelled; the capital market line assumes lending and borrowing at $r_f$.
 - Euro-area histories start in 2002, so does the common sample if one is included.
 
-**Saved portfolios.** Analyses saved by earlier versions of this tab stay
-readable: results, export, and *Load* to recompute their frontier here.
+**Saved portfolios.** The *Saved portfolios* tab shows the **original saved
+results**, never changed by later price updates; *Recalculate using current
+data* opens this tab with the same settings and computes the frontier again —
+the numbers can differ if prices were updated or corrected. Portfolios can be
+exported and imported as versioned JSON; files saved by earlier versions stay
+readable.
 
 **Data storage and speed.** Three layers. The **catalog**
 (`catalog/assets.csv`, metadata only: ticker, name, type, index, sector,
@@ -528,15 +551,15 @@ constituents and the core series — and is browsed, filtered and selected in th
 the exchange rates EURUSD, GBPUSD, GBPEUR, GBPCHF, GBPJPY — inverses and USD
 crosses are derived — and the risk-free rates €STR, ^IRX, SONIA, 1.8 MB) are
 read in place from the read-only `seed/` folder; single stocks are no longer
-shipped: select them in the Catalog and press *Download selected* (default 10
-years; 1, 3, 5, 20 years or the full history; an earlier start re-downloads the
-history from that date so Adjusted Close stays on one adjustment basis, a later
-one never truncates it). Parquet files use lossless ZSTD level 3 (29% smaller
-than Snappy, same read speed, Float64 kept). Everything you download or edit
-goes to `cache/`, which takes priority; everything you download or edit goes to `cache/`, which takes priority.
-Deleting a shipped ticker hides it (a tombstone in `cache/`), loading it again
-brings it back. Opening the app reads nothing from the network and only the open
-tab runs; the risk-free series is updated, if older than a week, when you press
+shipped: select them in the Catalog and press *Add to my cache* (default 10
+years; 1, 3, 5, 20 years, the full history or a custom date range; an earlier
+start re-downloads the history from that date so Adjusted Close stays on one
+adjustment basis, a later one never truncates it; a history already on the
+server is added without any download). Parquet files use lossless ZSTD level 3
+(29% smaller than Snappy, same read speed, Float64 kept). Public histories you
+download go to the shared `cache/` (one copy for every user); your CSV imports
+and labels stay in your private folder. Core data cannot be removed. Opening
+the app reads nothing from the network and only the open tab runs; the risk-free series is updated, if older than a week, when you press
 *Calculate frontier*. Long price charts are thinned for drawing only: tables and
 every calculation use all the data.
 

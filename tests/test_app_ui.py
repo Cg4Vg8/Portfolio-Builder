@@ -11,13 +11,12 @@ typed list, which is tested below.
 import json
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import pytest
+from conftest import open_tab
 from streamlit.testing.v1 import AppTest
 
 import cache_store as cs
-from conftest import open_tab
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = str(ROOT / "ohlcv_app.py")
@@ -35,8 +34,11 @@ def notes(at):
 
 def cache_row(at, ticker):
     """The ticker's row in the Cache-tab overview table."""
-    overview = next(d.value for d in at.dataframe if "Stale" in d.value.columns)
-    return overview.set_index("Ticker").loc[ticker]
+    return _cache_table(at).set_index("Ticker").loc[ticker]
+
+
+def is_stale(row):
+    return row["Freshness"] in ("Stale", "Update failed")
 
 
 def has_note(at, ticker):
@@ -84,7 +86,7 @@ def test_single_us_ticker_has_no_note(app):
 
 
 def test_multiple_tickers_summary_shows_note_and_failures(app):
-    app.session_state["single_period"] = "Full history"            # euro cutoff vs full US
+    app.session_state["cat_cov"] = "Full history"            # euro cutoff vs full US
     load(app, "AAPL, UNI.MI, ENI.MI, XXXNOTREAL")
     assert has_note(app, "UNI.MI") and has_note(app, "ENI.MI")
     page = " ".join(m.value for m in app.markdown)
@@ -97,8 +99,7 @@ def test_multiple_tickers_summary_shows_note_and_failures(app):
 def test_cache_tab_shows_note(app):
     load(app, "UNI.MI")
     open_tab(app, "Cache")
-    overview = next(d.value for d in app.dataframe if "Stale" in d.value.columns)
-    uni = overview.set_index("Ticker").loc["UNI.MI"]
+    uni = cache_row(app, "UNI.MI")
     assert pd.Timestamp(uni["From"]) >= pd.Timestamp("2002-01-01")
     assert has_note(app, "UNI.MI")
 
@@ -114,13 +115,14 @@ def test_old_cache_file_is_flagged_then_redownloaded_from_2002(yahoo):
         "schema": 3, "last_checked": "2026-01-01", "rows": len(old),
         "from": str(old.index.min().date()), "to": str(old.index.max().date()),
         "last_close": 1.0, "columns": list(old.columns)}))
+    cs.adopt_legacy_cache()                 # single-user install: its old files are its cache
     yahoo.calls.clear()
     at = AppTest.from_file(APP, default_timeout=180)
     at.run()
     open_tab(at, "Cache")
     assert not at.exception and not yahoo.calls
     row = cache_row(at, "UNI.MI")
-    assert pd.Timestamp(row["From"]) < pd.Timestamp("2002-01-01") and row["Stale"]
+    assert pd.Timestamp(row["From"]) < pd.Timestamp("2002-01-01") and is_stale(row)
     assert has_note(at, "UNI.MI")
 
     load(at, "UNI.MI")
@@ -128,7 +130,7 @@ def test_old_cache_file_is_flagged_then_redownloaded_from_2002(yahoo):
                                   for t, s in yahoo.requests if t == "UNI.MI")
     open_tab(at, "Cache")
     row = cache_row(at, "UNI.MI")
-    assert pd.Timestamp(row["From"]) >= pd.Timestamp("2002-01-01") and not row["Stale"]
+    assert pd.Timestamp(row["From"]) >= pd.Timestamp("2002-01-01") and not is_stale(row)
     assert has_note(at, "UNI.MI")
 
 
@@ -170,7 +172,7 @@ def test_ticker_with_blank_volume_does_not_crash(yahoo):
 def test_readme_has_cache_section(app):
     open_tab(app, "README")
     text = " ".join(m.value for m in app.markdown)
-    assert "Cache — how it works" in text and "Clear entire cache" in text and "Stale" in text
+    assert "Cache — how it works" in text and "Clear my cache" in text and "Stale" in text
 
 
 def test_readme_order_adj_close_then_divider_then_cache():
@@ -206,7 +208,7 @@ def test_manual_info_editor_in_download_and_cache_tabs(app):
     assert any("Set name, type, currency or sector by hand" in l for l in labels)
     open_tab(app, "Cache")
     labels = [e.label for e in app.expander]
-    assert any("Edit name, type, currency and sector" in l for l in labels)
+    assert any("My labels: name, type, currency and sector" in l for l in labels)
     assert not app.exception
 
 
@@ -264,8 +266,8 @@ def test_cache_download_includes_adj_close_by_default(app):
 
 def test_cache_message_shown_below_actions_box():
     tab = src_of("tab_cache")
-    shown = tab.index("        if cache_msg:\n            st.success(cache_msg)")
-    assert tab.index('            if upd_clicked:') < shown < tab.index("# --- Whole cache")
+    shown = tab.index("    if cache_msg:\n        st.success(cache_msg)\n    _market_data_monitor")
+    assert tab.index("    _actions(selected, overview)") < shown
 
 
 def test_force_refresh_is_off_and_next_to_the_extras_checkbox(app):
@@ -277,7 +279,8 @@ def test_force_refresh_is_off_and_next_to_the_extras_checkbox(app):
 
 
 def _cache_table(at):
-    return next(d.value for d in at.dataframe if "Stale" in d.value.columns)
+    """The Cache-tab table (a data editor with a Select column)."""
+    return next(d.value for d in at.dataframe if "Freshness" in d.value.columns)
 
 
 def test_cache_toolbar_filters_and_sort(app, yahoo):
@@ -307,7 +310,7 @@ def test_cache_toolbar_filters_and_sort(app, yahoo):
     # quick filter: stale only (none here) and reset
     app.session_state["cache_quick"] = ["stale"]
     app.run()
-    assert len(_cache_table(app)) == int(_cache_table(app)["Stale"].sum())
+    assert all(is_stale(r) for _, r in _cache_table(app).iterrows())
     assert "filters: Stale" in " ".join(c.value for c in app.caption)
     app.button(key="btn_cache_reset").click().run()
     assert app.session_state["cache_quick"] == [] and app.session_state["cache_sort"] == ["Ticker ↑"]
@@ -341,7 +344,6 @@ def test_parse_sort_keys_flips_in_place():
 def test_excel_style_column_filters_unit():
     """Filters on several columns combine (AND); values within a column combine (OR);
     number and date ranges; yes/no."""
-    import table_tools as tt
     df = pd.DataFrame({"T": ["A", "B", "C", "D"], "Cur": ["USD", "EUR", "USD", None],
                        "N": [1, 5, 10, 20], "Ok": [True, False, True, True],
                        "D": pd.to_datetime(["2024-01-01", "2024-06-01", "2025-01-01",
@@ -402,7 +404,6 @@ def test_cache_ticker_list_download_and_round_trip(app):
 def test_risk_free_rates_are_cache_histories(app):
     """No separate rates section: ESTR is a history of the cache, type Risk-free."""
     assert "### Risk-free rates" not in [m.value for m in app.markdown]
-    import rates
     __import__("cache_store").get_data("ESTR")
     open_tab(app, "Cache")
     assert not app.exception
