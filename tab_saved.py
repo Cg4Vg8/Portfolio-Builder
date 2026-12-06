@@ -4,6 +4,8 @@ saved, CSV / JSON export, *Recalculate using current data* in the Markowitz tab,
 delete; JSON export of all, JSON import of one or more files."""
 from __future__ import annotations
 
+import re
+
 import streamlit as st
 
 import analyses
@@ -23,6 +25,7 @@ def _show(stem: str, markowitz_label: str):
         st.error(f"Unreadable file: {e}")
         return
     title = data.get("name", stem)
+    fname = re.sub(r"[^\w-]+", "_", str(title)).strip("_")[:60] or "portfolio"   # download name
     st.markdown(f"**Original saved results** — {data.get('objective', '-')}")
     metric_row([("Expected return", _num(data, "expected_return", "{:.2%}")),
                 ("Volatility", _num(data, "volatility", "{:.2%}")),
@@ -54,10 +57,10 @@ def _show(stem: str, markowitz_label: str):
                "if prices were updated or corrected (exact reproduction is not guaranteed).")
     c = flow_row()
     c.download_button("⬇️ Table (CSV)", data=table.to_csv(index=False).encode("utf-8"),
-                         file_name=f"{stem}.csv", mime="text/csv", key=f"dl_{stem}",
+                         file_name=f"{fname}.csv", mime="text/csv", key=f"dl_{stem}",
                          width="content")
     c.download_button("⬇️ Portfolio (JSON)", data=analyses.export_json([stem]),
-                         file_name=f"{stem}.json", mime="application/json",
+                         file_name=f"{fname}.json", mime="application/json",
                          key=f"dl_json_{stem}", width="content")
     if c.button("🔁 Recalculate using current data", key=f"btn_load_{stem}",
                    disabled=not data.get("settings"), width="content",

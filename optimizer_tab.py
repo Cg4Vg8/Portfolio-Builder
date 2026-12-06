@@ -1143,6 +1143,16 @@ def _method(res: dict):
                     f"({R.index[0].date()} → {R.index[-1].date()}).")
         for n in panel.notes:
             st.caption(n)
+        dg = panel.diagnostics
+        if dg:
+            iv = dg["intervals"]
+            st.caption(
+                f"Sampling: {dg['aligned_dates']:,} aligned dates, {dg['returns']:,} returns over "
+                f"{dg['years']:.1f} years (≈ {dg['per_year']:.0f} per year; annualised ×"
+                f"{fr.PERIODS_PER_YEAR}) · frequency {dg['frequency']} · intervals of 1 / 2 / 3+ "
+                f"business days: {iv['1']:,} / {iv['2']:,} / {iv['3+']:,} · "
+                f"{dg['missing_sessions']:,} weekday(s) without a common price · longest "
+                f"interval {dg['longest_interval']} business days.")
         st.markdown(f"**Risk-free rate.** {res['rf_txt']} Quotes are converted to an annual "
                     "effective rate and then to the scale of μ (arithmetic, ×252): "
                     "r_f = ((1 + r_eff)^(1/252) − 1) × 252.")

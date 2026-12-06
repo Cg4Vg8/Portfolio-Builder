@@ -8,11 +8,18 @@ X_t = units of BASE per 1 CCY (Yahoo symbol "<CCY><BASE>=X", e.g. USDEUR=X):
 
 so the return in the base currency includes the exchange-rate return.
 Minor units (GBp = pence, ZAc, ILA) are first divided by 100.
+
+Every rate is cleaned before use (clean_rate): numeric, finite and strictly
+positive values only — 0, negative, inf, NaN or text are dropped, never
+replaced by 1 or by a later value —, one value per date (the last), sorted.
+A date without a valid rate at most FFILL_DAYS old is left without a price
+(NaN) and counted in the Status; nothing is filled backward.
 """
 from __future__ import annotations
 
 from collections.abc import Callable
 
+import numpy as np
 import pandas as pd
 
 # analysis currencies offered by the Markowitz tab
@@ -22,12 +29,22 @@ MINOR_UNITS = {"GBp": ("GBP", 0.01), "GBX": ("GBP", 0.01), "ZAc": ("ZAR", 0.01),
 FFILL_DAYS = 7           # an FX rate is carried forward at most 7 calendar days
 
 
+def clean_rate(rate) -> pd.Series:
+    """Valid exchange rates only: numeric, finite, > 0; duplicated dates keep
+    the last value; sorted by date."""
+    if rate is None:
+        return pd.Series(dtype=float)
+    r = pd.to_numeric(pd.Series(rate), errors="coerce").astype(float)
+    r = r[np.isfinite(r.to_numpy()) & (r.to_numpy() > 0)]
+    return r[~r.index.duplicated(keep="last")].sort_index()
+
+
 def as_of(rate: pd.Series, dates: pd.Index) -> pd.Series:
-    """Rate on `dates` using the latest PAST value at most FFILL_DAYS calendar
-    days old (holidays); NaN otherwise. Never looks forward, and the limit is
-    in calendar days, not rows: a rate that stopped years ago is not reused."""
-    rate = rate.dropna()
-    rate = rate[~rate.index.duplicated(keep="last")].sort_index()
+    """Rate on `dates` using the latest PAST valid value at most FFILL_DAYS
+    calendar days old (holidays); NaN otherwise. Never looks forward, and the
+    limit is in calendar days, not rows: a rate that stopped years ago is not
+    reused. Invalid values (0, negative, inf) are skipped (clean_rate)."""
+    rate = clean_rate(rate)
     if rate.empty:
         return pd.Series(float("nan"), index=dates)
     return rate.reindex(dates, method="ffill", tolerance=pd.Timedelta(days=FFILL_DAYS))
@@ -46,7 +63,7 @@ def fx_symbol(ccy: str, base: str) -> str:
 
 
 def _ok(s):
-    return s is not None and not s.dropna().empty
+    return s is not None and not clean_rate(s).empty
 
 
 def resolve_rate(ccy: str, base: str, load_rate: Callable[[str], pd.Series | None]):
@@ -61,10 +78,10 @@ def resolve_rate(ccy: str, base: str, load_rate: Callable[[str], pd.Series | Non
             return pd.Series(dtype=float), "1"
         s = load_rate(fx_symbol(a, b))
         if _ok(s):
-            return s, fx_symbol(a, b)
+            return clean_rate(s), fx_symbol(a, b)
         s = load_rate(fx_symbol(b, a))
         if _ok(s):
-            return 1.0 / s, f"1/{fx_symbol(b, a)}"
+            return 1.0 / clean_rate(s), f"1/{fx_symbol(b, a)}"   # > 0: never 1/0
         return None, None
 
     s, how = leg(ccy, base)
@@ -118,8 +135,17 @@ def convert_prices(prices: pd.DataFrame, currencies: dict, base: str,
                 out[col] = px
                 rows.append((col, ccy, "", f"not converted: {sym}", False))
                 continue
-            out[col] = px * as_of(rate, px.index)
-            rows.append((col, ccy, sym, f"converted {ccy} → {base}", True))
+            conv = px * as_of(rate, px.index)
+            out[col] = conv
+            lost = int((px.notna() & conv.isna()).sum())
+            note = f"converted {ccy} → {base}"
+            if lost:
+                last = clean_rate(rate).index.max()
+                note += (f" ({lost} date{'s' if lost != 1 else ''} without a rate within "
+                         f"{FFILL_DAYS} days: no price there"
+                         + (f"; latest rate {last.date()}" if last < px.dropna().index.max()
+                            - pd.Timedelta(days=FFILL_DAYS) else "") + ")")
+            rows.append((col, ccy, sym, note, True))
     info = pd.DataFrame(rows, columns=["Ticker", "Currency", "FX rate", "Status", "In base"]) \
         .set_index("Ticker")
     return pd.DataFrame(out, index=prices.index), info

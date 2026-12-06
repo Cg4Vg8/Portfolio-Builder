@@ -46,6 +46,7 @@ Data hygiene (save_cache), any market:
   * A dividend worth half the share price or more is ignored as a data error
     and Adj Close is rebuilt from Close + the remaining dividends.
 """
+import contextlib
 import copy
 import datetime
 import importlib
@@ -423,6 +424,28 @@ def _write_lock(ticker: str, layer: str | None):
     import workspace as ws
     pq = _private_paths(ticker)[0] if layer == "private" else _paths(ticker)[0]
     return ws.locked(pq)
+
+
+@contextlib.contextmanager
+def _fetch_lock(ticker: str):
+    """One download of a ticker at a time on the server: a second session
+    asking for the same ticker waits, then finds it in the cache instead of
+    downloading it again. Waits at most FETCH_WAIT_S (then goes on: the
+    writes themselves are always serialised by _write_lock)."""
+    import workspace as ws
+    cm = ws.locked(CACHE_DIR / f"{file_stem(ticker)}.fetch", timeout=FETCH_WAIT_S)
+    try:
+        cm.__enter__()
+    except (TimeoutError, OSError):
+        cm = None
+    try:
+        yield
+    finally:
+        if cm is not None:
+            cm.__exit__(None, None, None)
+
+
+FETCH_WAIT_S = 90.0
 
 
 def _atomic_write(path: Path, write_fn):
@@ -1288,7 +1311,8 @@ def get_data(ticker: str, force: bool = False, extras: bool = False, now=None,
     source is one of: "cache", "updated", "downloaded", "extended",
     "redownloaded" (Yahoo re-adjusted the history: split/dividend), "empty".
     """
-    df, src = _get_data(ticker, force, extras, now, start, end)
+    with _fetch_lock(ticker):
+        df, src = _get_data(ticker, force, extras, now, start, end)
     if add and df is not None and not df.empty and not is_private(ticker) \
             and not _in_seed(ticker):
         import workspace as ws

@@ -93,6 +93,7 @@ class Panel:
     requested: tuple               # (start, end) asked for
     fx: pd.DataFrame               # per title: Currency, FX rate (symbol or "")
     notes: list = field(default_factory=list)
+    diagnostics: dict = field(default_factory=dict)     # see alignment_diagnostics
 
     @property
     def titles(self) -> list:
@@ -153,7 +154,8 @@ def prepare_returns(prices: pd.DataFrame, currencies: dict, base: str, load_rate
             problems[t] = "no Adjusted Close price in the chosen period"
         elif not np.isfinite(s.to_numpy(float)).all() or (s <= 0).any():
             problems[t] = "non-positive or non-finite prices in the period"
-        elif len(s) > 1 and (jump := np.abs(np.diff(np.log(s.to_numpy(float))))).max()                 >= np.log(UNIT_JUMP):
+        elif len(s) > 1 and (jump := np.abs(np.diff(np.log(s.to_numpy(float))))).max() \
+                >= np.log(UNIT_JUMP):
             d = s.index[int(jump.argmax()) + 1].date()
             problems[t] = (f"the price changes by a factor of {np.exp(jump.max()):.0f} on "
                            f"{d}: probably a unit error in the source (e.g. pence GBp vs "
@@ -217,7 +219,65 @@ def prepare_returns(prices: pd.DataFrame, currencies: dict, base: str, load_rate
     # linear returns between consecutive common dates; missing prices are never filled
     R = common.sort_index().pct_change(fill_method=None).dropna(how="any")
     fx_tab = info[["Currency", "FX rate"]].copy()
-    return Panel(prices=common, R=R, base=base, requested=(start, end), fx=fx_tab, notes=notes)
+    diag = alignment_diagnostics(common.sort_index(), conv.loc[s0:s1])
+    notes += diag.pop("warnings")
+    return Panel(prices=common, R=R, base=base, requested=(start, end), fx=fx_tab, notes=notes,
+                 diagnostics=diag)
+
+
+PERIODS_PER_YEAR = 252        # the annualisation of the estimates (unchanged)
+
+
+def alignment_diagnostics(common: pd.DataFrame, own: pd.DataFrame) -> dict:
+    """How regular the common-date sample is. Each return spans the interval
+    between two consecutive common dates; the estimates are annualised x252,
+    which assumes one return per trading day. Intervals are counted in
+    business days (Monday-Friday, numpy.busday_count): 1 = consecutive
+    sessions; k > 1 = a multi-session interval (k - 1 weekdays without a
+    common price: holidays of one market, missing data).
+      aligned_dates, returns, years, per_year (returns per year),
+      intervals {1: n, 2: n, "3+": n}, missing_sessions, longest_interval,
+      median_interval, frequency ("daily" / "irregular" / "weekly or longer"),
+      coverage_lost {title: share of its own prices in the window left out by
+      the alignment}, warnings (texts, empty when regular)."""
+    idx = common.index
+    d = idx.values.astype("datetime64[D]")
+    gaps = np.busday_count(d[:-1], d[1:]) if len(d) > 1 else np.array([], dtype=int)
+    gaps = np.maximum(gaps, 1)                  # a weekend-dated price counts as 1
+    n = len(gaps)
+    years = max((idx[-1] - idx[0]).days / 365.25, 1e-9) if len(idx) > 1 else float("nan")
+    per_year = n / years if n else float("nan")
+    med = float(np.median(gaps)) if n else float("nan")
+    multi = int((gaps > 1).sum())
+    lost = {}
+    for t in own.columns:
+        have = int(own[t].notna().sum())
+        if have:
+            lost[t] = 1.0 - len(idx) / have if have > len(idx) else 0.0
+    freq = ("daily" if med == 1 and multi <= 0.05 * max(n, 1)
+            else "weekly or longer" if med >= 5 else "irregular")
+    warnings = []
+    if n and not 0.85 * PERIODS_PER_YEAR <= per_year <= 1.1 * PERIODS_PER_YEAR:
+        warnings.append(
+            f"About {per_year:.0f} returns per year in the common sample, not ~"
+            f"{PERIODS_PER_YEAR}: the annualisation (×{PERIODS_PER_YEAR}) assumes one return "
+            "per trading day, so the annual return and volatility are distorted (returns over "
+            "longer intervals are treated as daily). Check the titles with the most missing "
+            "dates, or choose titles from markets with similar calendars.")
+    if n and multi > 0.05 * n:
+        warnings.append(
+            f"{multi} of {n} returns ({multi / n:.0%}) span more than one session "
+            f"(longest {int(gaps.max())} business days): the sample is irregular.")
+    worst = max(lost.items(), key=lambda kv: kv[1], default=(None, 0.0))
+    if worst[1] > 0.10:
+        warnings.append(f"The alignment leaves out {worst[1]:.0%} of the prices of {worst[0]} "
+                        "in the common period (dates on which another title has no price).")
+    return {"aligned_dates": len(idx), "returns": n, "years": years, "per_year": per_year,
+            "intervals": {"1": int((gaps == 1).sum()), "2": int((gaps == 2).sum()),
+                          "3+": int((gaps >= 3).sum())},
+            "missing_sessions": int((gaps - 1).sum()), "longest_interval": int(gaps.max())
+            if n else 0, "median_interval": med, "frequency": freq, "coverage_lost": lost,
+            "warnings": warnings}
 
 
 def build_panel(tickers: list, start, end, base: str) -> Panel:
@@ -657,12 +717,31 @@ def risk_free_of(key: str | None, base: str, end, manual_eff: float, download: b
     return r, " ".join([txt] + list(r.notes))
 
 
+def _check_inputs(mu: pd.Series, sigma: pd.DataFrame, rf):
+    """Finite μ, finite symmetric Σ with a non-negative diagonal, a finite r_f:
+    otherwise a clear FrontierError instead of a failure inside a solver."""
+    m = np.asarray(mu, dtype=float)
+    S = np.asarray(sigma, dtype=float)
+    if not np.isfinite(m).all():
+        raise FrontierError("Expected returns contain missing or infinite values: "
+                            + ", ".join(map(str, mu.index[~np.isfinite(m)])) + ".")
+    if S.shape != (len(m), len(m)) or not np.isfinite(S).all():
+        raise FrontierError("The covariance matrix has missing or infinite values.")
+    if (not np.allclose(S, S.T, rtol=0, atol=1e-12 * max(1.0, float(np.abs(S).max())))
+            or (np.diag(S) < 0).any()):
+        raise FrontierError("The covariance matrix is not symmetric with non-negative "
+                            "variances.")
+    if rf is not None and not np.isfinite(float(rf)):
+        raise FrontierError("The risk-free rate is not a finite number.")
+
+
 def compute_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int = N_POINTS,
                      rf: float | None = None, limits=None) -> Frontier:
     """GMV, then the efficient branch on a grid of targets from mu_GMV to max(mu);
     with r_f, also the max-Sharpe portfolio, inserted among the points.
     `limits` (constraints.Limits): weight limits / short selling; None or the
     defaults (0 <= w <= 1) use the long-only engine below, unchanged."""
+    _check_inputs(mu, sigma, rf)
     if limits is not None and not limits.is_default:
         import constraints
         if len(mu) < 2:

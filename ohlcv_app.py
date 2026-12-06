@@ -81,8 +81,10 @@ st.set_page_config(page_title="Portfolio Optimizer", page_icon="📊",
                    menu_items={"About": ABOUT})
 _housekeeping()
 _keep_widget_state()
+import backup
+
+backup.recover()                         # a restore interrupted by a crash: rolled back
 if "_ws_restore_settings" in st.session_state:          # a workspace backup was restored
-    import backup
     backup.apply_pending(st.session_state)
 import ui
 

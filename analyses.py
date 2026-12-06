@@ -3,9 +3,17 @@ Saved portfolios (results of the Markowitz tab), one JSON file each in the
 current user's private folder (workspace.folder("portfolios")). Files from
 older versions (weights + a few metrics) are read as well.
 
-A small index (index.json: name, saved_at, objective per file) lets the Saved
-portfolios tab list them without reading every file; a portfolio is read when
-it is opened.
+Files are named by a random id ("pf_" + 12 hex digits), never by the
+portfolio's name: any name (Unicode, "index", "con", "../x", 120 characters,
+two names differing only in case) is stored safely, and no name can collide
+with the index or another file. Files of older versions, named by a slug of
+the name, keep their stem as id. A small index (_index.json: name, saved_at,
+objective per id) lets the Saved portfolios tab list them without reading
+every file; a portfolio is read when it is opened. Earlier versions kept the
+index in index.json, where a portfolio named "index" overwrote it (or was
+overwritten): such a file, if it holds a portfolio, is moved to an id of its
+own the first time the folder is listed (idempotent, nothing deleted).
+Every write runs under the user's lock (workspace.user_lock).
 
 Exchange format (export / import): {"schema": SCHEMA, "version": VERSION,
 "portfolios": [portfolio, ...]}; a single portfolio exported by an older
@@ -16,7 +24,9 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
+import secrets
 
 import pandas as pd
 
@@ -26,7 +36,9 @@ SCHEMA = "portfolio-builder/portfolios"
 VERSION = 2
 MAX_IMPORT_BYTES = 5_000_000
 MAX_PORTFOLIOS = 500
-INDEX = "index.json"
+INDEX = "_index.json"
+LEGACY_INDEX = "index"            # stem of the index of earlier versions (any case)
+_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}")
 _NUMERIC = ("expected_return", "volatility", "sharpe", "risk_free_rate", "cash_share",
             "alpha")
 
@@ -35,25 +47,57 @@ def portfolios_dir(create: bool = False):
     return ws.folder("portfolios", create=create)
 
 
-def _slug(name: str) -> str:
-    """A safe file stem from a name (letters, digits, - and _ only)."""
-    s = re.sub(r"[^A-Za-z0-9_-]+", "_", name.strip()).strip("_")[:60]
-    return s or "portfolio"
+def _valid_id(stem: str) -> bool:
+    return bool(isinstance(stem, str) and _ID_RE.fullmatch(stem)
+                and stem.casefold() != LEGACY_INDEX)
 
 
-def _index() -> dict:
+def _new_id(d) -> str:
+    while True:
+        stem = "pf_" + secrets.token_hex(6)
+        if not (d / f"{stem}.json").exists():
+            return stem
+
+
+def _is_portfolio(data) -> bool:
+    return isinstance(data, dict) and isinstance(data.get("weights"), dict) and all(
+        _finite(v) for v in data["weights"].values())
+
+
+def _migrate_legacy_index(d):
+    """A portfolio stored as index.json by an earlier version (the name
+    "index" collided with the index): moved to an id of its own. An old index
+    is left where it is (ignored)."""
+    for f in d.glob("*.json"):
+        if f.stem.casefold() != LEGACY_INDEX:
+            continue
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if _is_portfolio(data):
+            with ws.user_lock():
+                if f.exists():
+                    os.replace(f, d / f"{_new_id(d)}.json")
+
+
+def _index(fresh: bool = False) -> dict:
     d = portfolios_dir()
-    idx = ws._read_json(d / INDEX)
-    files = {p.stem for p in d.glob("*.json") if p.name != INDEX} if d.is_dir() else set()
-    if set(idx) != files:                       # missing or out of date: rebuilt once
-        idx = {}
-        for stem in files:
-            try:
-                data = json.loads((d / f"{stem}.json").read_text())
-            except Exception:                                        # noqa: BLE001
-                continue
-            idx[stem] = _entry(data, stem)
-        if files:
+    if not d.is_dir():
+        return {}
+    _migrate_legacy_index(d)
+    idx = ws._read_json(d / INDEX, fresh)
+    files = {p.stem for p in d.glob("*.json") if _valid_id(p.stem)}
+    if set(idx) != files:                       # missing or out of date: rebuilt
+        with ws.user_lock():
+            idx = {}
+            for stem in files:
+                try:
+                    data = json.loads((d / f"{stem}.json").read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if isinstance(data, dict):
+                    idx[stem] = _entry(data, stem)
             ws.atomic_write(d / INDEX, json.dumps(idx, indent=1))
     return idx
 
@@ -65,8 +109,8 @@ def _entry(data: dict, stem: str) -> dict:
 
 def _set_index(stem: str, data: dict | None):
     d = portfolios_dir(create=True)
-    with ws.locked(d / INDEX):
-        idx = dict(ws._read_json(d / INDEX, fresh=True))     # listing checks it against the files
+    with ws.user_lock():
+        idx = dict(_index(fresh=True))
         if data is None:
             idx.pop(stem, None)
         else:
@@ -74,26 +118,27 @@ def _set_index(stem: str, data: dict | None):
         ws.atomic_write(d / INDEX, json.dumps(idx, indent=1))
 
 
-def save_allocation(name: str, data: dict, keep_date: bool = False) -> str:
-    """Persist a portfolio; returns the file stem. A different portfolio with
-    the same file stem is not overwritten: the stem gets a suffix."""
+def save_allocation(name: str, data: dict, keep_date: bool = False,
+                    _stem: str | None = None) -> str:
+    """Persist a portfolio; returns its id. A portfolio with exactly the same
+    name is replaced; any other name (another case included) is a new file."""
     payload = dict(data)
     payload["name"] = name
     payload["schema_version"] = VERSION
     if not (keep_date and payload.get("saved_at")):
         payload["saved_at"] = pd.Timestamp.now().strftime("%Y-%m-%d %H:%M:%S")
     d = portfolios_dir(create=True)
-    stem, n = _slug(name), 2
-    idx = _index()
-    while stem in idx and idx[stem]["name"] != name:
-        stem, n = f"{_slug(name)}_{n}", n + 1
-    ws.atomic_write(d / f"{stem}.json", json.dumps(payload, indent=2, default=str))
-    _set_index(stem, payload)
+    with ws.user_lock():                         # the name lookup and the write: one step
+        idx = _index(fresh=True)
+        stem = _stem if _stem in idx else next(
+            (s for s, e in idx.items() if e["name"] == name), None) or _new_id(d)
+        ws.atomic_write(d / f"{stem}.json", json.dumps(payload, indent=2, default=str))
+        _set_index(stem, payload)
     return stem
 
 
 def list_allocations() -> list:
-    """File stems of the saved portfolios (from the index: no file is read)."""
+    """Ids of the saved portfolios (from the index: no file is read)."""
     return sorted(_index())
 
 
@@ -102,19 +147,26 @@ def summary(stem: str) -> dict:
     return _index().get(stem) or {"name": stem, "saved_at": "", "objective": ""}
 
 
+def find(name: str) -> str | None:
+    """Id of the saved portfolio with exactly this name (None if there is none)."""
+    return next((s for s, e in _index().items() if e["name"] == name), None)
+
+
 def load_allocation(stem: str) -> dict:
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", stem):
+    if not _valid_id(stem):
         raise ValueError("invalid portfolio id")
-    return json.loads((portfolios_dir() / f"{stem}.json").read_text())
+    return json.loads((portfolios_dir() / f"{stem}.json").read_text(encoding="utf-8"))
 
 
 def delete_allocation(stem: str):
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", stem):
+    if not _valid_id(stem):
         return
     d = portfolios_dir()
-    (d / f"{stem}.json").unlink(missing_ok=True)
-    (d / f"{stem}.snapshot.parquet").unlink(missing_ok=True)
-    if d.is_dir():
+    if not d.is_dir():
+        return
+    with ws.user_lock():
+        (d / f"{stem}.json").unlink(missing_ok=True)
+        (d / f"{stem}.snapshot.parquet").unlink(missing_ok=True)
         _set_index(stem, None)
 
 
@@ -181,18 +233,34 @@ def parse_import(raw: bytes) -> list:
     return [validate(p) for p in items]
 
 
+def unique_name(name: str, taken, fmt: str = "{} ({})", first: int = 2) -> str:
+    """`name`, or fmt.format(name, n) with the first n not in use; names are
+    compared ignoring case (`taken`: a set of casefolded names, updated)."""
+    out, n = name, first
+    while out.casefold() in taken:
+        out, n = fmt.format(name, n), n + 1
+    taken.add(out.casefold())
+    return out
+
+
 def import_portfolios(items: list, replace: bool = False) -> list:
-    """Save validated portfolios; an existing name is kept and the import
-    renamed "name (2)" unless `replace`. Returns the names saved."""
-    have = {v["name"] for v in _index().values()}
+    """Save validated portfolios; an existing name (ignoring case) is kept and
+    the import renamed "name (2)", "name (3)"... unless `replace`, which
+    replaces the portfolio of that name. Returns the names saved."""
     out = []
-    for p in items:
-        name, n = p["name"].strip(), 2
-        if not replace:
-            base = name
-            while name in have:
-                name, n = f"{base} ({n})", n + 1
-        save_allocation(name, p, keep_date=True)
-        have.add(name)
-        out.append(name)
+    with ws.user_lock():
+        idx = _index(fresh=True)
+        taken = {v["name"].casefold() for v in idx.values()}
+        by_name = {v["name"].casefold(): s for s, v in idx.items()}
+        done = set()                             # names saved by this import
+        for p in items:
+            name = p["name"].strip()
+            if replace and name.casefold() not in done:
+                stem = by_name.get(name.casefold())
+                taken.add(name.casefold())
+            else:
+                stem, name = None, unique_name(name, taken)
+            done.add(name.casefold())
+            by_name[name.casefold()] = save_allocation(name, p, keep_date=True, _stem=stem)
+            out.append(name)
     return out

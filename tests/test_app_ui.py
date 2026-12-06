@@ -94,6 +94,8 @@ def test_multiple_tickers_summary_shows_note_and_failures(app):
     assert has_note(app, "UNI.MI") and has_note(app, "ENI.MI")
     page = " ".join(m.value for m in app.markdown)
     assert "XXXNOTREAL" in page and "not found on Yahoo Finance" in page
+    app.session_state["single_lastday"] = True                # the table, opened
+    app.run()
     summary = next(d.value for d in app.dataframe if "Status" in d.value.columns)
     assert summary.loc["UNI.MI", "From"] >= "2002-01-01"
     assert summary.loc["AAPL", "From"] < "2002-01-01"
@@ -450,10 +452,23 @@ def test_download_without_details_builds_no_chart_and_reads_no_history(app, monk
 
 def test_download_with_details_builds_charts_only_when_opened(app, monkeypatch):
     calls = _count_charts(monkeypatch)
+    real_load = cs.load_cache
+    reads = []
+    monkeypatch.setattr(cs, "load_cache", lambda t, *a, **k: (reads.append(t),
+                                                              real_load(t, *a, **k))[1])
     load(app, "AAPL, MSFT", details=True)
-    assert any("Status" in d.value.columns for d in app.dataframe)      # last-day table
+    reads.clear()
+    app.run()                                                           # a rerun: nothing read
     det = [e for e in app.expander if e.label.startswith("Detail ")]
-    assert len(det) == 2 and calls["chart"] == 0                        # closed: not built
+    assert len(det) == 2 and calls["chart"] == 0 and reads == []        # closed: not built
+    assert not any("Status" in d.value.columns for d in app.dataframe)
+    app.session_state["single_lastday"] = True                          # last-day table
+    app.run()
+    assert any("Status" in d.value.columns for d in app.dataframe)
+    assert sorted(reads) == ["AAPL", "MSFT"] and calls["chart"] == 0
+    app.session_state["single_lastday"] = False
+    reads.clear()
     app.session_state["single_det_AAPL"] = True
     app.run()
     assert calls["chart"] >= 1 and not app.exception                    # built when opened
+    assert reads == ["AAPL"]                                            # only the one opened

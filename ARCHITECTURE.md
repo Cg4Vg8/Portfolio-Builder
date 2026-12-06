@@ -94,9 +94,23 @@ checked as well, so no path can be built from user input.
 | Shared public | catalog, core data, public price histories (one copy) | `catalog/`, `seed/` (git), `cache/` | `catalog/`, `seed/` yes; `cache/` no |
 | Private persistent (local) | workspace, imports, watchlists, portfolios, update status | `users/<space>/` | no (container file system) |
 
-Rules: writes are atomic (temporary file + rename) and read-modify-write of one
-file is serialised by a lock file (two tabs of the same user); reads never create
-folders, so an anonymous visit leaves nothing on disk. A shared history is
+Rules: writes are atomic (temporary file + rename). Every read-modify-write of a
+user's private data — workspace.json (cache list, preferences, labels),
+watchlists (create, add, rename, duplicate, delete), saved portfolios (save,
+import, delete, index), a restore as a whole — runs under **one lock per user**
+(`workspace.user_lock()`, the file `users/<space>/.user.lock`): exclusive across
+threads and processes (`O_CREAT|O_EXCL`), re-entrant in the thread that holds
+it, taken over only when its holder stopped refreshing it for 120 s (a crashed
+process), `TimeoutError` instead of waiting forever. One download of a ticker
+at a time on the server (`cache_store._fetch_lock`): a second session asking
+for it waits and then reads the cache. Lock order: the user lock, then the lock
+of one dataset (Parquet + JSON of a history), never the reverse — no deadlock.
+Reads never create folders, so an anonymous visit leaves nothing on disk.
+Saved portfolios are files named by a random id (`pf_` + 12 hex digits) with an
+index `_index.json`; names are free text and never become file names. Files of
+earlier versions keep their slug as id; a portfolio that an earlier version
+stored as `index.json` (the name "index" collided with the index) is moved to an
+id of its own the first time the folder is listed (idempotent, nothing deleted). A shared history is
 deleted only when no workspace lists it any more; removing an asset from *my*
 cache only edits my `workspace.json`. CSV imports are private files
 (`users/<space>/imported/`) and are read before the shared copy, only by their
@@ -107,11 +121,26 @@ keep the provider's values.
 exist: anonymous data are not kept across restarts, and the app says so.
 **Workspace Backup & Restore** (Cache tab) exports a versioned configuration
 (JSON) or a ZIP that also holds the CSV imports; public prices are never in a
-backup. Restore validates everything before writing (schema, version, types,
-tickers, labels, Parquet content; ZIP: allow-listed member names only, no `..`,
-at most 4,000 files, 300 MB expanded and a 100:1 ratio per large member), keeps
-existing items unless *Replace* is ticked, and reports which histories are
-available on the server and which must be downloaded — it never downloads.
+backup. Restore is **validate → stage → commit**: (1) everything is validated
+before writing — schema, version, types, tickers, labels, asset preferences,
+watchlist names and tickers, portfolios (finite weights and metrics), Markowitz
+settings (currency, dates, finite numbers within the ranges of the inputs, weight
+limits min ≤ max), imported histories (readable Parquet, price columns, numeric,
+no ±inf, dated index without duplicates, a positive Close), JSON without
+NaN/Infinity; ZIP: allow-listed member names only (no `..`, no absolute path),
+no symbolic link, no duplicate (also by case) or encrypted member, at most 4,000
+files, 300 MB expanded and a 100:1 ratio per large member — and one invalid item
+refuses the backup; (2) under the user lock the private folder is copied to
+`users/<space>/.restore/` and marked complete; (3) the items are written; on any
+error the copy is put back byte for byte, and a restore interrupted by a crash
+is rolled back at the next app run (`backup.recover()`); an incomplete copy is
+discarded without touching the data. With *Replace* off nothing existing is
+overwritten or deleted (names compared ignoring case: "name (restored)",
+"name (restored 2)"…; portfolios "name (2)"…; existing preferences, labels and
+CSV imports kept); duplicates inside one backup get unique names in both
+modes. The report lists what was restored, renamed, skipped, available on the
+server and to download — it never downloads. Backups of earlier versions
+(version 1, without labels or imports) still restore.
 
 **Simplest future authenticated persistence (not built).** Streamlit's built-in
 OIDC login (`st.login`, already used for `st.user`) plus one small external
@@ -222,6 +251,30 @@ histories (summary, tables, charts).
 
 10 and 50 instruments: CHANGELOG. HTTP: one history download and one info
 request per new instrument in every case.
+
+### 2026-12-06 — stability release (before = 2a76765)
+
+One click on *Load* in the Catalog tab (AppTest, fake Yahoo with 10-year
+histories, local disk: no network time; "download" = fetch + checks + saving).
+Each cell: total / post-download time, peak traced memory, Parquet reads. HTTP:
+one history and one info request per instrument in every case, before and after.
+231 instruments: before and after run alternately, twice (the totals vary by
+±2 s from run to run; the download part is the same code path plus a 0.7 ms
+lock per ticker).
+
+| Instruments | Details off, before → after | Details on, before → after |
+|---|---|---|
+| 1 | 0.29 / 0.11 s, 1.2 MB, 0 → 0.24 / 0.16 s, 1.2 MB, 0 | 3.84 / 3.64 s, 31.6 MB, 2 → 3.41 / 3.33 s, 31.7 MB, 2 (one instrument: shown in full) |
+| 10 | 1.23 / 0.13 s, 1.3 MB, 0 → 0.90 / 0.13 s, 1.3 MB, 0 | 1.72 / 0.83 s, 5.6 MB, 20 → 2.60 / 0.59 s, 3.6 MB, 0 |
+| 50 | 4.63 / 0.16 s, 1.4 MB, 0 → 4.79 / 0.17 s, 1.4 MB, 0 | 6.10 / 1.59 s, 12.0 MB, 100 → 4.34 / 0.51 s, 3.9 MB, 0 |
+| 100 | 9.49 / 0.20 s, 1.6 MB, 0 → 8.94 / 0.17 s, 1.6 MB, 0 | 14.07 / 2.78 s, 20.0 MB, 200 → 16.56 / 2.27 s, 4.3 MB, 0 |
+| 231 | 21.8–23.1 / 0.33 s, 1.9 MB, 0 → 19.6–21.1 / 0.31–0.35 s, 1.9 MB, 0 | 23.8–24.8 / 4.5–4.7 s, 40.8 MB, 462 → 21.8–23.0 / 2.1–2.3 s, 5.4 MB, 0 |
+
+With details on, a history is now read only when its panel is opened (the
+*Last trading day* table reads the listed histories once, a *Detail* its own);
+before, every history was read twice on each rerun. Charts: 0 in every batch
+(built when opened). Network figures (Yahoo latency, rate-limit pauses) are not
+in these numbers: they add the same time before and after.
 
 ## 7. Quantitative equivalence
 

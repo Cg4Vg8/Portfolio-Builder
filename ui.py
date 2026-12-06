@@ -125,7 +125,10 @@ def show_euro_note(tickers, compact: bool = False):
 def render_download_summary(loaded: list, failed: list, extended: bool, key: str,
                             imported: bool = False):
     """Summary of a multi-ticker download (or of a multi-file CSV import).
-    loaded: [(ticker, df, source)], failed: [(ticker or file, reason)]."""
+    loaded: [(ticker, df or None, source)], failed: [(ticker or file, reason)].
+    Lazy: a history given as None is read from the cache only when a panel
+    that needs it is opened (the last-day table reads each listed history; a
+    Detail panel reads its own) — nothing is read or charted otherwise."""
     st.write("#### Import summary" if imported else "#### Download summary")
     c_ok, c_ko = st.columns(2)
     with c_ok:
@@ -144,28 +147,41 @@ def render_download_summary(loaded: list, failed: list, extended: bool, key: str
     show_euro_note([t for t, _, _ in loaded])
     if not loaded:
         return
-    rows = []
-    for t, df, src in loaded:
-        last = df.iloc[-1]
-        row = {"Ticker": t, "From": df.index[0].strftime("%Y-%m-%d"),
-               "Date": df.index[-1].strftime("%Y-%m-%d"),
-               "Open": last["Open"], "High": last["High"], "Low": last["Low"],
-               "Close": last["Close"]}
-        if extended:
-            row["Adj Close"] = last["Adj Close"] if "Adj Close" in df else None
-        row["Volume"] = int(last["Volume"]) if pd.notna(last["Volume"]) else 0
-        row["Status"] = LABELS.get(src, src)
-        rows.append(row)
-    st.write("#### Last trading day")
-    show_df(
-        pd.DataFrame(rows).set_index("Ticker"), width="stretch",
-        column_config={c: money_col() for c in ("Open", "High", "Low", "Close", "Adj Close")},
-    )
-    for t, df, src in loaded:                  # charts built only when opened
+
+    def hist(t, df):
+        return df if df is not None else cs.load_cache(t)[0]
+    tbl = st.expander(f"Last trading day ({len(loaded)})", key=f"{key}_lastday",
+                      on_change="rerun")
+    if tbl.open:                               # every listed history is read here only
+        rows = []
+        for t, df, src in loaded:
+            df = hist(t, df)
+            if df is None or df.empty:
+                continue
+            last = df.iloc[-1]
+            row = {"Ticker": t, "From": df.index[0].strftime("%Y-%m-%d"),
+                   "Date": df.index[-1].strftime("%Y-%m-%d"),
+                   "Open": last.get("Open"), "High": last.get("High"),
+                   "Low": last.get("Low"), "Close": last["Close"]}
+            if extended:
+                row["Adj Close"] = last["Adj Close"] if "Adj Close" in df else None
+            v = last.get("Volume")
+            row["Volume"] = int(v) if v is not None and pd.notna(v) else 0
+            row["Status"] = LABELS.get(src, src)
+            rows.append(row)
+        with tbl:
+            show_df(pd.DataFrame(rows).set_index("Ticker"), width="stretch",
+                    column_config={c: money_col()
+                                   for c in ("Open", "High", "Low", "Close", "Adj Close")})
+    for t, df, src in loaded:                  # history read and charts built when opened
         exp = st.expander(f"Detail {t}", key=f"{key}_det_{t}", on_change="rerun")
         if exp.open:
+            df = hist(t, df)
             with exp:
-                show_ticker(t, df, src, extended=extended, key=key)
+                if df is None:
+                    st.caption("No longer in the cache.")
+                else:
+                    show_ticker(t, df, src, extended=extended, key=key)
 
 
 LABELS = {

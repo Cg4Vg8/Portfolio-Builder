@@ -12,14 +12,15 @@ PORTFOLIO OPTIMIZER
 │   │   │   FTSE 100), country, sector, currency, asset
 │   │   │   class, cache status
 │   │   ├── Status: Not downloaded · Available in shared storage · In my cache
-│   │   │   · Partially available · Stale · Update failed
+│   │   │   · More history needed · Imported (private) · Partially available
+│   │   │   · Stale · Update failed
 │   │   ├── Table with a Select tick (kept across filters)
 │   │   ├── Select all filtered · Clear selection · N selected
 │   │   │   · network requests
 │   │   ├── Historical coverage: 1 · 3 · 5 · 10 (default) · 20 years
 │   │   │   · Full history
 │   │   │   · Custom date range (start and end)
-│   │   ├── ☐ Show charts and detailed information after download
+│   │   ├── ☐ Show charts and detailed information after download/import
 │   │   │   (off by default)
 │   │   └── Add to my cache · ⭐ Add to watchlist
 │   ├── Add custom ticker(s): typed and/or a CSV list (one per row) · Load
@@ -288,13 +289,23 @@ matter**. Names are case-insensitive:
   overlapping day is compared and, if it changed, the whole history is
   downloaded again.
 - **Force refresh** (Catalog tab, next to *Also download Adj Close & Dividends*, off by default) → the whole history of the tickers being loaded is downloaded again.
-- **Show charts and detailed information after download** (Catalog tab, off by
-  default) → off, a download only fetches, checks and saves the histories and
-  shows a compact summary (successfully downloaded, already available, failed,
-  total time): no chart, table or statistic is built and no history is read
-  again, so batches of 100 instruments are about 10× faster. On, the last-day
-  table is shown and each instrument's chart is built when you open it. Charts
-  stay available in the Cache tab without downloading again.
+- **Show charts and detailed information after download/import** (Catalog tab,
+  off by default; also used by the CSV import) → off, a download or import only
+  fetches, checks and saves the histories and shows a compact summary
+  (successfully downloaded / imported, already available, failed, total time):
+  no chart, table or statistic is built and no history is read again, so batches
+  of 100 instruments are about 10× faster. On, the *Last trading day* table and
+  each instrument's *Detail* are panels: a history is read and its chart built
+  only when its panel is opened. Charts stay available in the Cache tab without
+  downloading again.
+- **Cache status vs the requested coverage**: an instrument in my cache whose
+  stored history is shorter than the coverage chosen (e.g. 1 year stored, 20
+  years or Full history requested) is **More history needed** and counts as a
+  network request — one download extends it. Coverage follows what was
+  requested: a recent IPO downloaded with *Full history* covers any longer
+  request and is never asked again; market holidays do not matter. My CSV
+  imports are **Imported (private)** and never downloaded. The CSV import does
+  not replace an instrument already in my cache unless *Replace* is ticked.
 - **Never refreshed**: CSV-imported histories (they are not on Yahoo).
 - A file that cannot be read (corrupt) is rebuilt with a fresh download.
 - If Yahoo has nothing new for a session (e.g. an unlisted holiday), it is not
@@ -374,7 +385,16 @@ Backup & Restore** (Cache tab): a JSON configuration (cache list, labels,
 preferences, watchlists, saved portfolios, Markowitz settings) or a ZIP that
 also holds your CSV imports; public prices are not included. Restoring shows
 what is available on the server and what must be downloaded, and downloads
-nothing by itself. The daily GitHub Actions update (16:00 Rome) covers the core
+nothing by itself. A restore is one transaction: the whole backup is checked
+first (structure, types, names, tickers, dates, currencies, finite numbers in
+the ranges of the inputs, weight limits, imported histories; in a ZIP no
+unexpected, linked, duplicated or encrypted file) and refused as a whole if
+anything is invalid; then your private folder is copied aside, written, and put
+back as it was if anything fails (also after a crash, at the next start). With
+*Replace* off nothing existing is overwritten or deleted: a name already in use
+(ignoring upper/lower case) is restored as "name (restored)", "name (restored
+2)"… (portfolios "name (2)"…), and your cache preferences and CSV imports are
+kept. With *Replace* on, the item with the same name is replaced. The daily GitHub Actions update (16:00 Rome) covers the core
 data in `seed/`; the histories you added are updated by the *Update* buttons —
 or, on a computer where `users/` persists, by `python tools/update_cache.py`.
 For a single-user local install set `OHLCV_USER_SPACE` (e.g. `local`) so your
@@ -438,7 +458,13 @@ for a higher estimated return?
    confidence 90 / 95 / 99%, horizon in days (overlapping h-day returns or
    1-day × √h), in % and as an amount of the capital, with the loss
    distribution. VaR = loss not exceeded at that confidence; CVaR = average
-   loss beyond it. The daily returns are those of the Adjusted Close prices
+   loss beyond it (both positive fractions of the capital, CVaR ≥ VaR). The
+   portfolio is rebalanced daily; a day losing 100% or more ends an h-day
+   window there (insolvency: the window's return is the loss to that day, later
+   days are not compounded), so such losses are never dropped. A loss above
+   100% (short positions, leverage) means negative net worth — a residual
+   obligation beyond the capital — and is flagged; an infinite return stops the
+   calculation with a message. The daily returns are those of the Adjusted Close prices
    (dividends already included, never added again), plus the part at $r_f$,
    minus the short borrow cost (cost / 252 a day on the short notional). **Save portfolio** (at the end) stores the selected
    portfolio in *Saved portfolios*.
@@ -490,9 +516,14 @@ Moving the target only picks a point already computed.
   max-Sharpe portfolio it moves along the efficient frontier instead.
 - **Prices**: Adjusted Close (total return) from the local cache, converted to the
   analysis currency with the exchange rate of each date (latest past value, at most
-  7 days old); only the dates on which every title has a price are used, so every
+  7 days old; a rate that is zero, negative, infinite or not a number is never
+  used, and a date without a valid rate has no price — never 1, never a later
+  rate); only the dates on which every title has a price are used, so every
   return compares the same two dates for all titles. Nothing is filled or replaced
-  by Close.
+  by Close. *Data and method* reports the sampling: aligned dates, returns,
+  returns per year, intervals of 1 / 2 / 3+ business days and the weekdays
+  without a common price, with a warning when the sample is irregular (the
+  annualisation ×252 assumes one return per trading day).
 - **Frontier**: 51 points from the global minimum-variance portfolio to the highest
   estimated return, plus the max-Sharpe portfolio; the last point is the
   minimum-variance combination of the titles sharing max μ.
@@ -580,7 +611,9 @@ results**, never changed by later price updates; *Recalculate using current
 data* opens this tab with the same settings and computes the frontier again —
 the numbers can differ if prices were updated or corrected. Portfolios can be
 exported and imported as versioned JSON; files saved by earlier versions stay
-readable.
+readable. Each portfolio is stored under a random id, never under its name, so
+any name works (accents, symbols, "index", names differing only in case); a
+portfolio that an earlier version saved over its index file is recovered.
 
 **Data storage and speed.** Three layers. The **catalog**
 (`catalog/assets.csv`, metadata only: ticker, name, type, index, sector,

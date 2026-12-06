@@ -74,7 +74,7 @@ def test_two_signed_in_users_are_isolated_and_email_is_not_stored(users, yahoo):
     assert a != b and a.startswith("u_") and len(a) == 18
     assert analyses.list_allocations() == []
     assert users.signed_in("alice@example.com") == a                   # same user, same space
-    assert analyses.list_allocations() == ["Alice_pf"]
+    assert [analyses.summary(s)["name"] for s in analyses.list_allocations()] == ["Alice pf"]
     stored = " ".join(p.name + p.read_text(errors="ignore")
                       for p in ws.root().rglob("*") if p.is_file())
     assert "alice" not in stored and "example.com" not in stored
@@ -150,15 +150,17 @@ def test_unauthorized_access_by_id_or_path(users):
     w = wl.save("Private list", ["AAPL"])
     users.anon("B")
     assert wl.load("Private list") is None
-    with pytest.raises(FileNotFoundError):
-        analyses.load_allocation("Secret")
+    secret = analyses.list_allocations()[0] if analyses.list_allocations() else None
+    assert secret is None and analyses.find("Secret") is None          # B does not see it
     for stem in ("../s_x/portfolios/Secret", "..\\Secret", "a/b", "", "x" * 81):
         with pytest.raises(ValueError):
             analyses.load_allocation(stem)
     analyses.delete_allocation("../../" + w["id"])                       # ignored
     assert not wl.delete("Private list")
     users.anon("A")
-    assert wl.load("Private list") and analyses.list_allocations() == ["Secret"]
+    assert wl.load("Private list") and analyses.find("Secret") in analyses.list_allocations()
+    with pytest.raises(ValueError):                                     # ids only, no paths
+        analyses.load_allocation("../" + analyses.find("Secret"))
 
 
 def test_concurrent_writes_of_one_workspace_lose_nothing(monkeypatch):
@@ -238,7 +240,7 @@ def test_backup_round_trip_restores_everything_into_another_user(users, yahoo):
     assert rep["imported"] == ["MYFUND"] and rep["available"] == ["AAPL"]
     assert rep["missing"] == [] and "unrelated" not in rep["settings"]
     assert cs.asset_info("AAPL")["name"] == "My Apple" and cs.is_private("MYFUND")
-    assert analyses.load_allocation("Mix")["weights"] == {"AAPL": 0.6, "MSFT": 0.4}
+    assert analyses.load_allocation(analyses.find("Mix"))["weights"] == {"AAPL": 0.6, "MSFT": 0.4}
     rep2 = backup.restore(*backup.parse(zipped, "backup.zip"))          # again: no overwrite
     assert rep2["watchlists"] == ["Core (restored)"] and rep2["portfolios"] == ["Mix (2)"]
     assert rep2["skipped"]

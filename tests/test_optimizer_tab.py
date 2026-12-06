@@ -11,6 +11,7 @@ import pytest
 from conftest import open_tab
 from streamlit.testing.v1 import AppTest
 
+import analyses
 import frontier as fr
 
 APP = str(Path(__file__).resolve().parents[1] / "ohlcv_app.py")
@@ -401,7 +402,8 @@ def test_selected_table_amounts_shares_csv_and_save(app, private_space):
     app.text_input(key="mk_save_name").set_value("cml point").run()
     app.button(key="btn_save_portfolio").click().run()
     assert not app.exception
-    saved = json.loads((private_space / "portfolios" / "cml_point.json").read_text())
+    saved = json.loads((private_space / "portfolios" / f"{analyses.find('cml point')}.json")
+                       .read_text())
     p = selected(app)
     assert saved["kind"] == "frontier" and saved["cash_share"] == pytest.approx(p.cash)
     assert sum(saved["weights"].values()) == pytest.approx(1.0)
@@ -412,7 +414,7 @@ def test_selected_table_amounts_shares_csv_and_save(app, private_space):
     mk_table = table(app, "Actual amount (EUR)")
     open_tab(app, "Saved")
     assert any("cml point" in e.label for e in app.expander)
-    app.session_state["pf_open_cml_point"] = True
+    app.session_state[f"pf_open_{analyses.find('cml point')}"] = True
     app.run()
     same = [d.value for d in app.dataframe if "Actual amount (EUR)" in d.value.columns]
     assert len(same) == 1                     # the Saved tab table (only the open tab runs)
@@ -427,7 +429,7 @@ def test_selected_table_amounts_shares_csv_and_save(app, private_space):
     choose(app, ["AAPL", "MSFT"])
     assert "mk_frontier" not in app.session_state
     open_tab(app, "Saved")
-    app.button(key="btn_load_cml_point").click().run()
+    app.button(key=f"btn_load_{analyses.find('cml point')}").click().run()
     assert not app.exception
     assert app.session_state["main_tab"] == "📊 Markowitz optimization"   # tab switched
     assert sorted(app.session_state["mk_assets"]) == sorted(saved["settings"]["mk_assets"])
@@ -501,13 +503,14 @@ def test_saved_limits_are_restored_and_kept_across_tabs(app, private_space):
     assert lim.hi[list(app.session_state["mk_frontier"]["frontier"].mu.index).index("AAPL")] == 0.30
     app.text_input(key="mk_save_name").set_value("capped").run()
     app.button(key="btn_save_portfolio").click().run()
-    saved = json.loads((private_space / "portfolios" / "capped.json").read_text())
+    saved = json.loads((private_space / "portfolios" / f"{analyses.find('capped')}.json")
+                       .read_text())
     assert saved["settings"]["mk_cons_on"] is True and saved["settings"]["mk_hi"] == 45.0
     app.toggle(key="mk_cons_on").set_value(False).run()
     app.session_state["mk_limits_per"] = {}
-    app.session_state["pf_open_capped"] = True
+    app.session_state[f"pf_open_{analyses.find('capped')}"] = True
     open_tab(app, "Saved")
-    app.button(key="btn_load_capped").click().run()
+    app.button(key=f"btn_load_{analyses.find('capped')}").click().run()
     assert not app.exception
     assert app.toggle(key="mk_cons_on").value is True and app.number_input(key="mk_hi").value == 45.0
     assert app.session_state["mk_limits_per"] == {"AAPL": (None, 30.0)}

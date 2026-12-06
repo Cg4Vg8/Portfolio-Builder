@@ -45,22 +45,26 @@ def _clean_name(name) -> str:
     return name
 
 
-def _all() -> list:
-    """Every watchlist of the current user (dicts, read only)."""
+def _all(fresh: bool = False) -> list:
+    """Every watchlist of the current user (dicts, read only; `fresh` reads
+    the disk, for a read-modify-write under the user lock)."""
     out = []
     d = folder()
     if not d.is_dir():
         return out
     for p in sorted(d.glob("*.json")):
-        data = ws._read_json(p)
+        try:
+            data = ws._read_json(p, fresh)
+        except OSError:
+            continue
         if isinstance(data.get("name"), str) and isinstance(data.get("tickers"), list):
             out.append({**data, "id": data.get("id") or p.stem, "_file": p.name})
     return out
 
 
-def _find(name: str):
-    key = str(name or "").strip().lower()
-    return next((w for w in _all() if w["name"].lower() == key), None)
+def _find(name: str, fresh: bool = False):
+    key = str(name or "").strip().casefold()
+    return next((w for w in _all(fresh) if w["name"].casefold() == key), None)
 
 
 def names() -> list:
@@ -86,46 +90,53 @@ def save(name: str, tickers, overwrite: bool = True) -> dict:
     tks, _ = cs.normalize_tickers(" ".join(map(str, tickers)))
     if len(tks) > MAX_TICKERS:
         raise ValueError(f"At most {MAX_TICKERS} instruments per watchlist.")
-    old = _find(name)
-    if old is not None and not overwrite:
-        raise ValueError(f"A watchlist named '{name}' already exists.")
-    data = {"id": old["id"] if old else secrets.token_hex(6), "name": name, "tickers": tks,
-            "created": (old or {}).get("created") or _now(), "modified": _now()}
-    _write(data, old["_file"] if old else None)
+    with ws.user_lock():                         # the check and the write: one step
+        old = _find(name, fresh=True)
+        if old is not None and not overwrite:
+            raise ValueError(f"A watchlist named '{name}' already exists.")
+        data = {"id": old["id"] if old else secrets.token_hex(6), "name": name,
+                "tickers": tks, "created": (old or {}).get("created") or _now(),
+                "modified": _now()}
+        _write(data, old["_file"] if old else None)
     return data
 
 
 def add(name: str, tickers) -> dict:
     """Add instruments to a watchlist (created if it does not exist)."""
-    old = load(name)
-    return save(name, (old or {}).get("tickers", []) + list(tickers))
+    with ws.user_lock():
+        old = _find(name, fresh=True)
+        return save(old["name"] if old else name,
+                    (old or {}).get("tickers", []) + list(tickers))
 
 
 def rename(old: str, new: str) -> dict:
-    w = _find(old)
-    if w is None:
-        raise ValueError(f"No watchlist named '{old}'.")
     new = _clean_name(new)
-    other = _find(new)
-    if other is not None and other["id"] != w["id"]:
-        raise ValueError(f"A watchlist named '{new}' already exists.")
-    data = {k: v for k, v in w.items() if k != "_file"}
-    data.update(name=new, modified=_now())
-    _write(data, w["_file"])
+    with ws.user_lock():
+        w = _find(old, fresh=True)
+        if w is None:
+            raise ValueError(f"No watchlist named '{old}'.")
+        other = _find(new, fresh=True)
+        if other is not None and other["id"] != w["id"]:
+            raise ValueError(f"A watchlist named '{new}' already exists.")
+        data = {k: v for k, v in w.items() if k != "_file"}
+        data.update(name=new, modified=_now())
+        _write(data, w["_file"])
     return data
 
 
 def duplicate(name: str, new: str) -> dict:
-    w = _find(name)
-    if w is None:
-        raise ValueError(f"No watchlist named '{name}'.")
-    return save(new, w["tickers"], overwrite=False)
+    with ws.user_lock():
+        w = _find(name, fresh=True)
+        if w is None:
+            raise ValueError(f"No watchlist named '{name}'.")
+        return save(new, w["tickers"], overwrite=False)
 
 
 def delete(name: str):
-    w = _find(name)
-    if w is not None:
-        (folder() / w["_file"]).unlink(missing_ok=True)
+    with ws.user_lock():
+        w = _find(name, fresh=True)
+        if w is not None:
+            (folder() / w["_file"]).unlink(missing_ok=True)
 
 
 def export_json(name: str) -> bytes:

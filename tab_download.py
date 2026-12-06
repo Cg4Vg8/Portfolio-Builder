@@ -53,7 +53,8 @@ def _catalog_block(start, end, period: str):
     if picked:
         info = cat.set_index("Ticker").loc[picked]
         need = [t for t in picked if catalog.needs_download(t, info.at[t, "Cache"])]
-        mine = [t for t in picked if info.at[t, "Cache"] in ("Core", "In my cache")]
+        mine = [t for t in picked if info.at[t, "Cache"] in catalog.MINE]
+        more = [t for t in picked if info.at[t, "Cache"] == "More history needed"]
         shared = [t for t in picked if info.at[t, "Cache"] == "Available (shared)"
                   and t not in need]
         yrs = (cs.HISTORY_PERIODS.get(period) or 25) if period in cs.HISTORY_PERIODS else (
@@ -61,7 +62,8 @@ def _catalog_block(start, end, period: str):
         needs = {c: b for c, b in fx_needs(info["Currency"]).items() if b}
         st.caption(
             f"**{len(picked)}** selected · {len(mine)} already in my cache · "
-            f"{len(shared)} from the shared storage (no download) · **{len(need)} network "
+            + (f"{len(more)} in my cache with a shorter history (extended) · " if more else "")
+            + f"{len(shared)} from the shared storage (no download) · **{len(need)} network "
             f"request{'s' if len(need) != 1 else ''}** ({period}, ≈ "
             f"{len(need) * yrs * KB_PER_YEAR / 1024:.1f} MB)"
             + (" · no exchange rate in the cache for: "
@@ -80,13 +82,14 @@ def render():
             period, start, end = coverage_input("cat_cov")
         picked, need = _catalog_block(start, end, period)
         st.checkbox(
-            "Show charts and detailed information after download", value=False,
+            "Show charts and detailed information after download/import", value=False,
             key="cat_show_details",
-            help="Off (default, fastest): the instruments are only downloaded, checked "
-                 "and saved, then a compact summary is shown. On: last-day table and, "
-                 "per instrument, charts and details (built when you open them). "
-                 "Applies to *Add to my cache* and *Load*; charts stay available in "
-                 "the Cache tab.")
+            help="Off (default, fastest): the instruments are only downloaded or imported, "
+                 "checked and saved, then a compact summary is shown (no history is read "
+                 "back, no chart is built). On: last-day table and, per instrument, charts "
+                 "and details (each built only when you open it). Applies to *Add to my "
+                 "cache*, *Load* and the CSV import; charts stay available in the Cache "
+                 "tab.")
         p1, p2 = st.columns([1, 1], vertical_alignment="bottom")
         if p1.button(f"Add to my cache ({len(picked)})", key="btn_cat_dl",
                      type="primary", disabled=not picked or start is None, width="stretch",
@@ -149,7 +152,9 @@ def render():
             if bar is not None:
                 bar.progress((n - 1) / len(tickers_in), text=f"{n}/{len(tickers_in)} {ticker}")
             try:
-                with st.spinner(f"Fetching data for {ticker}...") if bar is None                         else contextlib.nullcontext():
+                spin = (st.spinner(f"Fetching data for {ticker}...") if bar is None
+                        else contextlib.nullcontext())
+                with spin:
                     df, source = cs.get_data(ticker, force=force, extras=want_ext,
                                              start=start, end=end)
                 ok = df is not None
@@ -180,19 +185,19 @@ def render():
         return _render_csv_import(want_ext)
 
     _results = [(t, s_) for t, s_ in st.session_state.get("single_results", [])]
-    _loaded = []                              # (ticker, df, source) still cached
-    for ticker, source in _results:
-        df, _meta = cs.load_cache(ticker)
-        if df is not None:                    # may have been deleted meanwhile
-            _loaded.append((ticker, df, "imported" if _meta.get("imported") else source))
+    have = set(cs.cached_tickers())            # file names only: no history read
+    _loaded = [(t, None, "imported" if cs.is_private(t) else src)   # (ticker, lazy, source)
+               for t, src in _results if t in have]
 
     if len(_loaded) + len(_failed) > 1:
         render_download_summary(_loaded, _failed, want_ext, key="single")
     else:
         for t, why in _failed:
             st.error(f"**{t}**: {why}")
-        for t, df, src in _loaded:
-            show_ticker(t, df, src, extended=want_ext, key="single")
+        for t, _, src in _loaded:              # one instrument: shown in full
+            df = cs.load_cache(t)[0]
+            if df is not None:
+                show_ticker(t, df, src, extended=want_ext, key="single")
     if _loaded:
         with st.expander("✏️ Set name, type, currency or sector by hand (optional)"):
             st.caption("By default they come from Yahoo Finance. Values you set here are "
@@ -243,8 +248,8 @@ def _render_csv_import(want_ext: bool):
                 key="imp_plan_" + "_".join(f.file_id for f in imp_files),
                 column_config={
                     "Ticker": st.column_config.TextColumn(
-                        help="Name to save it as (letters, digits and . - ^ = &). "
-                             "An existing ticker with the same name is replaced."),
+                        help="Name to save it as (letters, digits and . - ^ = &). A name "
+                             "already in my cache is kept unless *Replace* is ticked."),
                     "Adj Close": st.column_config.CheckboxColumn(
                         help="The file has an Adj Close column (Adj Close / Adj Price)"),
                     "Dividends": st.column_config.CheckboxColumn(
@@ -253,9 +258,17 @@ def _render_csv_import(want_ext: bool):
             )
             st.caption("Ticked = the file has that column (pre-ticked when found in "
                        "the header); unticked = the column, if any, is ignored.")
+            replace = st.checkbox("Replace an instrument of my cache with the same ticker",
+                                  value=False, key="imp_replace",
+                                  help="Off (default): a ticker already in my cache (a "
+                                       "previous import or a downloaded history) is not "
+                                       "overwritten; choose another name, e.g. 'X-CSV'.")
             if st.button(f"Import {len(imp_files)} file(s) into cache", key="btn_import",
                          type="primary"):
                 loaded, failed = [], []
+                t0 = time.perf_counter()
+                import workspace as ws
+                mine = set(cs.private_tickers()) | set(ws.assets())
                 by_name = {f.name: f for f in imp_files}
                 seen = set()
                 for _, row in plan.iterrows():
@@ -269,6 +282,11 @@ def _render_csv_import(want_ext: bool):
                         failed.append((fname, f"ticker '{tk}' used twice in this import"))
                         continue
                     seen.add(tk)
+                    if tk in mine and not replace:
+                        failed.append((fname, (f"'{tk}' is already in my cache: not "
+                                               "replaced (tick Replace, or import it "
+                                               "under another name)")))
+                        continue
                     try:
                         fobj = by_name[fname]
                         fobj.seek(0)
@@ -286,17 +304,37 @@ def _render_csv_import(want_ext: bool):
                 # kept across reruns, like the Yahoo download summary
                 st.session_state["imp_results"] = loaded
                 st.session_state["imp_failed"] = failed
+                st.session_state["imp_time"] = time.perf_counter() - t0
 
-        imp_loaded = [(t, df, "imported") for t in st.session_state.get("imp_results", [])
-                      for df in [cs.load_cache(t)[0]] if df is not None]
         imp_failed = st.session_state.get("imp_failed", [])
+        if not st.session_state.get("cat_show_details", False):
+            # fast path: no history read back, no chart (metadata only)
+            imp_ok = st.session_state.get("imp_results", [])
+            if imp_ok or imp_failed:
+                ui.metric_row([("Imported", len(imp_ok)), ("Failed", len(imp_failed)),
+                               ("Total execution time",
+                                f"{st.session_state.get('imp_time') or 0:.1f} s")])
+                if imp_failed:
+                    st.caption(" · ".join(f"**{f}**: {why}" for f, why in imp_failed))
+            if imp_ok:
+                st.write("**Name, type, currency and sector of the imported files**")
+                st.caption("Not on Yahoo Finance, so set them here (the currency is needed "
+                           "for the currency conversion in the Markowitz tab).")
+                info_editor(imp_ok, "imp")
+            return
+        have = set(cs.cached_tickers())
+        imp_loaded = [(t, None, "imported") for t in st.session_state.get("imp_results", [])
+                      if t in have]
         if len(imp_loaded) + len(imp_failed) > 1:
             render_download_summary(imp_loaded, imp_failed, want_ext, key="imp",
                                     imported=True)
         else:
             for fname, why in imp_failed:
                 st.error(f"**{fname}**: {why}")
-            for t, df, src in imp_loaded:
+            for t, _, src in imp_loaded:                  # one file: shown in full
+                df = cs.load_cache(t)[0]
+                if df is None:
+                    continue
                 st.success(f"Imported '{t}' — {len(df)} rows, "
                            f"{df.index.min().date()} → {df.index.max().date()}.")
                 show_ticker(t, df, src, extended=want_ext, key="imp")

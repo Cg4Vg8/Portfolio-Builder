@@ -37,6 +37,7 @@ import os
 import re
 import secrets
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -130,11 +131,29 @@ def atomic_write(path: Path, data: bytes | str):
         tmp.unlink(missing_ok=True)
 
 
+_HELD = threading.local()          # lock files this thread holds: {path: depth}
+LOCK_STALE_S = 120.0
+
+
 @contextlib.contextmanager
 def locked(path: Path, timeout: float = 5.0):
-    """An exclusive lock file next to `path` (read-modify-write of one file by
-    two tabs of the same user); a lock older than 30 s is considered stale."""
+    """An exclusive lock file next to `path`, for a whole read-modify-write.
+    Works across threads and processes (O_CREAT | O_EXCL); re-entrant in the
+    thread that holds it, so an operation made of smaller locked steps (a
+    restore saving watchlists) holds it once. A lock not refreshed for
+    LOCK_STALE_S (its holder died) is taken over. TimeoutError when busy."""
     lock = path.with_name(path.name + ".lock")
+    held = getattr(_HELD, "d", None)
+    if held is None:
+        held = _HELD.d = {}
+    key = str(lock)
+    if held.get(key):
+        held[key] += 1
+        try:
+            yield
+        finally:
+            held[key] -= 1
+        return
     lock.parent.mkdir(parents=True, exist_ok=True)
     t0 = time.monotonic()
     while True:
@@ -143,24 +162,37 @@ def locked(path: Path, timeout: float = 5.0):
             os.close(fd)
             break
         except PermissionError:          # Windows: the lock is being deleted -> busy
-            if time.monotonic() - t0 > timeout:
-                raise TimeoutError(f"{path.name} is busy") from None
-            time.sleep(0.02)
-            continue
+            pass
         except FileExistsError:
             try:
-                if time.time() - lock.stat().st_mtime > 30:
+                if time.time() - lock.stat().st_mtime > LOCK_STALE_S:
                     lock.unlink(missing_ok=True)
                     continue
             except OSError:
                 continue
-            if time.monotonic() - t0 > timeout:
-                raise TimeoutError(f"{path.name} is busy") from None
-            time.sleep(0.02)
+        if time.monotonic() - t0 > timeout:
+            raise TimeoutError(f"{path.name} is busy, try again") from None
+        time.sleep(0.01)
+    held[key] = 1
     try:
         yield
     finally:
+        held.pop(key, None)
         lock.unlink(missing_ok=True)
+
+
+def touch_lock(path: Path):
+    """Keep a long operation's lock from being taken as stale."""
+    with contextlib.suppress(OSError):
+        os.utime(path.with_name(path.name + ".lock"))
+
+
+def user_lock(timeout: float = 10.0):
+    """The lock of the current user's private data (workspace.json,
+    watchlists, portfolios, imports): every read-modify-write of them, and a
+    restore as a whole, runs under it. Lock order: user lock first, then the
+    lock of one dataset (cache_store), never the reverse."""
+    return locked(folder(create=True) / ".user", timeout)
 
 
 def _read_json(path: Path, fresh: bool = False) -> dict:
@@ -214,7 +246,7 @@ def load(fresh: bool = False) -> dict:
 
 def _update(fn):
     p = _path()
-    with locked(p):
+    with user_lock():
         d = load(fresh=True)
         d = {"assets": dict(d["assets"]), "labels": dict(d["labels"])}
         fn(d)

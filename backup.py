@@ -14,18 +14,37 @@ With data (ZIP): workspace.json + imported/<ticker>.parquet|json — my CSV
 imports only: public prices are not included (they are downloaded again on
 request, never automatically).
 
-Imports are validated before anything is written: size, file names (no path
-traversal: a fixed pattern), compression ratio (ZIP bombs), JSON structure,
-tickers, Parquet content.
+Restore = validate -> stage -> commit:
+  validate  everything, before anything is written: archive (size, member
+            names from a fixed pattern — no path traversal or absolute paths —,
+            no symbolic links, no duplicate or encrypted members, compression
+            ratio against ZIP bombs), JSON structure and types, tickers, names,
+            preferences, Markowitz settings (currencies, dates, finite numbers
+            in the ranges of the inputs), weight limits, watchlists, portfolios,
+            imported histories (readable Parquet, finite prices, dated index
+            without duplicates). One invalid item refuses the whole backup.
+  stage     a copy of the user's private folder (.restore/), marked complete;
+  commit    the writes, under the user's lock. Any error puts the copy back
+            (rollback); a restore interrupted by a crash is rolled back the next
+            time the app runs (recover()).
+With "Replace" off nothing existing is overwritten or deleted: items whose
+name is in use (ignoring case) are restored as "name (restored)",
+"name (restored 2)"..., portfolios as "name (2)"..., an existing CSV import
+or cache preference is kept. With "Replace" on, an item of the same name
+(ignoring case) is replaced.
 """
 from __future__ import annotations
 
 import datetime as dt
 import io
 import json
+import math
 import re
+import shutil
+import stat
 import zipfile
 
+import numpy as np
 import pandas as pd
 
 import cache_store as cs
@@ -99,28 +118,112 @@ def export_zip(state=None) -> bytes:
     return buf.getvalue()
 
 
-# --- import ------------------------------------------------------------------------------
+# --- import: validation -------------------------------------------------------------------
+MAX_ITEMS = 5000
+_RANGES = {"mk_rf": (-99.0, 1000.0), "mk_lo": (0.0, 100.0), "mk_lo_s": (-100.0, 100.0),
+           "mk_hi": (-100.0, 200.0), "mk_gross": (100.0, 500.0), "mk_borrow": (0.0, 50.0)}
+_BOOLS = ("mk_cons_on", "mk_short", "single_ext")
+_ASSET_PREFS = ("added", "auto_update", "coverage")
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _check_settings(s: dict):
+    import fx
+    for k, v in s.items():
+        if k not in SETTINGS_KEYS or v is None:
+            continue                                # unknown keys are not restored
+        bad = f"setting {k}: invalid value {str(v)[:40]!r}"
+        if k in _DATE_KEYS:
+            try:
+                d = pd.Timestamp(v)
+            except (TypeError, ValueError):
+                raise ValueError(bad) from None
+            if not isinstance(v, str) or pd.isna(d) or not (1900 <= d.year <= 2200):
+                raise ValueError(bad)
+        elif k in _RANGES:
+            lo, hi = _RANGES[k]
+            if not (_num(v) and lo <= v <= hi):
+                raise ValueError(bad)
+        elif k in _BOOLS:
+            if not isinstance(v, bool):
+                raise ValueError(bad)
+        elif k == "mk_base":
+            if v not in fx.BASE_CURRENCIES:
+                raise ValueError(bad)
+        elif k == "mk_rf_sel":
+            if not (isinstance(v, str) and 0 < len(v) <= 60):
+                raise ValueError(bad)
+        elif k == "cat_cov":
+            if v not in cs.COVERAGE_CHOICES:
+                raise ValueError(bad)
+        elif k == "mk_assets":
+            if not (isinstance(v, list) and len(v) <= MAX_ITEMS and all(
+                    isinstance(t, str) and cs.is_valid_ticker(t) for t in v)):
+                raise ValueError(bad)
+        elif k == "mk_limits_per":
+            if not isinstance(v, dict) or len(v) > MAX_ITEMS:
+                raise ValueError(bad)
+            for t, x in v.items():
+                if not (cs.is_valid_ticker(t) and isinstance(x, list) and len(x) == 2
+                        and all(b is None or (_num(b) and -100 <= b <= 200) for b in x)):
+                    raise ValueError(f"setting mk_limits_per: invalid limits for {t!r}")
+                if None not in x and x[0] > x[1]:
+                    raise ValueError(f"setting mk_limits_per: min above max for {t!r}")
+
+
 def _check_config(c) -> dict:
+    import analyses
+    import watchlists as wl
     if not isinstance(c, dict) or c.get("schema") != SCHEMA:
         raise ValueError("not a Portfolio Builder workspace backup")
-    if not isinstance(c.get("version"), int) or c["version"] > VERSION:
+    if not isinstance(c.get("version"), int) or isinstance(c["version"], bool) \
+            or c["version"] > VERSION:
         raise ValueError("made by a newer version of the app")
     for k, typ in (("assets", dict), ("labels", dict), ("watchlists", list),
                    ("portfolios", list), ("settings", dict), ("imported", list)):
         if not isinstance(c.get(k, typ()), typ):
             raise ValueError(f"'{k}' has the wrong type")
+        if len(c.get(k, ())) > MAX_ITEMS:
+            raise ValueError(f"'{k}': too many items")
     for t, p in c.get("assets", {}).items():
         if not cs.is_valid_ticker(t) or not isinstance(p, dict):
             raise ValueError(f"invalid asset {t!r}")
+        if "auto_update" in p and not isinstance(p["auto_update"], bool):
+            raise ValueError(f"asset {t}: auto_update must be true or false")
+        if p.get("coverage") is not None and p["coverage"] not in cs.COVERAGE_CHOICES:
+            raise ValueError(f"asset {t}: unknown coverage {str(p['coverage'])[:40]!r}")
+        if "added" in p and not isinstance(p["added"], str):
+            raise ValueError(f"asset {t}: invalid date added")
     for t, lab in c.get("labels", {}).items():
         if not cs.is_valid_ticker(t) or not isinstance(lab, dict) or \
-                any(f not in cs.INFO_FIELDS or not isinstance(v, str) for f, v in lab.items()):
+                any(f not in cs.INFO_FIELDS or not isinstance(v, str) or len(v) > 200
+                    for f, v in lab.items()):
             raise ValueError(f"invalid labels for {t!r}")
     for w in c.get("watchlists", []):
         if not (isinstance(w, dict) and isinstance(w.get("name"), str)
                 and isinstance(w.get("tickers"), list)):
             raise ValueError("invalid watchlist")
+        wl._clean_name(w["name"])                   # ValueError: empty / too long
+        if len(w["tickers"]) > wl.MAX_TICKERS or not all(
+                isinstance(t, str) and cs.is_valid_ticker(t) for t in w["tickers"]):
+            raise ValueError(f"watchlist '{w['name'][:40]}': invalid tickers")
+    for p in c.get("portfolios", []):
+        analyses.validate(p)
+    if not all(isinstance(t, str) and cs.is_valid_ticker(t) for t in c.get("imported", [])):
+        raise ValueError("invalid list of imported histories")
+    _check_settings(c.get("settings") or {})
     return c
+
+
+def _no_constant(x):
+    raise ValueError(f"non-finite number {x}")       # NaN, Infinity: not JSON
+
+
+def _is_link(i: zipfile.ZipInfo) -> bool:
+    return stat.S_ISLNK(i.external_attr >> 16)
 
 
 def parse(raw: bytes, filename: str = "") -> tuple:
@@ -136,19 +239,30 @@ def parse(raw: bytes, filename: str = "") -> tuple:
         infos = z.infolist()
         if len(infos) > MAX_FILES:
             raise ValueError("too many files in the archive")
+        names = [i.filename for i in infos]
+        if len(set(names)) != len(names) or \
+                len({n.casefold() for n in names}) != len(names):
+            raise ValueError("duplicate files in the archive")
         total, files = 0, {}
         for i in infos:
             if i.is_dir():
                 continue
             if not _MEMBER_RE.match(i.filename) or ".." in i.filename:
                 raise ValueError(f"unexpected file in the archive: {i.filename!r}")
+            if _is_link(i):
+                raise ValueError(f"symbolic link in the archive: {i.filename!r}")
+            if i.flag_bits & 0x1:
+                raise ValueError("encrypted archive")
             total += i.file_size
             if total > MAX_UNZIPPED or (i.compress_size and
                                         i.file_size / max(i.compress_size, 1) > MAX_RATIO
                                         and i.file_size > 1_000_000):
                 raise ValueError("archive expands too much (refused)")
-            with z.open(i) as f:
-                data = f.read(i.file_size + 1)
+            try:
+                with z.open(i) as f:
+                    data = f.read(i.file_size + 1)
+            except (zipfile.BadZipFile, OSError, RuntimeError, ValueError):
+                raise ValueError("corrupt archive") from None
             if len(data) != i.file_size:
                 raise ValueError("corrupt archive")
             files[i.filename] = data
@@ -160,17 +274,27 @@ def parse(raw: bytes, filename: str = "") -> tuple:
     if len(raw_cfg) > MAX_JSON:
         raise ValueError("configuration too large")
     try:
-        cfg = json.loads(raw_cfg.decode("utf-8-sig"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        cfg = json.loads(raw_cfg.decode("utf-8-sig"), parse_constant=_no_constant)
+    except (UnicodeDecodeError, ValueError) as e:
         raise ValueError(f"corrupt configuration ({e})") from None
-    return _check_config(cfg), files
+    cfg = _check_config(cfg)
+    _imported_frames(files)                         # the histories, checked here too
+    return cfg, files
 
 
 def _imported_frames(files: dict) -> dict:
-    """{ticker: DataFrame} of the imported histories in the archive, checked."""
+    """{ticker: DataFrame} of the imported histories in the archive, checked:
+    readable Parquet, price columns only, numeric and finite, a dated index
+    without duplicates, at least one positive Close."""
     out = {}
     for name, data in files.items():
-        if not name.endswith(".parquet"):
+        if name.endswith(".json"):
+            try:
+                meta = json.loads(data.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError):
+                meta = None
+            if not isinstance(meta, dict):
+                raise ValueError(f"{name}: corrupt metadata")
             continue
         t = cs.ticker_of(name[len("imported/"):-len(".parquet")])
         if not cs.is_valid_ticker(t):
@@ -182,20 +306,93 @@ def _imported_frames(files: dict) -> dict:
         if "Close" not in df.columns or not set(df.columns) <= set(cs.PRICE_COLS) \
                 or not isinstance(df.index, pd.DatetimeIndex) or df.empty:
             raise ValueError(f"{t}: not a price history")
-        out[t] = df
+        if df.index.has_duplicates or df.index.hasnans:
+            raise ValueError(f"{t}: duplicate or missing dates")
+        if not all(pd.api.types.is_numeric_dtype(df[c]) for c in df.columns):
+            raise ValueError(f"{t}: non-numeric prices")
+        v = df.to_numpy(dtype=float)
+        if np.isinf(v).any():
+            raise ValueError(f"{t}: infinite values")
+        if not (df["Close"] > 0).any():
+            raise ValueError(f"{t}: no positive Close price")
+        out[t] = df.sort_index()
     return out
 
 
-def restore(cfg: dict, files: dict, replace: bool = False) -> dict:
-    """Write a parsed backup into the current user's workspace. Existing items
-    with the same name are kept and the restored ones renamed, unless
-    `replace`. Returns a report: what was restored, what is available on the
-    server and what must be downloaded (never downloaded here)."""
+# --- import: stage, commit, rollback -------------------------------------------------------
+_STAGE = ".restore"
+_DONE = "COMPLETE"
+_IGNORE = shutil.ignore_patterns("*.lock", "*.tmp", _STAGE)
+
+
+def _stage_dir():
+    return ws.folder(_STAGE)
+
+
+def _snapshot():
+    """Copy of the user's private folder, marked complete only when whole."""
+    home, st_ = ws.folder(create=True), _stage_dir()
+    shutil.rmtree(st_, ignore_errors=True)
+    shutil.copytree(home, st_ / "data", ignore=_IGNORE, copy_function=shutil.copy)
+    ws.atomic_write(st_ / _DONE, "1")
+
+
+def _rollback():
+    """Put the staged copy back (every file of the user's folder as it was)."""
+    home, data = ws.folder(), _stage_dir() / "data"
+    for p in home.iterdir():
+        if p.name == _STAGE or p.suffix in (".lock", ".tmp"):
+            continue
+        if p.is_dir():
+            shutil.rmtree(p)
+        else:
+            p.unlink()
+    for p in data.iterdir():
+        if p.is_dir():
+            shutil.copytree(p, home / p.name, ignore=_IGNORE, copy_function=shutil.copy)
+        else:
+            shutil.copy(p, home / p.name)
+    _drop()
+
+
+def _drop():
+    st_ = _stage_dir()
+    (st_ / _DONE).unlink(missing_ok=True)       # first: an incomplete stage is never applied
+    shutil.rmtree(st_, ignore_errors=True)
+
+
+def recover() -> bool:
+    """A restore interrupted by a crash (complete stage still there): rolled
+    back. Called at the start of every app run; True if something was done."""
+    try:
+        st_ = _stage_dir()
+        if not st_.exists():
+            return False
+        with ws.user_lock():
+            if (st_ / _DONE).exists():
+                _rollback()
+                return True
+            _drop()                              # snapshot never completed: data untouched
+    except (OSError, TimeoutError, ValueError):
+        pass
+    return False
+
+
+def _restored_name(name: str, taken: set) -> str:
+    """name, "name (restored)", "name (restored 2)"... — the first not in
+    `taken` (casefolded names, updated)."""
+    out, n = name, 1
+    while out.casefold() in taken:
+        out = f"{name} (restored)" if n == 1 else f"{name} (restored {n})"
+        n += 1
+    taken.add(out.casefold())
+    return out
+
+
+def _apply(cfg, frames, portfolios, replace) -> dict:
     import analyses
     import watchlists as wl
-    frames = _imported_frames(files)             # validated before anything is written
-    portfolios = [analyses.validate(p) for p in cfg.get("portfolios", [])]
-    rep = {"watchlists": [], "portfolios": [], "imported": [], "skipped": []}
+    rep = {"watchlists": [], "portfolios": [], "imported": [], "skipped": [], "renamed": []}
     have_imp = set(cs.private_tickers())
     for t, df in frames.items():
         if cs.is_core(t):                       # never replaces an official series
@@ -203,30 +400,73 @@ def restore(cfg: dict, files: dict, replace: bool = False) -> dict:
                                   "replaced; import it under another name)")
             continue
         if t in have_imp and not replace:
-            rep["skipped"].append(f"import {t} (you already have one)")
+            rep["skipped"].append(f"import {t} (you already have one: kept)")
             continue
         cs.save_imported(t, df)
         rep["imported"].append(t)
+        ws.touch_lock(ws.folder() / ".user")
     assets = {t: p for t, p in cfg.get("assets", {}).items() if t not in frames}
-    for t, p in assets.items():
-        ws.add_assets([t], auto_update=bool(p.get("auto_update", True)),
-                      coverage=p.get("coverage"))
-    for t, lab in cfg.get("labels", {}).items():
-        if replace or not ws.labels(t):
-            ws.set_labels(t, lab)
-    names = set(wl.names())
+    labels = cfg.get("labels", {})
+
+    def merge(d):
+        now = dt.date.today().isoformat()
+        for t, p in assets.items():
+            if t in d["assets"] and not replace:
+                continue                         # my preferences are kept
+            cur = dict(d["assets"].get(t) or {"added": now, "auto_update": True})
+            cur.update({k: p[k] for k in _ASSET_PREFS if p.get(k) is not None})
+            d["assets"][t] = cur
+        for t, lab in labels.items():
+            if replace or not d["labels"].get(t):
+                d["labels"][t] = {k: v for k, v in lab.items() if v}
+    if assets or labels:
+        ws._update(merge)
+    existing = {n.casefold() for n in wl.names()}
+    done = set()                                 # names restored by this backup
     for w in cfg.get("watchlists", []):
-        name = w["name"]
-        if name in names and not replace:
-            name = f"{name} (restored)"
-        rep["watchlists"].append(wl.save(name, w["tickers"])["name"])
+        name = wl._clean_name(w["name"])
+        if replace and name.casefold() not in done:
+            new = name
+            done.add(name.casefold())
+        else:
+            new = _restored_name(name, existing | done)
+            done.add(new.casefold())
+        if new != name:
+            rep["renamed"].append(f"watchlist '{name}' → '{new}'")
+        rep["watchlists"].append(wl.save(new, w["tickers"], overwrite=replace)["name"])
     rep["portfolios"] = analyses.import_portfolios(portfolios, replace=replace)
+    rep["renamed"] += [f"portfolio '{p['name'].strip()}' → '{n}'"
+                       for p, n in zip(portfolios, rep["portfolios"], strict=True)
+                       if p["name"].strip() != n]
     shared = set(cs.shared_tickers())
     rep["available"] = sorted(t for t in assets if t in shared)
     rep["missing"] = sorted(t for t in assets if t not in shared)
     rep["missing_imports"] = sorted(set(cfg.get("imported", [])) - set(frames)
                                     - set(cs.private_tickers()))
-    rep["settings"] = cfg.get("settings") or {}
+    rep["settings"] = {k: v for k, v in (cfg.get("settings") or {}).items()
+                       if k in SETTINGS_KEYS}
+    return rep
+
+
+def restore(cfg: dict, files: dict, replace: bool = False) -> dict:
+    """Write a parsed backup into the current user's workspace, as one
+    transaction (see the module docstring). Existing items with the same name
+    are kept and the restored ones renamed, unless `replace`. Returns a report:
+    what was restored, renamed, skipped, what is available on the server and
+    what must be downloaded (never downloaded here)."""
+    import analyses
+    cfg = _check_config(cfg)                     # validate everything first
+    frames = _imported_frames(files)
+    portfolios = [analyses.validate(p) for p in cfg.get("portfolios", [])]
+    with ws.user_lock(timeout=30):
+        recover()
+        _snapshot()
+        try:
+            rep = _apply(cfg, frames, portfolios, replace)
+        except BaseException:
+            _rollback()
+            raise
+        _drop()
     return rep
 
 
@@ -292,6 +532,8 @@ def render():
         st.success(f"Restored: {len(rep['watchlists'])} watchlists, {len(rep['portfolios'])} "
                    f"portfolios, {len(rep['imported'])} imported histories, "
                    f"{len(rep['available'])} cache assets available on the server, settings.")
+        for s in rep.get("renamed", []):
+            st.caption(f"Renamed (a name already in use): {s}")
         for s in rep["skipped"]:
             st.caption(f"Skipped: {s}")
         if rep["missing_imports"]:

@@ -35,18 +35,36 @@ def load() -> pd.DataFrame:
     return _MEMO["df"]
 
 
-STATUSES = ("Core", "In my cache", "Stale", "Update failed", "Available (shared)",
-            "Partially available", "Not downloaded")
+STATUSES = ("Core", "In my cache", "More history needed", "Stale", "Update failed",
+            "Imported (private)", "Available (shared)", "Partially available",
+            "Not downloaded")
+MINE = ("Core", "In my cache", "Imported (private)")     # nothing to download for these
 
 
 def status_of(ticker: str, mine: set, shared: set, core: set, start=None, end=None) -> str:
     """Cache status of one instrument for the current user (metadata only).
-    `start` / `end`: the coverage about to be requested (Partially available =
-    on the server, but shorter than that)."""
+    `start` / `end`: the coverage about to be requested.
+      Core                 official series shipped with the app
+      Imported (private)   my CSV import (never downloaded)
+      More history needed  in my cache, but the stored history does not cover
+                           the requested range (a longer period, Full history,
+                           an earlier custom start): one download extends it
+      Stale / Update failed  in my cache, behind the last session
+      In my cache          in my cache, covering the request, up to date
+      Available (shared) / Partially available  on the server (another user
+                           downloaded it), covering / not covering the request
+      Not downloaded
+    Coverage follows what was REQUESTED (cache_store.covers): a recent IPO
+    downloaded with Full history covers any longer request, so it is never
+    asked again; days without trading (holidays) do not matter."""
     import cache_store as cs
     if ticker in core and ticker in mine:
         return "Core"
     if ticker in mine:
+        if cs.is_private(ticker):
+            return "Imported (private)"
+        if start is not None and not cs.covers(ticker, start, end):
+            return "More history needed"
         f = cs.freshness(ticker, cs._read_meta_ro(ticker))
         return f if f in ("Stale", "Update failed") else "In my cache"
     if ticker in shared:
@@ -83,7 +101,8 @@ def needs_download(ticker: str, status: str) -> bool:
     """A network request is needed to add the instrument to my cache (or bring
     it up to date): not on the server, shorter than requested, or stale."""
     import cache_store as cs
-    if status in ("Not downloaded", "Partially available", "Stale", "Update failed"):
+    if status in ("Not downloaded", "Partially available", "More history needed", "Stale",
+                  "Update failed"):
         return True
     if status == "Available (shared)":
         return cs.freshness(ticker, cs._read_meta_ro(ticker)) != "Up to date"

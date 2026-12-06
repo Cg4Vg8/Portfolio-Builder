@@ -1,5 +1,92 @@
 # Changelog
 
+## 2026-12-06 — Stability release: correctness, data integrity, reliability
+
+A stability release, not a feature update. Each bug below was first reproduced
+by a test that failed on 2a76765 (`tests/test_stability.py`), then fixed at its
+cause.
+
+**Data integrity**
+- **Saved portfolios named "index" destroyed the others.** The file of a
+  portfolio was named after it, and the index was `index.json`: a portfolio named
+  "index" (or "Index" on Windows/macOS) overwrote the index or was overwritten by
+  it, and "Tech" and "tech" shared one file. Portfolios are now stored under a
+  random id (`pf_…`), the index is `_index.json`, and a name is never a path:
+  Unicode, 120 characters, "con", "../x", names differing only in case all work.
+  Files of earlier versions keep their id; a portfolio stored as `index.json` by
+  an earlier version is moved to an id of its own (idempotent, nothing deleted).
+  Invalid ids are refused with a clear error. Download file names come from the
+  portfolio name.
+- **Restore with *Replace* off overwrote data.** A restored "Tech" became
+  "Tech (restored)" and replaced an existing "Tech (restored)"; restored portfolios
+  could replace by name; existing cache preferences were overwritten. Now nothing
+  existing is overwritten or deleted with *Replace* off: names compared ignoring
+  case, "name (restored)", "name (restored 2)"… (portfolios "name (2)"…),
+  duplicates inside one backup renamed too, preferences / labels / CSV imports
+  kept; the report lists what was renamed. The CSV import no longer replaces an
+  instrument of my cache unless *Replace* is ticked.
+- **Restore is one transaction** (validate → stage → commit): everything is
+  validated first (types, names, tickers, dates, currencies, preferences, finite
+  numbers in the input ranges, weight limits, JSON without NaN/Infinity, imported
+  histories: numeric, finite, no duplicated dates; ZIP: no symbolic link, no
+  duplicate or encrypted member, besides the existing name, size and ratio
+  checks), then the private folder is copied aside and restored byte for byte on
+  any error; a restore interrupted by a crash is rolled back at the next start.
+  Backups of earlier versions still restore.
+
+**Correctness**
+- **VaR / CVaR dropped losses of 100% or more.** Multi-day returns were
+  `exp(Σ log(1 + r)) − 1`: a day at −100% or below gave −inf/NaN and the window
+  was silently dropped (5 windows of 396 in the test). Now `risk.horizon_returns`
+  stops compounding at insolvency (the window's return is the loss to that day; a
+  later gain never "recovers"), total loss (−100%) and negative net worth (below
+  −100%, short positions or leverage) are flagged, non-finite returns raise a
+  clear error, too short samples say how many returns there are, and VaR ≤ CVaR
+  with threshold = −VaR. Ordinary results are unchanged (equal to the old formula
+  to 1e-14; the benchmark grid of 48 VaR/CVaR values is identical).
+- **"In my cache" ignored the requested coverage.** An instrument stored with 1
+  year was "In my cache" when 20 years or Full history were requested, and the
+  estimate said 0 downloads. New statuses: **More history needed** (one download
+  extends it) and **Imported (private)** (never downloaded). Coverage follows the
+  request, so a recent IPO downloaded with Full history is not asked again.
+- **Exchange rates of 0, negative, infinite or non-numeric values were used**
+  (and inverted: 1/0). Rates are cleaned first (numeric, finite, > 0, one per
+  date), the latest valid past rate within 7 days is used, never 1 and never a
+  later rate; the Status counts the dates without a rate.
+- **Frontier inputs**: NaN/inf in μ or Σ, an asymmetric Σ or a non-finite r_f
+  now give a clear message instead of a solver failure. The engine is unchanged:
+  μ, Σ, the long-only, short and capped frontiers, max-Sharpe weights, the
+  FX-converted prices and the aligned panel are identical to 2a76765 on a
+  6-asset benchmark (every number compared).
+- **Irregular samples**: *Data and method* reports aligned dates, returns,
+  returns per year, intervals of 1 / 2 / 3+ business days, weekdays without a
+  common price and the share of each title's prices lost to the alignment, with
+  a warning when the sampling is irregular (the ×252 annualisation is kept).
+
+**Reliability**
+- **Lost updates**: watchlist add / create / rename / delete were read-modify-
+  write without a lock: 12 concurrent additions kept some, and concurrent
+  creation of one name made several watchlists. Every write of a user's private
+  data now runs under one re-entrant lock per user, across threads and
+  processes, taken over only from a crashed holder; one download per ticker at a
+  time on the server (a second session waits and reads the cache).
+
+**Performance**
+- CSV import: the *Show charts and detailed information after download/import*
+  option applies to it too (off by default: no history read back, no chart).
+- Details on: the *Last trading day* table and each *Detail* are panels; a
+  history is read only when its panel is opened (before: every history read
+  twice on each rerun).
+
+**Tests**: `tests/test_stability.py` (83) and `tests/test_quant_edge.py` (21):
+odd names, legacy files, restore naming / validation / rollback / crash
+recovery / dangerous ZIPs, VaR at −100% and beyond, short and leverage,
+confidence levels and horizons, coverage statuses, FX validity, thread and
+process concurrency, same-ticker downloads, closed-form two-asset frontier,
+negative r_f, singular Σ, zero volatility, infeasible limits, invalid inputs,
+alignment diagnostics. Tests that located a portfolio file by its name now look
+it up by name (`analyses.find`).
+
 ## 2026-12-06 — One Index filter, uniform filters
 
 - The market-group filter is called **Index** again, as its column and as in the
