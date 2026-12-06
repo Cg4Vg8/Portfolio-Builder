@@ -1,5 +1,47 @@
 # Changelog
 
+## 2026-12-06 — Readability and responsive layout
+
+- **Cache metrics cut ("2026-12-…").** Root cause: four fixed `st.columns` per
+  row, and Streamlit cuts metric values with "…" when a value is wider than its
+  column. Now `ui.metric_row`: metrics in a wrapping row that moves to the next
+  line when the width is short, at the same font size. Applied to Cache (counts /
+  dates and storage, market-data updates), Catalog summary, Markowitz metrics and
+  VaR, Saved portfolios and single-instrument views.
+- **Labels never cut.** Metric values and labels, checkbox / toggle labels and
+  button labels wrap instead of ending in "…" (one CSS rule in `ui.STYLE`, the
+  only CSS of the app). Rows of buttons and options are wrapping rows
+  (`ui.flow_row`), so "Select entire index", "Select all filtered", "Also
+  download Adj Close & Dividends" and the Cache actions are readable at any width.
+- **Contrast.** Captions at 80% opacity instead of 60%: 7.2:1 on the light theme
+  (was 3.9:1, below WCAG AA), 10:1 on the dark theme (measured in the browser).
+- **Formats.** Dates YYYY-MM-DD, timestamps YYYY-MM-DD HH:MM (`ui.fmt_time`, no
+  seconds), the time zone in the label ("(Rome)") or in the help (stored update
+  times follow the server clock: UTC on Streamlit Community Cloud). Weights and
+  percentages in tables `12.34%` like the metrics (shown ×100 on a display copy:
+  exports, CSV downloads and saved portfolios are unchanged); amounts and prices
+  with thousands separators (`1,234,567.89`). Saved portfolios: the date comes
+  first in the title, without seconds.
+- **Charts.** Axis labels never overlap (greedy label overlap, 12 px labels, 13 px
+  titles); the frontier legend uses 4, 2 or 1 columns depending on the chart
+  width (it was clipped on phones); point labels have a white halo, so they stay
+  readable over lines.
+- **README.** The app map wraps (lines ≤ 78 characters) and long formulas are
+  split over two or more lines: nothing scrolls sideways on phones.
+- **Verified in the browser** (local preview, 151 assets: S&P 100 + FTSE 100,
+  151-asset frontier, capital 123,456,789, long portfolio name, 151-asset
+  watchlist, every expander open, invalid tickers with long error messages): no
+  cut text, clipped label or page overflow in the 6 tabs at widths 312, 390, 683,
+  768, 1024, 1366, 1536 and 1920 px, light theme; dark theme checked at 1536 and
+  390 px. Browser zoom was reproduced by the equivalent CSS width (1920 px at
+  150% = 1280, 1366 at 150% = 911, 1024 at 150% = 683, 390 at 125% = 312), not
+  with the browser's zoom control.
+- **Known limits.** Number inputs (capital, amounts) use the browser's locale
+  separators (native input field); very wide tables scroll sideways rather than
+  squeezing columns; the page keeps Streamlit's centered layout.
+- Tests: 5 new (`tests/test_ui_readability.py`); Markowitz table tests read
+  weights in percentage points.
+
 ## 2026-12-06 — Fast downloads, optional charts
 
 - Catalog tab: **Show charts and detailed information after download**, off by

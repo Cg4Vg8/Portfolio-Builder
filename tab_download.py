@@ -9,6 +9,7 @@ import pandas as pd
 import streamlit as st
 
 import cache_store as cs
+import ui
 from csv_import import (
     detect_csv_extras,
     import_history_csv,
@@ -54,9 +55,9 @@ def _catalog_block(start, end, period: str):
     import indices
     from ui import PICK_FILTERS, pick
     cat = catalog.with_status(start=start, end=end).rename(columns={"Type": "Asset class"})
-    g1, g2, _ = st.columns([1.4, 1, 2], vertical_alignment="bottom")
-    group = g1.selectbox("Market group", list(indices.INDICES), key="cat_group")
-    g2.button("Select entire index", key="btn_cat_group", on_click=_select_group,
+    g = ui.flow_row()
+    group = g.selectbox("Market group", list(indices.INDICES), key="cat_group", width=220)
+    g.button("Select entire index", key="btn_cat_group", on_click=_select_group,
               args=(group,))
     filters = tuple("Asset class" if f == "Type" else f for f in PICK_FILTERS)
     picked = pick(cat, "cat", filters=filters)
@@ -131,20 +132,20 @@ def render():
                           + (f" · {len(file_invalid)} not valid" if file_invalid else ""))
             # the file's tickers are simply appended to the typed text
             ticker_text = "\n".join([ticker_text] + file_tickers + file_invalid)
-        ck1, ck2, ck3 = st.columns([1.3, 1.1, 0.6], vertical_alignment="center")
-        want_ext = ck1.checkbox(
+        ck = ui.flow_row("medium")
+        want_ext = ck.checkbox(
             "Also download Adj Close & Dividends", value=True, key="single_ext",
             help="Base data are OHLCV. With this ticked, Adj Close (adjusted for "
                  "splits and dividends) and the Dividends paid are downloaded too, "
                  "and kept in the cache and updated from then on.",
         )
-        force = ck2.checkbox(
+        force = ck.checkbox(
             "Force refresh (ignore cache)", value=False, key="single_force",
             help="Off (default): the cache is used and only missing days are downloaded. "
                  "On: the whole history of these tickers is downloaded again (imported "
                  "CSVs excepted).")
-        load_clicked = ck3.button("Load", key="btn_single", type="primary",
-                                  width="stretch", disabled=start is None)
+        load_clicked = ck.button("Load", key="btn_single", type="primary",
+                                 width="content", disabled=start is None)
     cat_load = st.session_state.pop("_cat_load", None)
     if cat_load:
         load_clicked, ticker_text = True, " ".join(cat_load)
@@ -220,11 +221,10 @@ def _compact_summary(results: list, failed: list, seconds):
     if not results and not failed:
         return
     already = sum(1 for _, src in results if src == "cache")
-    m = st.columns(4)
-    m[0].metric("Successfully downloaded", len(results) - already)
-    m[1].metric("Already available", already)
-    m[2].metric("Failed downloads", len(failed))
-    m[3].metric("Total execution time", f"{seconds:.1f} s" if seconds is not None else "—")
+    ui.metric_row([("Successfully downloaded", len(results) - already),
+                   ("Already available", already),
+                   ("Failed downloads", len(failed)),
+                   ("Total execution time", f"{seconds:.1f} s" if seconds is not None else "—")])
     if failed:
         st.caption(" · ".join(f"**{t}**: {why}" for t, why in failed))
 

@@ -278,7 +278,7 @@ def test_force_refresh_is_off_and_next_to_the_extras_checkbox(app):
     assert box.value is False and box.label == "Force refresh (ignore cache)"
     src = src_of("tab_download")
     assert "c_txt, c_csv = st.columns(2" in src                 # tickers left, CSV right
-    assert "force = ck2.checkbox(" in src and "want_ext = ck1.checkbox(" in src
+    assert "force = ck.checkbox(" in src and "want_ext = ck.checkbox(" in src  # one flow row
 
 
 def _cache_table(at):

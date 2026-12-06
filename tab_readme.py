@@ -8,18 +8,24 @@ PORTFOLIO OPTIMIZER
 ├── 🔎 CATALOG
 │   ├── Asset catalog (metadata only, nothing downloaded to browse it)
 │   │   ├── Market group · Select whole index
-│   │   ├── Search · filters: index, country, sector, currency, asset class, cache status
+│   │   ├── Search · filters: index, country, sector, currency,
+│   │   │   asset class, cache status
 │   │   ├── Status: Not downloaded · Available in shared storage · In my cache
 │   │   │   · Partially available · Stale · Update failed
 │   │   ├── Table with a Select tick (kept across filters)
-│   │   ├── Select all filtered · Clear selection · N selected · network requests
-│   │   ├── Historical coverage: 1 · 3 · 5 · 10 (default) · 20 years · Full history
+│   │   ├── Select all filtered · Clear selection · N selected
+│   │   │   · network requests
+│   │   ├── Historical coverage: 1 · 3 · 5 · 10 (default) · 20 years
+│   │   │   · Full history
 │   │   │   · Custom date range (start and end)
-│   │   ├── ☐ Show charts and detailed information after download (off by default)
+│   │   ├── ☐ Show charts and detailed information after download
+│   │   │   (off by default)
 │   │   └── Add to my cache · ⭐ Add to watchlist
 │   ├── Add custom ticker(s): typed and/or a CSV list (one per row) · Load
-│   │   ├── Off: progress bar, then downloaded · already available · failed · time
-│   │   └── On: last-day table; per ticker chart, dividends, history (when opened)
+│   │   ├── Off: progress bar, then downloaded · already available
+│   │   │   · failed · time
+│   │   └── On: last-day table; per ticker chart, dividends, history
+│   │       (built when opened)
 │   ├── Name, type, currency, sector (checked vs Yahoo)
 │   └── Not on Yahoo Finance? Import CSV histories (private to you)
 │
@@ -28,7 +34,8 @@ PORTFOLIO OPTIMIZER
 │   │   · storage (mine) · storage (on the server)
 │   ├── Search · Reset · Sort (several levels) · Show only · Filter by column
 │   ├── Table (tick rows · Select all filtered · Clear selection)
-│   │   · category, coverage, stored range, freshness, last update, auto update
+│   │   · category, coverage, stored range, freshness, last update,
+│   │     auto update
 │   ├── ⬇️ Ticker list: CSV, one column (tickers shown)
 │   ├── ✏️ My labels: name, type, currency and sector
 │   ├── Actions on the selected rows
@@ -42,7 +49,8 @@ PORTFOLIO OPTIMIZER
 │
 ├── ⭐ WATCHLISTS
 │   ├── A. Select a watchlist (or ➕ New watchlist…)
-│   ├── B. Assets: one table of the catalog (ticker · name · currency · cache)
+│   ├── B. Assets: one table of the catalog
+│   │   (ticker · name · currency · cache)
 │   ├── C. 💾 Save · ✏️ Rename · 🗑️ Delete · ⬇️ Download missing data
 │   │   · 📊 Open in Markowitz
 │   └── ⇅ Import / export (JSON · CSV)
@@ -53,10 +61,12 @@ PORTFOLIO OPTIMIZER
 │   │   ├── Investment Universe (empty by default)
 │   │   │   ├── Asset selection: Manual · Saved watchlist · Market group
 │   │   │   │   · Saved portfolio
-│   │   │   ├── Missing data: ⬇️ Download missing data · Use the available ones only
+│   │   │   ├── Missing data: ⬇️ Download missing data
+│   │   │   │   · Use the available ones only
 │   │   │   ├── Table of the cached titles (filters keep the selection)
 │   │   │   ├── Save as watchlist
-│   │   │   └── Available · selected · missing · eligible · excluded (with the reason)
+│   │   │   └── Available · selected · missing · eligible
+│   │   │       · excluded (with the reason)
 │   │   ├── Risk-free rate: cached series (default for the currency) or Custom
 │   │   └── ▶ Calculate frontier (disabled, with the reason, until it can run)
 │   ├── Data and method (collapsible)
@@ -68,7 +78,8 @@ PORTFOLIO OPTIMIZER
 │   │   ├── Risk–return chart: titles · efficient branch · r_f
 │   │   │   · capital market line · global minimum variance
 │   │   │   · max Sharpe (optimal) · selected portfolio
-│   │   ├── Target annual return: bar + typed value (on the CML, starts at max Sharpe)
+│   │   ├── Target annual return: bar + typed value
+│   │   │   (on the CML, starts at max Sharpe)
 │   │   ├── Target annual volatility: bar + typed value (all four in step)
 │   │   └── ↺ Optimal portfolio (max Sharpe)
 │   ├── Selected portfolio
@@ -84,11 +95,13 @@ PORTFOLIO OPTIMIZER
 │
 ├── 💼 SAVED PORTFOLIOS
 │   ├── For each saved portfolio (read only when its panel is opened)
-│   │   ├── Original saved results: return · volatility · Sharpe · period · table
+│   │   ├── Original saved results: return · volatility · Sharpe
+│   │   │   · period · table
 │   │   ├── ⬇️ Table (CSV) · ⬇️ Portfolio (JSON)
 │   │   ├── 🔁 Recalculate using current data (opens the Markowitz tab)
 │   │   └── 🗑️ Delete
-│   └── ⇅ Import / export: all portfolios (JSON) · import one or more JSON files
+│   └── ⇅ Import / export: all portfolios (JSON)
+│       · import one or more JSON files
 │
 └── 📖 README
     ├── 1. Map of the app (this tree)
@@ -121,7 +134,7 @@ def render():
     )
     st.subheader("🗺️ Map of the app", anchor="readme-map")
     st.caption("Every tab and its sections, top to bottom. Details in the sections below.")
-    st.code(APP_MAP, language=None)
+    st.code(APP_MAP, language=None, wrap_lines=True)   # narrow screens: wrapped
     st.divider()
 
     st.subheader("🔎 Catalog — how it works", anchor="readme-download")
@@ -216,22 +229,23 @@ matter**. Names are case-insensitive:
     st.markdown("**1. Construction.** The series is built backward from $T$, "
                 "where it equals the closing price, $AP'_T = P_T$. For "
                 "$t = T-1, \\dots, 0$:")
-    st.latex(r"AP'_t \;=\; P_t \cdot \prod_{\tau=t}^{T}\left(1 - \frac{D_{\tau+1}}{P_\tau}\right),"
-             r"\qquad D_{T+1} = 0")
+    st.latex(r"\begin{gathered}AP'_t \;=\; P_t \cdot \prod_{\tau=t}^{T}"
+             r"\left(1 - \frac{D_{\tau+1}}{P_\tau}\right), \\ D_{T+1} = 0\end{gathered}")
     st.markdown("Each dividend multiplies **all earlier prices** by a factor "
                 "$\\left(1 - D_{\\tau+1}/P_\\tau\\right) < 1$, hence")
-    st.latex(r"AP'_t \;\le\; P_t \quad \forall t, \qquad AP'_t = P_t "
-             r"\;\text{ after the last dividend date}")
+    st.latex(r"\begin{gathered}AP'_t \;\le\; P_t \quad \forall t, \\ AP'_t = P_t "
+             r"\\ \text{after the last dividend date}\end{gathered}")
     st.markdown("**2. Returns.** With $r^P_t = P_t / P_{t-1} - 1$ the linear "
                 "return on the closing price, the linear return on the "
                 "backward-adjusted price includes the dividend:")
-    st.latex(r"r^{AP'}_t \;=\; \frac{AP'_t}{AP'_{t-1}} - 1 "
-             r"\;=\; \frac{P_t}{P_{t-1} - D_t} - 1 "
-             r"\;=\; \frac{P_t - P_{t-1} + D_t}{P_{t-1} - D_t}")
+    st.latex(r"\begin{aligned}r^{AP'}_t &= \frac{AP'_t}{AP'_{t-1}} - 1 "
+             r"\\ &= \frac{P_t}{P_{t-1} - D_t} - 1 "
+             r"\\ &= \frac{P_t - P_{t-1} + D_t}{P_{t-1} - D_t}\end{aligned}")
     st.markdown("which is very close to the return on the **forward-adjusted** "
                 "price $AP_t = P_t \\prod_{\\tau=0}^{t}\\left(1 + D_\\tau / P_\\tau\\right)$, "
                 "i.e. the closing-price return plus the dividend yield $D_t / P_{t-1}$:")
-    st.latex(r"r^{AP}_t \;=\; r^P_t + \frac{D_t}{P_{t-1}} \;=\; \frac{P_t - P_{t-1} + D_t}{P_{t-1}}")
+    st.latex(r"\begin{aligned}r^{AP}_t &= r^P_t + \frac{D_t}{P_{t-1}} "
+             r"\\ &= \frac{P_t - P_{t-1} + D_t}{P_{t-1}}\end{aligned}")
     st.markdown(
         r"""
 **In practice**
@@ -437,22 +451,27 @@ Moving the target only picks a point already computed.
                 "volatility is the square root of the variance.")
     st.latex(r"r_{i,t} = \frac{P_{i,t}}{P_{i,t-1}} - 1")
     st.latex(r"\mu_i = 252\cdot\frac{1}{T}\sum_{t=1}^{T} r_{i,t}")
-    st.latex(r"\Sigma_{ij} = 252\cdot\frac{1}{T-1}\sum_{t=1}^{T}"
-             r"(r_{i,t}-\bar r_i)(r_{j,t}-\bar r_j)")
-    st.latex(r"\mu_p = w^\top\mu \qquad \sigma_p^2 = w^\top\Sigma w \qquad "
-             r"\sigma_p = \sqrt{w^\top\Sigma w}")
+    st.latex(r"\begin{gathered}\Sigma_{ij} = 252\cdot\frac{1}{T-1}\sum_{t=1}^{T}"
+             r"\\ (r_{i,t}-\bar r_i)(r_{j,t}-\bar r_j)\end{gathered}")
+    st.latex(r"\begin{gathered}\mu_p = w^\top\mu \qquad \sigma_p^2 = w^\top\Sigma w "
+             r"\\ \sigma_p = \sqrt{w^\top\Sigma w}\end{gathered}")
     st.latex(r"SR_p = \frac{\mu_p - r_f}{\sigma_p}")
-    st.latex(r"\text{GMV:}\quad \min_w\ w^\top\Sigma w \quad \text{s.t.}\quad "
-             r"\sum_i w_i = 1,\ w_i \ge 0")
-    st.latex(r"\text{Target } m:\quad \text{the same and } w^\top\mu = m,"
-             r"\qquad m \in [\mu_{GMV},\ \max_i \mu_i]")
-    st.latex(r"\text{Max Sharpe:}\quad \max_w \frac{w^\top\mu - r_f}{\sqrt{w^\top\Sigma w}}"
-             r"\quad \text{s.t.}\quad \sum_i w_i = 1,\ w_i \ge 0")
-    st.latex(r"\iff\quad \min_y\ y^\top\Sigma y \quad \text{s.t.}\quad "
-             r"(\mu - r_f 1)^\top y = 1,\ y \ge 0, \qquad w = \frac{y}{1^\top y}")
-    st.latex(r"\text{Capital market line:}\quad \mu = r_f + SR^{*}\,\sigma")
-    st.latex(r"\text{On it:}\quad w = \alpha\,w^{*},\quad \text{cash} = 1 - \alpha,\quad "
-             r"\mu_p = r_f + \alpha\,(\mu^{*} - r_f),\quad \sigma_p = \alpha\,\sigma^{*}")
+    st.latex(r"\begin{gathered}\text{GMV:}\quad \min_w\ w^\top\Sigma w "
+             r"\\ \text{s.t.}\quad \sum_i w_i = 1,\ w_i \ge 0\end{gathered}")
+    st.latex(r"\begin{gathered}\text{Target } m:\quad \text{the same and} "
+             r"\\ w^\top\mu = m, \\ m \in [\mu_{GMV},\ \max_i \mu_i]\end{gathered}")
+    st.latex(r"\begin{gathered}\text{Max Sharpe:}\quad "
+             r"\max_w \frac{w^\top\mu - r_f}{\sqrt{w^\top\Sigma w}}"
+             r"\\ \text{s.t.}\quad \sum_i w_i = 1,\ w_i \ge 0\end{gathered}")
+    st.latex(r"\begin{gathered}\iff\quad \min_y\ y^\top\Sigma y "
+             r"\\ \text{s.t.}\quad (\mu - r_f 1)^\top y = 1,\ y \ge 0, "
+             r"\\ w = \frac{y}{1^\top y}\end{gathered}")
+    st.latex(r"\begin{gathered}\text{Capital market line:} \\ "
+             r"\mu = r_f + SR^{*}\,\sigma\end{gathered}")
+    st.latex(r"\begin{gathered}\text{On it:}\quad w = \alpha\,w^{*}, \\ "
+             r"\text{cash} = 1 - \alpha, \\ "
+             r"\mu_p = r_f + \alpha\,(\mu^{*} - r_f), \\ \sigma_p = \alpha\,\sigma^{*}"
+             r"\end{gathered}")
     st.markdown(
         """
 - **Selected portfolio**: it moves along the capital market line — α in the
@@ -488,33 +507,36 @@ Moving the target only picks a point already computed.
                 r"`cBASE=X`, e.g. `USDEUR=X`; else the inverse or a cross through USD), taken "
                 r"from the cache as of each date (latest past value, at most 7 days old), so "
                 r"the return includes the exchange-rate return:")
-    st.latex(r"P^{base}_{i,t} = P_{i,t}\,X_t \quad\Longrightarrow\quad "
-             r"1 + r^{base}_{i,t} = (1 + r_{i,t})(1 + r^{X}_{t})")
+    st.latex(r"\begin{gathered}P^{base}_{i,t} = P_{i,t}\,X_t \\ \Downarrow \\ "
+             r"1 + r^{base}_{i,t} = (1 + r_{i,t})(1 + r^{X}_{t})\end{gathered}")
     st.markdown("A title with an unknown currency or without the exchange rate in the cache "
                 "stops the calculation, with the symbol to download.")
     st.markdown(r"**Estimates.** With the $T \times n$ panel $R$ of daily returns, "
                 r"annualised once (×252), as decimals:")
-    st.latex(r"\mu = 252\cdot\frac{R^\top 1_T}{T}, \qquad "
-             r"\Sigma = 252\cdot\frac{Y^\top Y}{T-1},\quad Y = R - 1_T\,\bar r^\top")
+    st.latex(r"\begin{gathered}\mu = 252\cdot\frac{R^\top 1_T}{T}, \\ "
+             r"\Sigma = 252\cdot\frac{Y^\top Y}{T-1}, \\ Y = R - 1_T\,\bar r^\top"
+             r"\end{gathered}")
     st.markdown("The expected return $\\mu_i$ is **estimated** from the historical mean of "
                 "daily returns — an estimate from the past, not a forecast. For weights $w$:")
-    st.latex(r"\mu_p = w^\top\mu \quad\text{(estimated return)}, \qquad "
-             r"\sigma_p^2 = w^\top\Sigma w \quad\text{(variance)}, \qquad "
-             r"\sigma_p = \sqrt{w^\top\Sigma w} \quad\text{(volatility)}")
+    st.latex(r"\begin{gathered}\mu_p = w^\top\mu \quad\text{(estimated return)}, \\ "
+             r"\sigma_p^2 = w^\top\Sigma w \quad\text{(variance)}, \\ "
+             r"\sigma_p = \sqrt{w^\top\Sigma w} \quad\text{(volatility)}\end{gathered}")
     st.markdown("**The frontier.** First the global minimum-variance portfolio (GMV); then, "
                 r"for targets $m$ from $\mu_{GMV}$ to $\max_i \mu_i$ (the highest return a "
                 "long-only, fully invested portfolio can reach):")
-    st.latex(r"\min_w\ w^\top\Sigma w \quad\text{s.t.}\quad \sum_i w_i = 1,\quad w_i \ge 0"
-             r"\qquad\text{and, for a target, }\ w^\top\mu = m")
+    st.latex(r"\begin{gathered}\min_w\ w^\top\Sigma w \\ "
+             r"\text{s.t.}\quad \sum_i w_i = 1,\quad w_i \ge 0 \\ "
+             r"\text{and, for a target, }\ w^\top\mu = m\end{gathered}")
     st.markdown(r"**The optimal portfolio.** With the risk-free rate $r_f$ (converted to "
                 r"the scale of $\mu$: $((1 + r_{eff})^{1/252} - 1)\times 252$) the optimal "
                 "portfolio maximises the Sharpe ratio. It is computed exactly through an "
                 "equivalent convex problem, and the capital market line joins $r_f$ to it:")
-    st.latex(r"\max_w \frac{w^\top\mu - r_f}{\sqrt{w^\top\Sigma w}}\ \text{s.t.}\ "
-             r"\sum_i w_i = 1,\ w_i \ge 0 \iff \min_y\ y^\top\Sigma y\ \text{s.t.}\ "
-             r"(\mu - r_f 1)^\top y = 1,\ y \ge 0,\quad w = \frac{y}{1^\top y}")
-    st.latex(r"\mu = r_f + SR^{*}\,\sigma \qquad SR^{*} = "
-             r"\frac{\mu_{p^*} - r_f}{\sigma_{p^*}}")
+    st.latex(r"\begin{gathered}\max_w \frac{w^\top\mu - r_f}{\sqrt{w^\top\Sigma w}} \\ "
+             r"\text{s.t.}\ \sum_i w_i = 1,\ w_i \ge 0 \\ "
+             r"\iff \min_y\ y^\top\Sigma y \\ \text{s.t.}\ "
+             r"(\mu - r_f 1)^\top y = 1,\ y \ge 0, \\ w = \frac{y}{1^\top y}\end{gathered}")
+    st.latex(r"\begin{gathered}\mu = r_f + SR^{*}\,\sigma \\ SR^{*} = "
+             r"\frac{\mu_{p^*} - r_f}{\sigma_{p^*}}\end{gathered}")
     st.markdown("It exists only when some title has an estimated return above $r_f$; "
                 "otherwise the page says so and shows the frontier alone.")
     st.markdown(

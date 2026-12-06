@@ -8,7 +8,7 @@ import streamlit as st
 
 import cache_store as cs
 import watchlists as wl
-from ui import NEW_WATCHLIST, pick, set_selection
+from ui import NEW_WATCHLIST, flow_row, pick, set_selection
 
 
 def _goto(name):
@@ -112,14 +112,14 @@ def render(markowitz_label: str):
     missing = wl.missing(sel)
 
     # C. actions
-    a = st.columns(5)
-    if a[0].button("💾 Save", key="btn_wl_save", type="primary", disabled=not changed,
-                   width="stretch"):
+    a = flow_row()
+    if a.button("💾 Save", key="btn_wl_save", type="primary", disabled=not changed,
+                   width="content"):
         keep = set(sel)
         wl.save(name, [t for t in tickers if t in keep] + [t for t in sel if t not in tickers])
         st.session_state["wl_msg"] = f"'{name}' saved ({len(sel)} assets)."
         st.rerun()
-    with a[1].popover("✏️ Rename", width="stretch"):
+    with a.popover("✏️ Rename", width="content"):
         other = st.text_input("New name", key="wl_other")
         if st.button("Rename", key="btn_wl_rename", disabled=not other.strip()):
             try:
@@ -127,19 +127,19 @@ def render(markowitz_label: str):
                 st.rerun()
             except ValueError as e:
                 st.error(str(e))
-    with a[2].popover("🗑️ Delete", width="stretch"):
+    with a.popover("🗑️ Delete", width="content"):
         st.write(f"Delete '{name}'? No price history is removed.")
         if st.button("Delete", key="btn_wl_del", type="primary"):
             wl.delete(name)
             _goto(None)
             st.rerun()
-    if a[3].button(f"⬇️ Download missing data ({len(missing)})", key="btn_wl_missing",
-                   disabled=not missing, width="stretch",
+    if a.button(f"⬇️ Download missing data ({len(missing)})", key="btn_wl_missing",
+                   disabled=not missing, width="content",
                    help=f"Downloads only the assets not in your cache ({cs.DEFAULT_PERIOD})."):
         _download_missing(missing)
         st.rerun()
-    if a[4].button(f"📊 Open in Markowitz ({len(sel)})", key="btn_wl_to_mk",
-                   disabled=not sel, width="stretch",
+    if a.button(f"📊 Open in Markowitz ({len(sel)})", key="btn_wl_to_mk",
+                   disabled=not sel, width="content",
                    help="Sets the Investment Universe to these assets (missing ones are "
                         "listed there, to download or leave out). The watchlist is not "
                         "changed by edits made there."):

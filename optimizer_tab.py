@@ -24,7 +24,7 @@ import streamlit as st
 import frontier as fr
 from cache_store import cached_tickers, display_name
 from fx import BASE_CURRENCIES
-from ui import show_df
+from ui import metric_row, money_col, pct_col, show_df
 
 TAB_TITLE = "Markowitz optimization"
 DEFAULT_YEARS = 5
@@ -593,10 +593,12 @@ def frontier_chart(front: fr.Frontier, k: int, names: dict, sel=None, x_dom=None
     """x_dom / y_dom: zoomed axis ranges (decimals); marks outside are clipped."""
     import altair as alt
 
-    from charts import _white
+    from charts import _white, halo_text
     titles, line, marks, cml = chart_frames(front, k, names, sel)
     color = alt.Color("Kind:N", scale=alt.Scale(domain=KINDS, range=COLORS),
-                      legend=alt.Legend(title=None, orient="bottom", columns=4))
+                      legend=alt.Legend(title=None, orient="bottom", columns=alt.ExprRef(
+                          # as many columns as the chart width holds (phones: 1-2)
+                          "width >= 560 ? 4 : (width >= 260 ? 2 : 1)")))
     xs = (alt.Scale(domain=list(x_dom), nice=False) if x_dom
           else alt.Scale(zero=True, nice=True))
     ys = alt.Scale(domain=list(y_dom), nice=False) if y_dom else alt.Scale(zero=False, nice=True)
@@ -623,10 +625,11 @@ def frontier_chart(front: fr.Frontier, k: int, names: dict, sel=None, x_dom=None
             shape=alt.Shape("Kind:N", legend=None, scale=alt.Scale(
                 domain=list(SHAPES), range=list(SHAPES.values()))),
             tooltip=["Label:N", *tip]),
-        alt.Chart(marks).mark_text(align="left", dx=12, dy=-10, fontSize=12,
-                                   fontWeight="bold", clip=True).encode(
-            x=x, y=y, text="Label:N", color=color),
     ]
+    label = alt.Chart(marks).encode(x=x, y=y, text="Label:N")
+    under, over = halo_text(label, align="left", dx=12, dy=-10, fontSize=12,
+                            fontWeight="bold", clip=True)
+    layers += [under, over.encode(color=color)]
     return _white(alt.layer(*layers).properties(height=480))
 
 
@@ -698,11 +701,11 @@ def weights_table(p, names: dict, capital: float | None = None, prices=None,
 
 def table_config(tab: pd.DataFrame, whole: bool = True) -> dict:
     """Column formats of the selected-portfolio table (also used by the Saved tab)."""
-    cfg = {c: st.column_config.NumberColumn(format="%.2f")
-           for c in tab.columns if c.startswith(("Amount", "Actual amount", "Price"))}
-    cfg["Weight"] = st.column_config.NumberColumn(format="percent")
+    cfg = {c: money_col() for c in tab.columns
+           if c.startswith(("Amount", "Actual amount", "Price"))}
+    cfg["Weight"] = pct_col()
     if "Actual weight" in tab:
-        cfg["Actual weight"] = st.column_config.NumberColumn(format="percent")
+        cfg["Actual weight"] = pct_col()
     if "Shares" in tab:
         cfg["Shares"] = st.column_config.NumberColumn(format="%d" if whole else "%.4f")
     return cfg
@@ -1005,13 +1008,12 @@ def _results():
                 "gmv": "Global minimum-variance portfolio."}.get(
             kind, f"Minimum-variance portfolio with an estimated annual return of {p.ret:.4%}.")
     st.caption(what)
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Estimated annual return", f"{p.ret:.2%}")
-    c2.metric("Estimated annual volatility", f"{p.vol:.2%}",
-              help=f"Estimated annual variance σ² = {p.vol ** 2:.6f}.")
     sr = p.sharpe(rf) if rf is not None else float("nan")
-    c3.metric("Sharpe ratio", f"{sr:.2f}" if np.isfinite(sr) else "—",
-              help=f"(μp − r_f) / σp with r_f = {rf:.2%} p.a." if rf is not None else None)
+    metric_row([("Estimated annual return", f"{p.ret:.2%}"),
+                ("Estimated annual volatility", f"{p.vol:.2%}",
+                 f"Estimated annual variance σ² = {p.vol ** 2:.6f}."),
+                ("Sharpe ratio", f"{sr:.2f}" if np.isfinite(sr) else "—",
+                 f"(μp − r_f) / σp with r_f = {rf:.2%} p.a." if rf is not None else None)])
     base = res["panel"].base
     a1, a2 = st.columns([1, 1])
     capital = a1.number_input(f"Capital ({base})", min_value=1.0, value=10_000.0,
@@ -1113,11 +1115,10 @@ def _var_block(res: dict, p, capital: float):
         st.warning(str(e))
         return
     lbl = "1-day" if h == 1 else f"{h}-day"
-    m = st.columns(4)
-    m[0].metric(f"VaR ({conf}, {lbl})", f"{v.var:.2%}")
-    m[1].metric(f"CVaR ({conf}, {lbl})", f"{v.cvar:.2%}")
-    m[2].metric(f"VaR amount ({base})", f"{v.var * capital:,.2f}")
-    m[3].metric(f"CVaR amount ({base})", f"{v.cvar * capital:,.2f}")
+    metric_row([(f"VaR ({conf}, {lbl})", f"{v.var:.2%}"),
+                (f"CVaR ({conf}, {lbl})", f"{v.cvar:.2%}")])
+    metric_row([(f"VaR amount ({base})", f"{v.var * capital:,.2f}"),
+                (f"CVaR amount ({base})", f"{v.cvar * capital:,.2f}")])
     for n in v.notes:
         st.warning(n)
     show(var_histogram(v.returns, v.threshold, lbl))
@@ -1160,8 +1161,8 @@ def _method(res: dict):
                                                                              np.nan)})
         st.write("**Estimated return and volatility per title**")
         show_df(per, hide_index=True, width="stretch", column_config={
-            **{c: st.column_config.NumberColumn(format="percent")
-               for c in ("Estimated annual return", "Estimated annual volatility")},
+            **{c: pct_col() for c in ("Estimated annual return",
+                                      "Estimated annual volatility")},
             "Sharpe ratio": st.column_config.NumberColumn(format="%.2f")})
         st.write("**Annualised covariance matrix Σ**")
         show_df(front.sigma, width="stretch", column_config={

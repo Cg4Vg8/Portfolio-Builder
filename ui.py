@@ -19,6 +19,68 @@ FAIL_REASONS = {
 }
 
 
+# --- readable layout and number formats, shared by every tab --------------------------
+# Tables use fixed English formats (not the browser locale), like the metrics:
+# 1,234.56 for amounts and prices, 12.34% for returns, volatilities and weights.
+PCT = "%.2f%%"              # a column in this format is shown ×100 (see show_df)
+MONEY = "accounting"        # thousands separators, 2 decimals; negatives in parentheses
+DATE_FMT, TIME_FMT = "%Y-%m-%d", "%Y-%m-%d %H:%M"
+
+
+# Streamlit cuts metric values, metric and widget labels and button labels with
+# "…" when they are wider than their column: here they wrap onto the next line
+# instead (same font size). Captions are drawn at 60% opacity, 3.9:1 on the light
+# theme (below the 4.5:1 of WCAG AA): 80% gives 7.2:1 there (10:1 on the dark
+# theme, measured) and still reads as secondary text. The only CSS of the app, with the hidden "200MB per file" hint
+# under the file uploaders.
+_WRAP = ", ".join(f'[data-testid="{t}"] [data-testid="stMarkdownContainer"]{p}'
+                  for t in ("stMetricValue", "stMetricLabel", "stWidgetLabel")
+                  for p in ("", " p")) + ', button [data-testid="stMarkdownContainer"], '     'button [data-testid="stMarkdownContainer"] p'
+STYLE = (f"<style>{_WRAP}{{white-space:normal;overflow:visible;text-overflow:clip;"
+         "overflow-wrap:break-word}"
+         "[data-testid='stCaptionContainer']{opacity:.8}"
+         "[data-testid='stFileUploaderDropzoneInstructions']{display:none}</style>")
+
+
+def apply_styles():
+    """The app's few style rules (once per run, before any element)."""
+    st.markdown(STYLE, unsafe_allow_html=True)
+
+
+def pct_col(**kw):
+    """A table column of decimals (0.1234) shown as a percentage (12.34%)."""
+    return st.column_config.NumberColumn(format=PCT, **kw)
+
+
+def money_col(**kw):
+    """A table column of amounts or prices (1,234.56)."""
+    return st.column_config.NumberColumn(format=MONEY, **kw)
+
+
+def flow_row(gap: str = "small"):
+    """A row of metrics or buttons that wraps onto the next line when the width
+    is short, instead of cutting values or labels (use width="content")."""
+    return st.container(horizontal=True, gap=gap, vertical_alignment="bottom")
+
+
+def metric_row(items, gap: str = "medium"):
+    """Metrics side by side, wrapping when the width is short: a value is never
+    cut. items: (label, value) or (label, value, help)."""
+    row = flow_row(gap)
+    for it in items:
+        label, value, hlp = (*it, None)[:3]
+        row.metric(label, value, help=hlp, width="stretch")
+    return row
+
+
+def fmt_time(ts) -> str:
+    """A timestamp as YYYY-MM-DD HH:MM ("—" if missing); the time zone, when
+    needed, goes in the label."""
+    if ts is None or ts == "" or (not isinstance(ts, str) and pd.isna(ts)):
+        return "—"
+    return pd.Timestamp(ts).strftime(TIME_FMT)
+
+
 def fail_reason(ticker: str) -> str:
     """Human-readable reason why `ticker` could not be downloaded."""
     kind, detail = cs.fetch_error(ticker)
@@ -87,8 +149,7 @@ def render_download_summary(loaded: list, failed: list, extended: bool, key: str
     st.write("#### Last trading day")
     show_df(
         pd.DataFrame(rows).set_index("Ticker"), width="stretch",
-        column_config={c: st.column_config.NumberColumn(format="%.2f")
-                       for c in ("Open", "High", "Low", "Close", "Adj Close")},
+        column_config={c: money_col() for c in ("Open", "High", "Low", "Close", "Adj Close")},
     )
     for t, df, src in loaded:                  # charts built only when opened
         exp = st.expander(f"Detail {t}", key=f"{key}_det_{t}", on_change="rerun")
@@ -135,7 +196,7 @@ def autofit_columns(df: pd.DataFrame, config: dict | None = None, index: bool = 
         elif pd.api.types.is_float_dtype(values):
             vals = pd.Series(values).dropna()
             # the longest formatted value is the largest or the smallest one
-            n = max(len(f"{vals.max():,.2f}"), len(f"{vals.min():,.2f}")) if len(vals) else 4
+            n = max(len(f"{vals.max():,.2f}"), len(f"{vals.min():,.2f}")) + 2 if len(vals)                 else 4                                          # + sign / % / parentheses
         else:
             n = max([len(str(v)) for v in values if v is not None and v == v] or [0])
         px = int(min(max(n, len(str(header))) * 8 + 32, 420))
@@ -159,8 +220,25 @@ def _autofit_kwargs(data, kw: dict) -> dict:
     return kw
 
 
+def _percent_view(data, kw: dict):
+    """Columns configured as percentages (PCT) shown ×100, on a copy (the data
+    the caller exports or saves is unchanged)."""
+    cfg = kw.get("column_config") or {}
+    cols = [c for c, v in cfg.items() if isinstance(v, dict)
+            and (v.get("type_config") or {}).get("format") == PCT]
+    if not cols or not isinstance(data, pd.DataFrame):
+        return data
+    data = data.copy()
+    for c in cols:
+        if c in data.columns:
+            data[c] = pd.to_numeric(data[c], errors="coerce") * 100
+    return data
+
+
 def show_df(data, **kw):
-    """st.dataframe with every column autofitted to its content."""
+    """st.dataframe with every column autofitted to its content (wide tables
+    scroll sideways: no column is squeezed or cut)."""
+    data = _percent_view(data, kw)
     return st.dataframe(data, **_autofit_kwargs(data, kw))
 
 
@@ -276,16 +354,13 @@ def show_ticker(ticker: str, df: pd.DataFrame, source: str,
         st.caption(" · ".join(_desc))
     show_euro_note([ticker])
 
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Open", f"{last_row['Open']:.2f}")
-    c2.metric("High", f"{last_row['High']:.2f}")
-    c3.metric("Low", f"{last_row['Low']:.2f}")
-    c4, c5, c6 = st.columns(3)
-    c4.metric("Close", f"{last_row['Close']:.2f}")
-    c5.metric("Volume", fmt_volume(last_row["Volume"]))
+    metric_row([("Open", f"{last_row['Open']:,.2f}"), ("High", f"{last_row['High']:,.2f}"),
+                ("Low", f"{last_row['Low']:,.2f}")])
+    metric_row([("Close", f"{last_row['Close']:,.2f}"), ("Volume", fmt_volume(last_row["Volume"])),
+                *([("Adj Close", f"{last_row['Adj Close']:,.2f}",
+                    "Close adjusted for splits and dividends (total return).")]
+                  if show_ext else [])])
     if show_ext:
-        c6.metric("Adj Close", f"{last_row['Adj Close']:.2f}",
-                  help="Close adjusted for splits and dividends (total return).")
         last_year = df.loc[df.index > last_date - pd.DateOffset(years=1), "Dividends"]
         st.caption(
             f"Dividends in the last 12 months: **{last_year.sum():.2f}** "
@@ -384,11 +459,11 @@ def pick_table(view: pd.DataFrame, df: pd.DataFrame, key: str, height: int = 300
     ss = st.session_state
     sel = selection(key)
     sel &= set(df["Ticker"])                             # rows that no longer exist
-    b1, b2, b3 = st.columns([1.2, 1, 2.4], vertical_alignment="center")
-    b1.button(f"Select all filtered ({len(view)})", key=f"btn_{key}_all",
+    b = flow_row()
+    b.button(f"Select all filtered ({len(view)})", key=f"btn_{key}_all",
               disabled=view.empty, on_click=_add_selection,
               args=(key, list(view["Ticker"])))
-    b2.button("Clear selection", key=f"btn_{key}_clear", disabled=not sel,
+    b.button("Clear selection", key=f"btn_{key}_clear", disabled=not sel,
               on_click=set_selection, args=(key, []))
     shown = view if columns is None else view[[c for c in columns if c in view.columns]]
     shown = shown.assign(Select=view["Ticker"].isin(sel))
@@ -401,7 +476,7 @@ def pick_table(view: pd.DataFrame, df: pd.DataFrame, key: str, height: int = 300
                         column_config=autofit_columns(shown, index=False, config=cfg))
     for t, on in zip(ed["Ticker"], ed["Select"]):        # edits of the visible rows only
         (sel.add if on else sel.discard)(t)
-    b3.caption(f"**{len(sel)}** {label} · {len(view)} of {len(df)} shown")
+    b.caption(f"**{len(sel)}** {label} · {len(view)} of {len(df)} shown")
     order = {t: i for i, t in enumerate(df["Ticker"])}
     return sorted(sel, key=lambda t: order.get(t, len(order)))
 
@@ -409,11 +484,11 @@ def pick_table(view: pd.DataFrame, df: pd.DataFrame, key: str, height: int = 300
 NEW_WATCHLIST = "➕ New watchlist…"
 
 
-def add_to_watchlist(tickers: list, key: str):
+def add_to_watchlist(tickers: list, key: str, width="stretch"):
     """⭐ Add to watchlist: an existing watchlist or a new one, in one popover."""
     import watchlists as wl
     with st.popover(f"⭐ Add to watchlist ({len(tickers)})", disabled=not tickers,
-                    width="stretch"):
+                    width=width):
         names = wl.names()
         target = st.selectbox("Watchlist", [NEW_WATCHLIST] + names, key=f"{key}_wl_target")
         new = (st.text_input("Name of the new watchlist", key=f"{key}_wl_new")

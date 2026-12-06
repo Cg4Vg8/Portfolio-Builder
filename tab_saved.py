@@ -8,7 +8,7 @@ import streamlit as st
 
 import analyses
 import optimizer_tab
-from ui import show_df
+from ui import flow_row, fmt_time, metric_row, show_df
 
 
 def _num(data, key, fmt):              # files from older versions may lack a field
@@ -24,10 +24,9 @@ def _show(stem: str, markowitz_label: str):
         return
     title = data.get("name", stem)
     st.markdown(f"**Original saved results** — {data.get('objective', '-')}")
-    m = st.columns(3)
-    m[0].metric("Expected return", _num(data, "expected_return", "{:.2%}"))
-    m[1].metric("Volatility", _num(data, "volatility", "{:.2%}"))
-    m[2].metric("Sharpe", _num(data, "sharpe", "{:.2f}"))
+    metric_row([("Expected return", _num(data, "expected_return", "{:.2%}")),
+                ("Volatility", _num(data, "volatility", "{:.2%}")),
+                ("Sharpe", _num(data, "sharpe", "{:.2f}"))])
     per = data.get("effective_period")
     s = data.get("settings") or {}
     st.caption(
@@ -53,15 +52,15 @@ def _show(stem: str, markowitz_label: str):
                "them. *Recalculate* opens the Markowitz tab with the same settings and "
                "computes the frontier again on the current data — the numbers can differ "
                "if prices were updated or corrected (exact reproduction is not guaranteed).")
-    c = st.columns(4)
-    c[0].download_button("⬇️ Table (CSV)", data=table.to_csv(index=False).encode("utf-8"),
+    c = flow_row()
+    c.download_button("⬇️ Table (CSV)", data=table.to_csv(index=False).encode("utf-8"),
                          file_name=f"{stem}.csv", mime="text/csv", key=f"dl_{stem}",
-                         width="stretch")
-    c[1].download_button("⬇️ Portfolio (JSON)", data=analyses.export_json([stem]),
+                         width="content")
+    c.download_button("⬇️ Portfolio (JSON)", data=analyses.export_json([stem]),
                          file_name=f"{stem}.json", mime="application/json",
-                         key=f"dl_json_{stem}", width="stretch")
-    if c[2].button("🔁 Recalculate using current data", key=f"btn_load_{stem}",
-                   disabled=not data.get("settings"), width="stretch",
+                         key=f"dl_json_{stem}", width="content")
+    if c.button("🔁 Recalculate using current data", key=f"btn_load_{stem}",
+                   disabled=not data.get("settings"), width="content",
                    help="Opens the Markowitz tab with the saved assets, period, currency, "
                         "risk-free choice and limits, and recalculates; the saved point is "
                         "selected again. This file is not changed."):
@@ -71,7 +70,7 @@ def _show(stem: str, markowitz_label: str):
                        if data.get("kind") == "frontier" else {})}
         st.session_state["_goto_tab"] = markowitz_label
         st.rerun()
-    with c[3].popover("🗑️ Delete", width="stretch"):
+    with c.popover("🗑️ Delete", width="content"):
         st.write(f"Delete '{title}'?")
         if st.button("Delete", key=f"btn_del_{stem}", type="primary"):
             analyses.delete_allocation(stem)
@@ -119,8 +118,9 @@ def render(markowitz_label: str):
                    "them after a restart.")
     for stem in stems:
         s = analyses.summary(stem)
-        exp = st.expander(f"💼 {s['name']} — {s.get('objective') or '-'} · saved "
-                          f"{s.get('saved_at') or '-'}", key=f"pf_open_{stem}",
+        # the date first: a long name wraps after it, never inside it
+        exp = st.expander(f"💼 {fmt_time(s.get('saved_at'))} · {s['name']} — "
+                          f"{s.get('objective') or '-'}", key=f"pf_open_{stem}",
                           on_change="rerun")
         if exp.open:                       # the file is read only when opened
             with exp:

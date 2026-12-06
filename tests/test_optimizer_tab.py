@@ -105,15 +105,15 @@ def check_point(at, p):
     assert metric(at, "Estimated annual volatility") == f"{p.vol:.2%}"
     sr = p.sharpe(rf)
     assert metric(at, "Sharpe ratio") == (f"{sr:.2f}" if sr == sr else "—")
-    t = table(at, "Weight")
+    t = table(at, "Weight")                     # weights shown in percentage points
     t = t[t["Title"] != "Cash left over (whole shares)"]
     w = [v for v in p.weights.to_numpy() if v > 1e-12]                 # zero weights dropped
     cash = getattr(p, "cash", 0.0)
     if cash:
         w.append(cash)                                  # the risk-free part (CML)
-    assert sorted(t["Weight"].iloc[:-1]) == sorted(w)                    # same numbers
+    assert sorted(t["Weight"].iloc[:-1] / 100) == pytest.approx(sorted(w))  # same numbers
     assert list(t["Weight"].iloc[:-1]) == sorted(t["Weight"].iloc[:-1], reverse=True)
-    assert t["Title"].iloc[-1] == "Total" and t["Weight"].iloc[-1] == pytest.approx(1.0)
+    assert t["Title"].iloc[-1] == "Total" and t["Weight"].iloc[-1] == pytest.approx(100.0)
 
 
 # --- before the calculation -------------------------------------------------------------------
@@ -381,14 +381,14 @@ def test_selected_table_amounts_shares_csv_and_save(app, private_space):
     assert len(body[body["Title"] != "Cash left over (whole shares)"]) == len(held)
     assert app.number_input(key="mk_capital").value == 10_000.0
     amt, act = "Amount (EUR)", "Actual amount (EUR)"
-    assert np.allclose(body[amt], body["Weight"] * 10_000)                  # target amounts
+    assert np.allclose(body[amt], body["Weight"] / 100 * 10_000)            # target amounts (% shown)
     shares = body["Shares"].dropna()
     assert (shares == np.floor(shares)).all()                                # whole shares
     px = body["Price (EUR)"].dropna()
     assert np.allclose(body.loc[px.index, act], shares * px)
     total = t.iloc[-1]
     assert total["Title"] == "Total" and total[amt] == pytest.approx(10_000)
-    assert total[act] == pytest.approx(10_000) and total["Actual weight"] == pytest.approx(1.0)
+    assert total[act] == pytest.approx(10_000) and total["Actual weight"] == pytest.approx(100.0)
     dl = [d for d in app.get("download_button") if "Download this table" in str(d.proto)]
     assert dl                                                                # CSV button
     # fractional shares on a lending point: actual = target

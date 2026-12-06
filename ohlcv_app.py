@@ -84,10 +84,9 @@ _keep_widget_state()
 if "_ws_restore_settings" in st.session_state:          # a workspace backup was restored
     import backup
     backup.apply_pending(st.session_state)
-# hide Streamlit's "200MB per file • CSV" hint under every file uploader (the
-# Upload button and drag-and-drop still work)
-st.markdown("<style>[data-testid='stFileUploaderDropzoneInstructions']"
-            "{display:none}</style>", unsafe_allow_html=True)
+import ui
+
+ui.apply_styles()
 st.title("📊 Portfolio Optimizer")
 st.write(
     "Build and test investment portfolios from market data. Download prices from Yahoo "

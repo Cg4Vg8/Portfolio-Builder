@@ -191,19 +191,18 @@ def _market_data_monitor(overview):
         return
     with exp:
         s = mu.latest_status()
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Last successful update",
-                  ((s or {}).get("last_success") or "—")[:16].replace("T", " "),
-                  help="Last run with every history updated or already up to date. "
-                       "Last attempt: " + ((s or {}).get("last_attempt") or "—")[:16])
-        c2.metric("Next scheduled update",
-                  mu.next_scheduled().strftime("%Y-%m-%d %H:%M") + " (Rome)")
-        c3.metric("Last run status", (s or {}).get("status", "never run"))
         stale = int(overview["Stale"].sum()) if "Stale" in overview else 0
-        c4.metric("Stale histories", f"{stale} of {len(overview)}")
+        ui.metric_row([
+            ("Last successful update (Rome)", ui.fmt_time((s or {}).get("last_success")),
+             "Last run with every history updated or already up to date. Last attempt: "
+             + ui.fmt_time((s or {}).get("last_attempt")) + " (Europe/Rome)."),
+            ("Next scheduled update (Rome)", mu.next_scheduled().strftime(ui.TIME_FMT)),
+            ("Last run status", (s or {}).get("status", "never run")),
+            ("Stale histories", f"{stale} of {len(overview)}")])
         if s:
             failed = s.get("failed") or {}
-            st.caption(f"{s.get('origin', '')} · finished {s.get('finished', '—')} · "
+            st.caption(f"{s.get('origin', '')} · finished {ui.fmt_time(s.get('finished'))} "
+                       f"(Rome) · "
                        f"{s.get('duration_s', '—')} s · " + ", ".join(
                            f"{label.lower()} {len(s.get(k) or [])}"
                            for k, label in mu.OUTCOMES.items()))
@@ -241,37 +240,38 @@ def _metrics(overview: pd.DataFrame):
     cat = overview["Category"]
     personal = overview[cat != "Core"]
     shared_mb = sum(p.stat().st_size for p in cs.CACHE_DIR.glob("*.parquet")) / 2**20
-    m = st.columns(4)
-    m[0].metric("Active assets", len(personal),
-                help=f"Personal {int((cat == 'Personal').sum())} · imported "
-                     f"{int((cat == 'Imported').sum())}; plus {int((cat == 'Core').sum())} "
-                     "core series (exchange rates, risk-free rates).")
-    m[1].metric("Historical coverage",
-                f"{personal['Coverage (years)'].median():.1f} y" if len(personal) else "—",
-                help="Median years stored per asset (min "
-                     f"{personal['Coverage (years)'].min() if len(personal) else 0:.1f}, max "
-                     f"{personal['Coverage (years)'].max() if len(personal) else 0:.1f}).")
-    m[2].metric("Last observation",
-                str(pd.Timestamp(overview["To"].max()).date()) if len(overview) else "—")
-    m[3].metric("Last update",
-                str(pd.Timestamp(overview["Last update"].max()))[:16]
-                if overview["Last update"].notna().any() else "—",
-                help="Last time one of these histories was saved (UTC).")
-    m = st.columns(4)
     fresh = overview["Freshness"].value_counts()
-    m[0].metric("Up to date", f"{int(fresh.get('Up to date', 0))} of {len(overview)}",
-                help=" · ".join(f"{k}: {v}" for k, v in fresh.items()))
-    m[1].metric("Auto update", f"{int(personal['Auto update'].sum())} of {len(personal)}",
-                help="Your instruments included in *Update my cache now* (and in "
-                     "tools/update_cache.py where a scheduler runs it). Not updated in the "
-                     "background on Streamlit Community Cloud.")
-    m[2].metric("My data", f"{personal['Size (KB)'].sum() / 1024:.1f} MB",
-                help="Logical size of your histories (shared ones counted once per user). "
-                     f"Your private files on the server: {ws.usage_bytes() / 2**20:.2f} MB "
-                     "(imports, watchlists, portfolios, settings).")
-    m[3].metric("Server storage", f"{shared_mb:.1f} MB",
-                help="Physical size of the shared public histories, all users together "
-                     "(one copy per instrument).")
+    ui.metric_row([                                    # counts
+        ("Active assets", len(personal),
+         (f"Personal {int((cat == 'Personal').sum())} · imported "
+          f"{int((cat == 'Imported').sum())}; plus {int((cat == 'Core').sum())} "
+          "core series (exchange rates, risk-free rates).")),
+        ("Historical coverage",
+         f"{personal['Coverage (years)'].median():.1f} y" if len(personal) else "—",
+         ("Median years stored per asset (min "
+          f"{personal['Coverage (years)'].min() if len(personal) else 0:.1f}, max "
+          f"{personal['Coverage (years)'].max() if len(personal) else 0:.1f}).")),
+        ("Up to date", f"{int(fresh.get('Up to date', 0))} of {len(overview)}",
+         " · ".join(f"{k}: {v}" for k, v in fresh.items())),
+        ("Auto update", f"{int(personal['Auto update'].sum())} of {len(personal)}",
+         ("Your instruments included in *Update my cache now* (and in "
+          "tools/update_cache.py where a scheduler runs it). Not updated in the "
+          "background on Streamlit Community Cloud."))])
+    ui.metric_row([                                    # dates and storage
+        ("Last observation",
+         pd.Timestamp(overview["To"].max()).strftime(ui.DATE_FMT) if len(overview) else "—"),
+        ("Last update",
+         ui.fmt_time(overview["Last update"].max())
+         if overview["Last update"].notna().any() else "—",
+         ("Last time one of these histories was saved (server clock: UTC on "
+          "Streamlit Community Cloud).")),
+        ("My data", f"{personal['Size (KB)'].sum() / 1024:.1f} MB",
+         ("Logical size of your histories (shared ones counted once per user). "
+          f"Your private files on the server: {ws.usage_bytes() / 2**20:.2f} MB "
+          "(imports, watchlists, portfolios, settings).")),
+        ("Server storage", f"{shared_mb:.1f} MB",
+         ("Physical size of the shared public histories, all users together "
+          "(one copy per instrument)."))])
 
 
 def render():
@@ -340,9 +340,11 @@ def render():
         "From": st.column_config.DateColumn(format="YYYY-MM-DD"),
         "To": st.column_config.DateColumn("To", format="YYYY-MM-DD",
                                           help="Last observation"),
-        "Last checked": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm"),
+        "Last checked": st.column_config.DatetimeColumn(
+            format="YYYY-MM-DD HH:mm", help="Server clock (UTC on Streamlit Community Cloud)"),
         "Last update": st.column_config.DatetimeColumn(
-            format="YYYY-MM-DD HH:mm", help="Last time the data were saved (UTC)"),
+            format="YYYY-MM-DD HH:mm", help="Last time the data were saved (server clock: "
+                                            "UTC on Streamlit Community Cloud)"),
         "Auto update": st.column_config.CheckboxColumn(
             help="Included in 'Update my cache now' (core data: the daily job; CSV "
                  "imports: never)"),
@@ -356,7 +358,7 @@ def render():
                  "updated after it) · Imported"),
         "Adj Close": st.column_config.CheckboxColumn(),
         "Dividends": st.column_config.CheckboxColumn(),
-        "Last close": st.column_config.NumberColumn(format="%.2f"),
+        "Last close": ui.money_col(),
         "Rows": st.column_config.NumberColumn(format="%d")})
 
     with st.expander("✏️ My labels: name, type, currency and sector"):
@@ -388,34 +390,34 @@ def _actions(selected: list, overview: pd.DataFrame):
     with st.container(border=True):
         st.markdown(f"**Selected ({n_sel}):** " + ", ".join(selected) if has_sel else
                     "**No asset selected** — tick the rows in the table.")
-        r = st.columns(4)
-        upd = r[0].button(f"🔄 Update selected ({n_sel})", disabled=not has_sel,
-                          width="stretch", key="btn_cache_update",
+        r = ui.flow_row()
+        upd = r.button(f"🔄 Update selected ({n_sel})", disabled=not has_sel,
+                          width="content", key="btn_cache_update",
                           help="Missing sessions only (incremental); CSV imports skipped.")
-        full_hist = r[1].button(f"📜 Download full history ({len(personal)})",
-                                disabled=not personal, width="stretch",
+        full_hist = r.button(f"📜 Download full history ({len(personal)})",
+                                disabled=not personal, width="content",
                                 key="btn_cache_full",
                                 help="Extends the selected personal histories to everything "
                                      "the provider has (euro-area stocks: from 2002).")
-        if r[2].button(f"🗑️ Remove from my cache ({n_sel})", disabled=not has_sel,
-                       width="stretch", key="btn_cache_del_sel"):
+        if r.button(f"🗑️ Remove from my cache ({n_sel})", disabled=not has_sel,
+                       width="content", key="btn_cache_del_sel"):
             confirm_delete_dialog(selected)
-        with r[3]:
-            ui.add_to_watchlist(selected, "cache")
+        with r:
+            ui.add_to_watchlist(selected, "cache", width="content")
 
-        e1, e2, e3, e4 = st.columns(4, vertical_alignment="bottom")
-        period = e1.selectbox("Extend history to", [p for p in cs.HISTORY_PERIODS
+        e = ui.flow_row()
+        period = e.selectbox("Extend history to", [p for p in cs.HISTORY_PERIODS
                                                      if p != "1 year"],
                               index=3, key="cache_ext_period", disabled=not personal,
+                              width=200,
                               help="Downloads the history again from the earlier start "
                                    "(Adjusted Close stays on one adjustment basis); never "
                                    "truncates. Core data and CSV imports are skipped.")
-        ext = e2.button(f"📏 Extend history ({len(personal)})", key="btn_cache_extend",
-                        disabled=not personal, width="stretch")
-        for place, on, label in ((e3, True, "Enable auto update"),
-                                 (e4, False, "Disable auto update")):
-            if place.button(f"{label} ({len(personal)})", key=f"btn_cache_auto_{on}",
-                            disabled=not personal, width="stretch",
+        ext = e.button(f"📏 Extend history ({len(personal)})", key="btn_cache_extend",
+                       disabled=not personal, width="content")
+        for on, label in ((True, "Enable auto update"), (False, "Disable auto update")):
+            if e.button(f"{label} ({len(personal)})", key=f"btn_cache_auto_{on}",
+                        disabled=not personal, width="content",
                             help="Whether 'Update my cache now' includes them (core data "
                                  "are always updated; CSV imports never)."):
                 for t in personal:

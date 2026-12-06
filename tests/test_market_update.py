@@ -95,7 +95,7 @@ def test_cache_tab_monitor_and_update_button(yahoo, monkeypatch):
     at.session_state["cache_mon_open"] = True                     # lazy expander: open it
     open_tab(at, "Cache")
     labels = [m.label for m in at.metric]
-    assert "Next scheduled update" in labels and "Last successful update" in labels
+    assert "Next scheduled update (Rome)" in labels and "Last successful update (Rome)" in labels
     at.button(key="btn_market_update").click().run()
     assert not at.exception
     assert mu.read_status(__import__("workspace").folder() / mu.STATUS_NAME)["status"] == "ok"
