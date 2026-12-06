@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-12-05 — Catalog-first storage (second step): watchlists, universe, cache
+
+- Six tabs: Catalog, Cache, Watchlists, Markowitz optimization, Saved portfolios, README.
+- **Watchlists** (`watchlists.py`, `tab_watchlists.py`): create (empty, from the
+  Markowitz selection, by import), rename, duplicate, delete, edit from the catalog,
+  export / import JSON and CSV, total / cached / missing / stale counts, currency and
+  sector distribution, *Download missing data*, *Load into Markowitz*. Stored in
+  `watchlists/` (ignored by git), one sub-folder per signed-in viewer (hash of the
+  e-mail). Not persistent on Streamlit Community Cloud: export to keep them.
+- **Investment Universe** (Markowitz): sources (manual, watchlist, cached market group,
+  saved portfolio), filterable table, *Save as watchlist*, available / selected /
+  eligible / excluded with the reason (period, insufficient data, unknown currency,
+  missing FX conversion). Filters never run the solver.
+- **Cache tab**: categories Core / Downloaded / Imported, size, coverage, last update,
+  automatic updates on / off, *Extend history*, select all filtered, aggregate metrics;
+  core data cannot be deleted; deleting an asset used by a watchlist or a saved
+  portfolio asks for confirmation.
+- Shared asset picker (`ui.pick`) with filters and a selection kept across filters.
+- `tools/update_cache.py` (local scheduler for cached assets), `tools/build_catalog.py`.
+- `fx.BASE_CURRENCIES`; removed unused code (`rates.load_estr`, `frontier.RF_SERIES`,
+  `Point.variance`, `market_update.is_run_hour`).
+- `ARCHITECTURE.md`: layers, dependency graph, persistence, updates, measured
+  benchmarks and the quantitative equivalence check (identical results, max diff 0.0).
+- Not implemented: custom date range for downloads (fixed periods only).
+
 ## 2026-12-05 — Catalog-first storage (first step)
 
 - `catalog/assets.csv` + `catalog.py`: metadata of all 240 known instruments, filtered

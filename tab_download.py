@@ -29,10 +29,9 @@ def fx_needs(currencies) -> dict:
     to with the exchange rates in the cache]}. Only the core FX series are read."""
     import frontier as fr
     import fx
-    import optimizer_tab as ot
     out = {}
     for c in sorted({fx.major_currency(c)[0] for c in currencies if c} - {None}):
-        out[c] = [b for b in ot.BASE_CURRENCIES
+        out[c] = [b for b in fx.BASE_CURRENCIES
                   if b != c and fx.resolve_rate(c, b, fr.cache_rate)[0] is None]
     return out
 

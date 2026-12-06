@@ -15,6 +15,8 @@ from collections.abc import Callable
 
 import pandas as pd
 
+# analysis currencies offered by the Markowitz tab
+BASE_CURRENCIES = ["EUR", "USD", "GBP", "CHF", "JPY"]
 MINOR_UNITS = {"GBp": ("GBP", 0.01), "GBX": ("GBP", 0.01), "ZAc": ("ZAR", 0.01),
                "ILA": ("ILS", 0.01)}
 FFILL_DAYS = 7           # an FX rate is carried forward at most 7 calendar days

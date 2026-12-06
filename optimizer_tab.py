@@ -23,11 +23,11 @@ import streamlit as st
 
 import frontier as fr
 from cache_store import cached_tickers, display_name
+from fx import BASE_CURRENCIES
 from ui import show_df
 
 TAB_TITLE = "Markowitz optimization"
 DEFAULT_YEARS = 5
-BASE_CURRENCIES = ["EUR", "USD", "GBP", "CHF", "JPY"]
 GMV_KIND, MS_KIND, SEL_KIND, RF_KIND = ("Global minimum variance", "Max Sharpe (optimal)",
                                         "Selected portfolio", "Risk-free rate")
 KINDS = ["Title", "Efficient frontier", "Capital market line", RF_KIND, GMV_KIND, MS_KIND,
