@@ -368,7 +368,7 @@ def test_asset_info_stored_on_download_and_backfilled(yahoo, monkeypatch):
     cs.get_data("AAPL")
     assert cs.asset_info("AAPL") == YAHOO_INFO["AAPL"]
     # a ticker cached by an older version (no info) gets it on its next use
-    meta = cs._read_meta("AAPL"); meta.pop("info"); cs._write_meta("AAPL", meta)
+    cs._update_meta("AAPL", {"info": None})
     assert cs.asset_info("AAPL")["sector"] is None
     cs.get_data("AAPL")
     assert cs.asset_info("AAPL")["sector"] == "Technology"
@@ -689,6 +689,7 @@ def test_newer_seed_wins_over_an_older_local_copy(seeded, yahoo):
     cs.set_user_info("AAPL", sector="Tech")                            # edit: still the seed data
     assert len(cs.load_cache("AAPL")[0]) == len(full)
     assert cs.asset_info("AAPL")["name"] == "Mine"
-    imp = full.iloc[:-10]
-    cs.save_cache("AAPL", imp, {"imported": True})                      # imported: stays local
-    assert len(cs.load_cache("AAPL")[0]) == len(imp)
+    imp = full.iloc[:-10]                         # a CSV with the symbol of a core series:
+    with pytest.raises(ValueError, match="core series"):        # refused, never replaces it
+        cs.save_imported("AAPL", imp)
+    assert len(cs.load_cache("AAPL")[0]) == len(full)

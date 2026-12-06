@@ -48,7 +48,27 @@ def _housekeeping():
     workspace.prune_anonymous()
     cache_store.migrate_legacy_imports()
     cache_store.adopt_legacy_cache()
+    _log_storage(cache_store)
     return True
+
+
+def _log_storage(cache_store):
+    """Storage diagnostics in the server log (Manage app → logs): which file
+    of each core series is read and its last date. Never shown in the app."""
+    import logging
+    import sys
+    log = logging.getLogger("portfolio_builder.storage")
+    if not log.handlers:
+        h = logging.StreamHandler(sys.stderr)
+        h.setFormatter(logging.Formatter("%(asctime)s storage: %(message)s"))
+        log.addHandler(h)
+        log.setLevel(logging.INFO)
+        log.propagate = False
+    try:
+        for line in cache_store.storage_report():
+            (log.warning if "MISMATCH" in line else log.info)(line)
+    except Exception as e:                                           # noqa: BLE001
+        log.warning("report failed: %s", e)
 
 
 st.set_page_config(page_title="Portfolio Optimizer", page_icon="📊",

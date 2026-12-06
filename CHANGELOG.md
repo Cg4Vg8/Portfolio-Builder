@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-06 — Hotfix: storage resolution (SONIA shown stale on Streamlit Cloud)
+
+- **Cause**: `_read_paths` chose the Parquet file and the JSON metadata
+  independently, so `seed/SONIA.parquet` (up to 2026-12-02) was read with an orphan
+  `cache/SONIA.json` (up to 2026-12-01). The orphan was written by a routine check
+  of a seed history: `_write_meta` always wrote to `cache/`, without the Parquet file.
+  Any core series (exchange rates, rates, index) could be affected, not only SONIA.
+- **Resolver**: a dataset is a Parquet + JSON pair of ONE layer (private import,
+  shared `cache/`, read-only `seed/`); a JSON without its Parquet is ignored.
+  Metadata that is missing, corrupt or inconsistent with its Parquet file (row
+  count) is rebuilt from the Parquet file. Between the shared copy and the seed: a
+  longer history (earlier start) is never hidden, otherwise the later last date
+  wins, with the same dates a correction saved later wins. Nothing is deleted.
+- **Writes**: structural metadata (rows, from, to, digest, ...) is written only by
+  `save_cache`, together with the Parquet file, under a per-dataset lock; other
+  fields are updated on the metadata as it is on disk (a concurrent save of newer
+  data is never rewound; on Windows a lock file being deleted is now "busy", not an
+  error). The operational state of a seed history (last check,
+  last failure, ...) goes to `cache/<stem>.state.json`: `seed/` stays read-only.
+- **Core series protected**: a CSV import or a restored backup with the symbol of
+  a core series (SONIA, ESTR, ^IRX, exchange rates, ^FTSE) is refused, and a private
+  file with such a symbol is never read in its place.
+- **Diagnostics** in the server log (once an hour): commit running, seed on/off,
+  and per core series the layer and files read, last date of data and metadata,
+  digest, save time, other copies, orphan metadata, state files, mismatches. No
+  personal data or absolute paths.
+- Tests: 42 new (`tests/test_storage_layers.py`) on SONIA, EURUSD=X, ^IRX and a
+  stock. Quantitative results unchanged (max difference 0.0).
+
 ## 2026-12-06 — Privacy, per-user storage, backup, simpler watchlists
 
 - **Per-user isolation** (`workspace.py`): shared public data (catalog, core data,

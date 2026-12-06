@@ -282,40 +282,147 @@ def _in_seed(ticker: str) -> bool:
     return d is not None and (d / f"{file_stem(ticker)}.parquet").exists()
 
 
-def _read_paths(ticker: str):
-    """(parquet, json) to READ: my import, else cache/, else seed/."""
-    ppq, pjs = _private_paths(ticker)
-    if ppq.exists():
-        return ppq, pjs
-    pq, js, _ = _paths(ticker)
-    d = _seed_dir()
-    if d is None:
-        return pq, js
+def is_core(ticker: str) -> bool:
+    """Official core series (index levels, exchange rates, risk-free rates):
+    never replaced by a user's CSV import."""
+    import indices
+    return ticker in CB_SERIES or ticker in indices.core_tickers() or _in_seed(ticker)
+
+
+# Storage layers of one dataset. A dataset is a Parquet file and its JSON
+# metadata IN THE SAME FOLDER: the two are always resolved as a pair, never
+# picked independently (a JSON without its Parquet — "orphan" — is ignored).
+#   private  my CSV import (users/<space>/imported/), never for a core series
+#   cache    the shared, writable cache/ (public histories)
+#   seed     the read-only seed/ shipped with the app (core series)
+# Operational state of a seed dataset (last check, last failure, ...) is kept
+# in cache/<stem>.state.json, never in seed/ and never mixed with the dataset
+# metadata (rows, from, to, digest, ...), which only save_cache writes, together
+# with its Parquet file.
+STRUCTURAL = ("schema", "rows", "from", "to", "last_close", "columns", "digest", "saved",
+              "imported")
+STATE_SUFFIX = ".state.json"
+
+
+def _layer_candidates(ticker: str) -> dict:
+    """{layer: (parquet, json)} of the layers that hold the Parquet file."""
+    out = {}
     st = file_stem(ticker)
-    spq, sjs = d / f"{st}.parquet", d / f"{st}.json"
-    if pq.exists() and spq.exists() and _seed_is_newer(js, sjs):
-        return spq, sjs                     # an older local copy never hides newer seed data
-    return (pq if pq.exists() else spq, js if js.exists() else sjs)
+    ppq, pjs = _private_paths(ticker)
+    if ppq.exists() and not is_core(ticker):
+        out["private"] = (ppq, pjs)
+    pq, js, _ = _paths(ticker)
+    if pq.exists():
+        out["cache"] = (pq, js)
+    d = _seed_dir()
+    if d is not None and (d / f"{st}.parquet").exists():
+        out["seed"] = (d / f"{st}.parquet", d / f"{st}.json")
+    return out
 
 
-def _seed_is_newer(js: Path, sjs: Path) -> bool:
-    """True when the seed history ends later than the local copy of a Yahoo
-    ticker (imported histories always stay local)."""
-    def meta(p):
-        try:
-            return _memo_read(p, lambda q: json.loads(q.read_text())) or {}
-        except Exception:
-            return {}
-    local, seed = meta(js), meta(sjs)
-    if local.get("imported") or not seed.get("to"):
+def _prefer_seed(cache_meta: dict, seed_meta: dict) -> bool:
+    """Choose between the shared copy and the seed copy of one dataset:
+    a copy that starts earlier (a longer history) is never hidden; otherwise the
+    later last date wins; with the same dates a correction (different digest)
+    saved later wins; identical data: the shared copy."""
+    c_from, s_from = str(cache_meta.get("from") or ""), str(seed_meta.get("from") or "")
+    c_to, s_to = str(cache_meta.get("to") or ""), str(seed_meta.get("to") or "")
+    if c_from and s_from and c_from < s_from:
         return False
-    s_to, l_to = str(seed["to"]), str(local.get("to") or "")
-    if s_to != l_to:
-        return s_to > l_to
-    # same last date: the seed wins if its data differ and were saved later
-    # (a correction of past values, e.g. a re-adjusted history)
-    return (seed.get("digest") != local.get("digest")
-            and str(seed.get("saved") or "") > str(local.get("saved") or ""))
+    if c_to != s_to:
+        return s_to > c_to
+    if s_from and c_from and s_from < c_from:
+        return True
+    return (seed_meta.get("digest") != cache_meta.get("digest")
+            and str(seed_meta.get("saved") or "") > str(cache_meta.get("saved") or ""))
+
+
+def _resolve(ticker: str):
+    """(layer, parquet, json) of the dataset to read; layer None (and the
+    cache/ paths, where a download would go) when nothing is stored."""
+    c = _layer_candidates(ticker)
+    if "private" in c:
+        return ("private",) + c["private"]
+    if "cache" in c and "seed" in c:
+        layer = "seed" if _prefer_seed(_layer_meta(*c["cache"]),
+                                       _layer_meta(*c["seed"])) else "cache"
+        return (layer,) + c[layer]
+    for layer in ("cache", "seed"):
+        if layer in c:
+            return (layer,) + c[layer]
+    return (None,) + _paths(ticker)[:2]
+
+
+def _read_paths(ticker: str):
+    """(parquet, json) of the dataset to READ: one coherent pair of one layer."""
+    return _resolve(ticker)[1:]
+
+
+def _state_path(ticker: str) -> Path:
+    return CACHE_DIR / f"{file_stem(ticker)}{STATE_SUFFIX}"
+
+
+def _pq_summary(path):
+    """(rows, columns) from the Parquet footer (no data read)."""
+    import pyarrow.parquet as pqt
+    md = pqt.ParquetFile(path).metadata
+    names = [n for n in md.schema.names if n in PRICE_COLS]
+    return md.num_rows, names
+
+
+_LAYER_MEMO: dict = {}
+
+
+def _stamp(p: Path):
+    try:
+        st_ = p.stat()
+        return st_.st_mtime_ns, st_.st_size
+    except OSError:
+        return None
+
+
+def _layer_meta(pq: Path, js: Path) -> dict:
+    """The metadata of the dataset in (pq, js), checked against its Parquet
+    file: missing, corrupt or inconsistent metadata (row count differs, no last
+    date) is rebuilt from the Parquet file itself (READ ONLY result)."""
+    key = (str(pq), _stamp(pq), _stamp(js))
+    hit = _LAYER_MEMO.get(key)
+    if hit is not None:
+        return hit
+    try:
+        raw = _memo_read(js, _json_reader)
+    except Exception:                                                # noqa: BLE001
+        raw = None
+    meta = raw if isinstance(raw, dict) else {}
+    try:
+        rows, cols = _memo_read(pq, _pq_summary, "column")
+    except Exception:                                                # noqa: BLE001
+        rows, cols = None, None
+    if rows is not None and (meta.get("rows") != rows or not meta.get("to")):
+        meta = dict(meta)
+        try:
+            idx = _memo_read(pq, _read_index, "column").index
+            close = _memo_read(pq, _COLUMN_READERS["Close"], "column")
+            meta.update({"rows": rows, "columns": cols,
+                         "from": str(idx.min().date()) if rows else None,
+                         "to": str(idx.max().date()) if rows else None,
+                         "last_close": float(close["Close"].iloc[-1])
+                         if rows and "Close" in close else None,
+                         "meta_rebuilt": True})
+            meta.setdefault("schema", SCHEMA_VERSION)
+        except Exception:                                            # noqa: BLE001
+            pass
+    if len(_LAYER_MEMO) > 2048:
+        _LAYER_MEMO.clear()
+    _LAYER_MEMO[key] = meta
+    return meta
+
+
+def _write_lock(ticker: str, layer: str | None):
+    """Lock serialising the writes of one dataset (Parquet + JSON, state)."""
+    import workspace as ws
+    pq = _private_paths(ticker)[0] if layer == "private" else _paths(ticker)[0]
+    return ws.locked(pq)
 
 
 def _atomic_write(path: Path, write_fn):
@@ -336,6 +443,8 @@ def _atomic_write(path: Path, write_fn):
                 time.sleep(0.01 * (attempt + 1))
     finally:
         tmp.unlink(missing_ok=True)
+
+
 
 
 # Files read once and kept in memory until they change on disk (key: path,
@@ -364,11 +473,20 @@ def _memo_read(path: Path, reader, kind: str = "json"):
 
 
 def _read_meta_ro(ticker: str) -> dict:
-    """The metadata as kept in memory: READ ONLY (no copy, so it is fast for the
-    many label look-ups of a page; use _read_meta to change it)."""
+    """The metadata of the dataset actually read (checked against its Parquet
+    file) and, for a read-only seed dataset, its operational state: READ ONLY
+    (no copy; use _read_meta to change it)."""
     try:
-        return _memo_read(_read_paths(ticker)[1], _json_reader) or {}
-    except Exception:
+        layer, pq, js = _resolve(ticker)
+        if layer is None:
+            return {}
+        meta = _layer_meta(pq, js)
+        if layer == "seed":
+            state = _memo_read(_state_path(ticker), _json_reader)
+            if isinstance(state, dict) and state:
+                return {**meta, **{k: v for k, v in state.items() if k not in STRUCTURAL}}
+        return meta
+    except Exception:                                                # noqa: BLE001
         return {}
 
 
@@ -380,12 +498,42 @@ def _read_meta(ticker: str) -> dict:
     return copy.deepcopy(_read_meta_ro(ticker))
 
 
-def _write_meta(ticker: str, meta: dict):
-    """Metadata next to the history actually read (my import or the shared copy)."""
-    js = _private_paths(ticker)[1] if meta.get("imported") else _paths(ticker)[1]
-    js.parent.mkdir(parents=True, exist_ok=True)
-    meta = {k: v for k, v in meta.items() if k not in ("user", "name")}   # labels: private
-    _atomic_write(js, lambda p: p.write_text(json.dumps(meta, indent=1, default=str)))
+def _clean_meta(meta: dict) -> dict:
+    return {k: v for k, v in meta.items()
+            if k not in ("user", "name", "meta_rebuilt")}        # labels: private
+
+
+def _update_meta(ticker: str, changes: dict):
+    """Change descriptive or operational fields (last check, failure, info,
+    custom range end...) of the stored dataset — never its structural fields,
+    which only save_cache writes with the data. Value None removes the field.
+    Under the dataset's write lock, on the metadata as it is on disk now:
+    a concurrent save of new data is never overwritten with older dates.
+    Seed datasets are read only: their fields go to cache/<stem>.state.json."""
+    changes = {k: v for k, v in changes.items() if k not in STRUCTURAL}
+    layer, pq, js = _resolve(ticker)
+    if layer is None or not changes:
+        return
+    target = _state_path(ticker) if layer == "seed" else js
+    with _write_lock(ticker, layer):
+        if layer != "seed" and not pq.exists():          # replaced meanwhile: nothing
+            return
+        try:
+            cur = json.loads(target.read_text()) if target.exists() else {}
+        except Exception:                                            # noqa: BLE001
+            cur = {}
+        if not isinstance(cur, dict):
+            cur = {}
+        if layer != "seed" and not cur.get("to"):        # missing / corrupt metadata
+            cur = {**_layer_meta(pq, js), **cur}
+        for k, v in changes.items():
+            if v is None:
+                cur.pop(k, None)
+            else:
+                cur[k] = v
+        target.parent.mkdir(parents=True, exist_ok=True)
+        data = json.dumps(_clean_meta(cur), indent=1, default=str)
+        _atomic_write(target, lambda p: p.write_text(data))
 
 
 def _clean_frame(df: pd.DataFrame) -> pd.DataFrame:
@@ -551,9 +699,9 @@ def save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
     if ignored:
         meta["ignored_dividends"] = ignored
         meta["adj_close_recomputed"] = True
-    pq = _private_paths(ticker)[0] if meta.get("imported") else _paths(ticker)[0]
+    layer = "private" if meta.get("imported") else "cache"
+    pq, js = _private_paths(ticker) if layer == "private" else _paths(ticker)[:2]
     pq.parent.mkdir(parents=True, exist_ok=True)
-    _atomic_write(pq, lambda p: df.to_parquet(p, **PARQUET_OPTS))
     meta.setdefault("schema", SCHEMA_VERSION)
     meta.update({
         "rows": len(df),
@@ -564,7 +712,16 @@ def save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
         "digest": f"{int(pd.util.hash_pandas_object(df).sum()) & (2**64 - 1):016x}",
         "saved": pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%dT%H:%M:%S.%fZ"),   # UTC: comparable across machines
     })
-    _write_meta(ticker, meta)
+    data = json.dumps(_clean_meta(meta), indent=1, default=str)
+    # the pair is written under the dataset's lock (two writers never interleave
+    # a Parquet of one with the JSON of the other); a reader that comes between
+    # the two renames sees the row count differ and rebuilds the dates from the
+    # Parquet file (_layer_meta)
+    with _write_lock(ticker, layer):
+        _atomic_write(pq, lambda p: df.to_parquet(p, **PARQUET_OPTS))
+        _atomic_write(js, lambda p: p.write_text(data))
+        if layer == "cache":                   # state of the seed copy: superseded
+            _state_path(ticker).unlink(missing_ok=True)
     return df
 
 
@@ -590,7 +747,7 @@ def delete_cached_ticker(ticker: str) -> bool:
         p.unlink(missing_ok=True)
     ws.remove_assets([ticker])
     if not ws.used_by_anyone(ticker):
-        for p in _paths(ticker):
+        for p in (*_paths(ticker), _state_path(ticker)):
             p.unlink(missing_ok=True)
     return True
 
@@ -669,6 +826,64 @@ def migrate_legacy_imports() -> int:
     return n
 
 
+def running_commit() -> str:
+    """Short hash of the checked-out commit (read from .git, no subprocess)."""
+    g = Path(__file__).parent / ".git"
+    try:
+        head = (g / "HEAD").read_text().strip()
+        if not head.startswith("ref:"):
+            return head[:7]
+        ref = head[4:].strip()
+        if (g / ref).exists():
+            return (g / ref).read_text().strip()[:7]
+        for line in (g / "packed-refs").read_text().splitlines():
+            if line.endswith(" " + ref):
+                return line[:7]
+    except OSError:
+        pass
+    return "unknown"
+
+
+def storage_report(tickers=None) -> list:
+    """Diagnostic lines for the server log (no personal data, no absolute
+    paths): the commit running, whether seed/ is used, and per core series the
+    layer read, the files of the pair, the last date of the Parquet file and of
+    its metadata, digest, save time, the other copies, orphan metadata and
+    operational state files."""
+    import indices
+    shared_pq = _stems(CACHE_DIR, ("parquet",))
+    shared_js = {x for x in _stems(CACHE_DIR, ("json",)) if not x.endswith(".state")}
+    states = {x[:-len(".state")] for x in _stems(CACHE_DIR, ("json",)) if x.endswith(".state")}
+    orphans = sorted(shared_js - shared_pq)
+    out = [f"commit {running_commit()} · seed/ "
+           + ("OFF (OHLCV_NO_SEED=1)" if os.environ.get("OHLCV_NO_SEED") == "1"
+              else "on" if _seed_dir() is not None else "missing")
+           + f" · cache/: {len(shared_pq)} histories, {len(orphans)} orphan metadata "
+             f"files, {len(states)} state files"]
+    for t in tickers or sorted(set(indices.core_tickers()) | set(CB_SERIES)):
+        layer, pq, js = _resolve(t)
+        if layer is None:
+            out.append(f"{t}: not stored")
+            continue
+        meta = _layer_meta(pq, js)
+        d = load_dates(t)
+        last = str(d.max().date()) if d is not None and len(d) else "-"
+        stem = file_stem(t)
+        flags = [f"layers {'+'.join(sorted(_layer_candidates(t)))}"]
+        if stem in orphans:
+            flags.append("orphan cache/ metadata ignored")
+        if stem in states:
+            flags.append("state file")
+        if meta.get("meta_rebuilt"):
+            flags.append("metadata rebuilt from the Parquet file")
+        out.append(f"{t}: {layer} ({pq.parent.name}/{pq.name} + {js.parent.name}/{js.name})"
+                   f" · parquet to {last} · metadata to {meta.get('to')}"
+                   f" · digest {meta.get('digest')} · saved {meta.get('saved')}"
+                   f" · {', '.join(flags)}"
+                   + ("  <-- MISMATCH" if str(meta.get("to")) != last else ""))
+    return out
+
+
 def adopt_legacy_cache(app_dir: Path | None = None) -> int:
     """Single-user install upgraded from a version without private spaces
     (OHLCV_USER_SPACE set, no workspace.json yet): the histories already in the
@@ -717,7 +932,12 @@ def export_csv_bytes(ticker: str, extended: bool = False) -> bytes:
 
 def save_imported(ticker: str, df: pd.DataFrame):
     """Store a user-provided history (never refreshed from Yahoo).
-    Adj Close / Dividends are kept only if the file had them."""
+    Adj Close / Dividends are kept only if the file had them. The symbol of an
+    official core series (e.g. SONIA, ESTR, ^IRX, EURUSD=X) is refused: a
+    private file must never replace it silently."""
+    if is_core(ticker):
+        raise ValueError(f"'{ticker}' is an official core series of the app: import "
+                         f"your file under another name (e.g. '{ticker}-CSV')")
     save_cache(ticker, df, {
         "imported": True, "schema": SCHEMA_VERSION,
         "last_checked": _now_str(),
@@ -1091,7 +1311,7 @@ def _get_data(ticker, force, extras, now, start, end):
         # server): try again, at most once a day; known values are kept
         meta["info"] = {**meta.get("info", {}), **fetch_info(ticker)}
         meta["info_checked"] = today
-        _write_meta(ticker, meta)
+        _update_meta(ticker, {"info": meta["info"], "info_checked": today})
     keep_extras = extras or (cached and has_extras(df))
 
     pre_euro = has_pre_euro_rows(ticker, df, meta)
@@ -1137,7 +1357,8 @@ def _get_data(ticker, force, extras, now, start, end):
         expected = min(expected, pd.Timestamp(meta["history_end"]))
     if last_cached >= expected:
         meta["last_checked"] = _now_str()
-        _write_meta(ticker, meta)
+        _update_meta(ticker, {"last_checked": meta["last_checked"],
+                              "history_end": meta.get("history_end")})
         return df, "cache"
 
     # Yahoo had nothing for this same session a moment ago (e.g. a holiday our
@@ -1154,7 +1375,9 @@ def _get_data(ticker, force, extras, now, start, end):
     meta["last_checked"] = _now_str()
     if new.empty or new.index.max() <= last_cached:
         meta["empty_check"] = {"session": str(expected.date()), "at": str(now_utc)}
-        _write_meta(ticker, meta)
+        _update_meta(ticker, {"last_checked": meta["last_checked"],
+                              "empty_check": meta["empty_check"],
+                              "history_end": meta.get("history_end")})
         return df, "cache"
     meta.pop("empty_check", None)
 
@@ -1200,18 +1423,12 @@ def note_failure(ticker: str, why):
     shared history: a stale history is shown as "Update failed" until an update
     succeeds. Only the shared copy actually read is touched (never seed/ from
     the app, never an import)."""
-    if _read_paths(ticker)[0] != _paths(ticker)[0] or not _paths(ticker)[0].exists():
-        return
-    meta = _read_meta(ticker)
+    meta = _read_meta_ro(ticker)
     old = (meta.get("last_failure") or {}).get("why")
     new = str(why)[:300] if why else None
     if not meta or meta.get("imported") or old == new:
         return
-    if new:
-        meta["last_failure"] = {"at": _now_str(), "why": new}
-    else:
-        meta.pop("last_failure", None)
-    _write_meta(ticker, meta)
+    _update_meta(ticker, {"last_failure": {"at": _now_str(), "why": new} if new else None})
 
 
 def cache_overview(now=None) -> pd.DataFrame:
@@ -1224,9 +1441,11 @@ def cache_overview(now=None) -> pd.DataFrame:
     for tk in cached_tickers():
         try:
             meta = _read_meta_ro(tk)
-            if not _read_paths(tk)[0].exists() or "columns" not in meta:
-                df, meta = load_cache(tk)          # migrates legacy CSV
-                save_cache(tk, df, meta)           # stores rows/from/to/columns
+            if not _read_paths(tk)[0].exists() or not meta.get("to"):
+                df, _ = load_cache(tk)             # migrates legacy CSV
+                if df is None:
+                    raise ValueError("unreadable history file (it is downloaded again "
+                                     "on its next use)")
                 meta = _read_meta(tk)
             to = pd.to_datetime(meta.get("to"))
             imported = bool(meta.get("imported"))
@@ -1410,8 +1629,7 @@ def refresh_info(ticker: str) -> dict:
         return {}
     info = fetch_info(ticker)
     if info:
-        meta["info"] = info
-        _write_meta(ticker, meta)
+        _update_meta(ticker, {"info": info})
     return info
 
 

@@ -198,6 +198,10 @@ def restore(cfg: dict, files: dict, replace: bool = False) -> dict:
     rep = {"watchlists": [], "portfolios": [], "imported": [], "skipped": []}
     have_imp = set(cs.private_tickers())
     for t, df in frames.items():
+        if cs.is_core(t):                       # never replaces an official series
+            rep["skipped"].append(f"import {t} (official core series of the app: not "
+                                  "replaced; import it under another name)")
+            continue
         if t in have_imp and not replace:
             rep["skipped"].append(f"import {t} (you already have one)")
             continue

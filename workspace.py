@@ -142,6 +142,11 @@ def locked(path: Path, timeout: float = 5.0):
             fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             os.close(fd)
             break
+        except PermissionError:          # Windows: the lock is being deleted -> busy
+            if time.monotonic() - t0 > timeout:
+                raise TimeoutError(f"{path.name} is busy") from None
+            time.sleep(0.02)
+            continue
         except FileExistsError:
             try:
                 if time.time() - lock.stat().st_mtime > 30:
