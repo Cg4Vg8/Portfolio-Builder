@@ -12,6 +12,13 @@
   filters) and means no restriction; within a filter any of the chosen values
   (OR), between filters all of them (AND). *Select all filtered* is the only bulk
   selection; nothing is selected by default.
+- Readability (found on Streamlit Cloud, 1536 px): the filters stood four to a
+  row next to the search box, about 130 px each, so two chosen indices went
+  past the edge of the field and a long sector ("Communication Services") was
+  cut. Now the search box has its own row and the filters stand three to a row
+  (stacked on phones), and a long value wraps inside its chip. Checked in the
+  browser with the four indices and two long sectors chosen: no chip cut or
+  outside its field at 1536, 683 and 390 px.
 - Tests: the examples Index empty + Technology, Index empty + EUR, S&P 100 +
   DAX 40 + Technology, all filters empty; no single group selector and empty
   filters in the four tabs; the removed state is dropped.

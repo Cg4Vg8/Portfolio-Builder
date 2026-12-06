@@ -33,7 +33,8 @@ DATE_FMT, TIME_FMT = "%Y-%m-%d", "%Y-%m-%d %H:%M"
 # theme (below the 4.5:1 of WCAG AA): 80% gives 7.2:1 there (10:1 on the dark
 # theme, measured) and still reads as secondary text. The chosen values of a
 # multiselect (e.g. the Index filter) sit on one scrolling line, the first ones
-# hidden behind a fade: they wrap onto more lines instead. The only CSS of the
+# hidden behind a fade, and a long value ends in "…": they wrap onto more lines
+# instead, and a long value wraps inside its chip. The only CSS of the
 # app, with the hidden "200MB per file" hint under the file uploaders.
 _WRAP = ", ".join(f'[data-testid="{t}"] [data-testid="stMarkdownContainer"]{p}'
                   for t in ("stMetricValue", "stMetricLabel", "stWidgetLabel")
@@ -42,8 +43,10 @@ _WRAP = ", ".join(f'[data-testid="{t}"] [data-testid="stMarkdownContainer"]{p}'
 _TAGS = '[data-testid="stMultiSelectTagsContainer"]'
 STYLE = (f"<style>{_WRAP}{{white-space:normal;overflow:visible;text-overflow:clip;"
          "overflow-wrap:break-word}"
-         f"{_TAGS}{{flex-wrap:wrap;row-gap:4px;height:auto;overflow:visible;"
+         f"{_TAGS}{{flex-wrap:wrap;row-gap:4px;height:auto;min-width:0;overflow:visible;"
          "-webkit-mask-image:none;mask-image:none}"
+         f"{_TAGS} span{{white-space:normal;text-overflow:clip;height:auto;"
+         "overflow-wrap:break-word}"
          f'[data-testid="stMultiSelect"] div:has(> {_TAGS}){{height:auto;max-height:none}}'
          "[data-testid='stCaptionContainer']{opacity:.8}"
          "[data-testid='stFileUploaderDropzoneInstructions']{display:none}</style>")
@@ -445,13 +448,11 @@ def pick(df: pd.DataFrame, key: str, filters=PICK_FILTERS, initial=None,
     if key + "_sel" not in ss:
         set_selection(key, initial or [])
     cols = [c for c in filters if c in df.columns]
-    widths = [1.6] + [1] * min(len(cols), 3)
-    row = st.columns(widths)
-    text = row[0].text_input("Search ticker or name", key=key + "_text")
+    text = st.text_input("Search ticker or name", key=key + "_text")
     chosen = {}
-    rest = st.columns(max(len(cols) - 3, 1)) if len(cols) > 3 else []
-    for i, c in enumerate(cols):
-        place = row[i + 1] if i < 3 else rest[i - 3]
+    # three filters a row (stacked on phones): wide enough for the chosen values
+    grid = [g for _ in range(0, len(cols), 3) for g in st.columns(3)]
+    for c, place in zip(cols, grid):
         if c == "Index":                                 # market groups: union, fixed order
             chosen[c] = place.multiselect(catalog.GROUP_LABEL, catalog.group_options(df[c]),
                                           key=f"{key}_f_{c}", placeholder="All",
