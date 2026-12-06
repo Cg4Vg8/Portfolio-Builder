@@ -53,11 +53,14 @@ def app(yahoo):
     return at
 
 
-def load(at, tickers, extras=True):
-    """Load tickers from the Catalog tab."""
+def load(at, tickers, extras=True, details=False):
+    """Load tickers from the Catalog tab (`details`: charts and details after
+    the download, off by default)."""
     open_tab(at, "Download")
     if not extras:
         at.checkbox(key="single_ext").uncheck()
+    if details:
+        at.checkbox(key="cat_show_details").check()
     at.text_area(key="multi_text").set_value(tickers)
     at.button(key="btn_single").click().run()
     assert not at.exception
@@ -76,7 +79,7 @@ def test_cache_tab_add_adj_close_is_on_by_default(app):
 
 @pytest.mark.parametrize("extras", [True, False])
 def test_single_euro_ticker_shows_note(app, extras):
-    load(app, "UNI.MI", extras=extras)
+    load(app, "UNI.MI", extras=extras, details=True)
     assert has_note(app, "UNI.MI")
 
 
@@ -87,7 +90,7 @@ def test_single_us_ticker_has_no_note(app):
 
 def test_multiple_tickers_summary_shows_note_and_failures(app):
     app.session_state["cat_cov"] = "Full history"            # euro cutoff vs full US
-    load(app, "AAPL, UNI.MI, ENI.MI, XXXNOTREAL")
+    load(app, "AAPL, UNI.MI, ENI.MI, XXXNOTREAL", details=True)
     assert has_note(app, "UNI.MI") and has_note(app, "ENI.MI")
     page = " ".join(m.value for m in app.markdown)
     assert "XXXNOTREAL" in page and "not found on Yahoo Finance" in page
@@ -203,7 +206,7 @@ def test_readme_documents_fx_conversion(app):
 
 
 def test_manual_info_editor_in_download_and_cache_tabs(app):
-    load(app, "AAPL")
+    load(app, "AAPL", details=True)
     labels = [e.label for e in app.expander]
     assert any("Set name, type, currency or sector by hand" in l for l in labels)
     open_tab(app, "Cache")
@@ -409,3 +412,48 @@ def test_risk_free_rates_are_cache_histories(app):
     assert not app.exception
     import cache_store as cs
     assert cs.cache_overview().set_index("Ticker").loc["ESTR", "Type"] == "Risk-free"
+
+
+# --- fast downloads: charts and details are optional (off by default) ---------------
+def _count_charts(monkeypatch):
+    import streamlit
+    calls = {"chart": 0}
+    for name in ("line_chart", "plotly_chart", "altair_chart", "bar_chart", "area_chart"):
+        monkeypatch.setattr(streamlit, name, lambda *a, **k: calls.__setitem__(
+            "chart", calls["chart"] + 1))
+    return calls
+
+
+def test_download_without_details_builds_no_chart_and_reads_no_history(app, monkeypatch):
+    assert app.checkbox(key="cat_show_details").value is False          # default: off
+    calls = _count_charts(monkeypatch)
+    calls.update(read=0, info=0)
+    monkeypatch.setattr(cs, "fetch_info", lambda t: {"currency": "USD", "name": t,
+                                                     "type": "Stock"})  # complete, as Yahoo
+    load(app, "AAPL, MSFT, XXXNOTREAL")
+    metrics = {m.label: m.value for m in app.metric}
+    assert metrics["Successfully downloaded"] == "2" and metrics["Failed downloads"] == "1"
+    assert metrics["Already available"] == "0" and metrics["Total execution time"].endswith(" s")
+    assert calls["chart"] == 0                                          # no chart
+    assert not any("Status" in d.value.columns for d in app.dataframe)  # no OHLCV table
+    real_load = cs.load_cache
+    monkeypatch.setattr(cs, "load_cache", lambda *a, **k: (calls.__setitem__(
+        "read", calls["read"] + 1), real_load(*a, **k))[1])
+    monkeypatch.setattr(cs, "fetch_info", lambda t: calls.__setitem__(
+        "info", calls["info"] + 1) or {})
+    load(app, "AAPL, MSFT")                                             # already in the cache
+    metrics = {m.label: m.value for m in app.metric}
+    assert metrics["Already available"] == "2" and metrics["Successfully downloaded"] == "0"
+    assert calls["chart"] == 0 and calls["info"] == 0                   # no company info
+    assert calls["read"] == 2                                           # one per instrument
+
+
+def test_download_with_details_builds_charts_only_when_opened(app, monkeypatch):
+    calls = _count_charts(monkeypatch)
+    load(app, "AAPL, MSFT", details=True)
+    assert any("Status" in d.value.columns for d in app.dataframe)      # last-day table
+    det = [e for e in app.expander if e.label.startswith("Detail ")]
+    assert len(det) == 2 and calls["chart"] == 0                        # closed: not built
+    app.session_state["single_det_AAPL"] = True
+    app.run()
+    assert calls["chart"] >= 1 and not app.exception                    # built when opened

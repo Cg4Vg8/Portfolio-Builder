@@ -2,6 +2,9 @@
 and the CSV import of histories not on Yahoo."""
 from __future__ import annotations
 
+import contextlib
+import time
+
 import pandas as pd
 import streamlit as st
 
@@ -87,6 +90,14 @@ def render():
         with c1:
             period, start, end = coverage_input("cat_cov")
         picked, need = _catalog_block(start, end, period)
+        st.checkbox(
+            "Show charts and detailed information after download", value=False,
+            key="cat_show_details",
+            help="Off (default, fastest): the instruments are only downloaded, checked "
+                 "and saved, then a compact summary is shown. On: last-day table and, "
+                 "per instrument, charts and details (built when you open them). "
+                 "Applies to *Add to my cache* and *Load*; charts stay available in "
+                 "the Cache tab.")
         p1, p2 = st.columns([1, 1], vertical_alignment="bottom")
         if p1.button(f"Add to my cache ({len(picked)})", key="btn_cat_dl",
                      type="primary", disabled=not picked or start is None, width="stretch",
@@ -141,17 +152,23 @@ def render():
         tickers_in, invalid = cs.normalize_tickers(ticker_text)
         results = []                                      # (ticker, source)
         failed = [(t, FAIL_REASONS["invalid"]) for t in invalid]   # (ticker, why)
+        t0 = time.perf_counter()
         bar = st.progress(0.0) if len(tickers_in) > 1 else None
         for n, ticker in enumerate(tickers_in, start=1):
-            with st.spinner(f"Fetching data for {ticker}..."):
-                try:
+            # only data here: no chart, table or statistic between two downloads,
+            # and no history kept in memory after it is saved
+            if bar is not None:
+                bar.progress((n - 1) / len(tickers_in), text=f"{n}/{len(tickers_in)} {ticker}")
+            try:
+                with st.spinner(f"Fetching data for {ticker}...") if bar is None                         else contextlib.nullcontext():
                     df, source = cs.get_data(ticker, force=force, extras=want_ext,
                                              start=start, end=end)
-                except Exception as e:
-                    failed.append((ticker, f"download error: {e}"))
-                    df = None
-                    source = None
-            if df is not None:
+                ok = df is not None
+            except Exception as e:
+                failed.append((ticker, f"download error: {e}"))
+                ok, source = False, None
+            df = None
+            if ok:
                 results.append((ticker, source))
             elif source is not None:
                 failed.append((ticker, fail_reason(ticker)))
@@ -160,16 +177,20 @@ def render():
                                    "few minutes (the ones loaded are kept)")
                                for t in tickers_in[n:]]
                     break
-            if bar is not None:
-                bar.progress(n / len(tickers_in), text=f"{n}/{len(tickers_in)} {ticker}")
         if bar is not None:
             bar.empty()
         # kept across reruns, so ticking boxes or downloading keeps the view
         st.session_state["single_results"] = results
         st.session_state["single_failed"] = failed
+        st.session_state["single_time"] = time.perf_counter() - t0
+
+    _failed = st.session_state.get("single_failed", [])
+    if not st.session_state.get("cat_show_details", False):
+        _compact_summary(st.session_state.get("single_results", []), _failed,
+                         st.session_state.get("single_time"))
+        return _render_csv_import(want_ext)
 
     _results = [(t, s_) for t, s_ in st.session_state.get("single_results", [])]
-    _failed = st.session_state.get("single_failed", [])
     _loaded = []                              # (ticker, df, source) still cached
     for ticker, source in _results:
         df, _meta = cs.load_cache(ticker)
@@ -190,7 +211,26 @@ def render():
                        "overwritten by updates (also editable later in the Cache tab).")
             info_editor([t for t, _, _ in _loaded], "dl")
 
-    # Fallback: import histories from CSV for instruments not on Yahoo Finance
+    _render_csv_import(want_ext)
+
+
+def _compact_summary(results: list, failed: list, seconds):
+    """The summary of a download without details: counts and time only (no
+    history read, no chart, table or statistic)."""
+    if not results and not failed:
+        return
+    already = sum(1 for _, src in results if src == "cache")
+    m = st.columns(4)
+    m[0].metric("Successfully downloaded", len(results) - already)
+    m[1].metric("Already available", already)
+    m[2].metric("Failed downloads", len(failed))
+    m[3].metric("Total execution time", f"{seconds:.1f} s" if seconds is not None else "—")
+    if failed:
+        st.caption(" · ".join(f"**{t}**: {why}" for t, why in failed))
+
+
+def _render_csv_import(want_ext: bool):
+    """Fallback: import histories from CSV for instruments not on Yahoo Finance."""
     with st.expander("📥 Instrument not on Yahoo Finance? Import CSV histories"):
         st.caption(
             "Upload one or more CSV histories: a date column plus OHLCV columns or "

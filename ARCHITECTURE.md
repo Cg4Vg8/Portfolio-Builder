@@ -198,7 +198,7 @@ Clean copies, empty `cache/`, same machine (AppTest, fixed core data of 1.64 MB)
 | Warm rerun | 71 ms | 76 ms |
 | Tab: Catalog / Cache / Watchlists | 67 / 1,155 / 94 ms | 68 / 562 / 35 ms |
 | Tab: Markowitz / Saved / README | 210 / 54 / 78 ms | 209 / 77 / 94 ms |
-| Cache listing (9 series) | 129 ms | 163 ms |
+| Cache listing (9 series, at that time) | 129 ms | 163 ms |
 | Peak traced memory (app run) | 11.9 MB | 12.2 MB |
 | HTTP at startup / after every tab | 0 / 0 | 0 / 0 |
 | Seed | 1.64 MB, 20 files | 1.64 MB, 20 files |
@@ -208,6 +208,20 @@ saved portfolio): median private folder 3.4 KB per user (669 KB in all); "is thi
 shared history used by anyone" 0.7 ms; list of every auto-updated history 55 ms
 (scheduled tool only); `cached_tickers()` 0.35 ms; workspace read 67 µs (memo on
 modification time); peak traced memory 4.4 MB. Prices are not duplicated per user.
+
+### 2026-12-06 — batch downloads without charts (before = be66181)
+
+One click on *Load* in the Catalog tab (AppTest, fake Yahoo with 10-year
+histories: network time excluded). Post-download = everything after saving the
+histories (summary, tables, charts).
+
+| Instruments | Before (details always built) | After, details off (default) | After, details on |
+|---|---|---|---|
+| 1 | 3.28 s total, 3.11 s post, 32.2 MB, 1 chart | 0.25 s, 0.11 s, 1.3 MB, 0 charts | 3.32 s, 3.15 s, 32.2 MB, 1 chart |
+| 100 | 87.5 s total, 80.1 s post, 83.1 MB, 100 charts | 7.96 s, 0.19 s, 2.1 MB, 0 charts | 9.48 s, 2.01 s, 20.5 MB, 0 charts (built when opened) |
+
+10 and 50 instruments: CHANGELOG. HTTP: one history download and one info
+request per new instrument in every case.
 
 ## 7. Quantitative equivalence
 

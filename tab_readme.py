@@ -15,10 +15,11 @@ PORTFOLIO OPTIMIZER
 │   │   ├── Select all filtered · Clear selection · N selected · network requests
 │   │   ├── Historical coverage: 1 · 3 · 5 · 10 (default) · 20 years · Full history
 │   │   │   · Custom date range (start and end)
+│   │   ├── ☐ Show charts and detailed information after download (off by default)
 │   │   └── Add to my cache · ⭐ Add to watchlist
 │   ├── Add custom ticker(s): typed and/or a CSV list (one per row) · Load
-│   │   ├── One ticker: last day, chart, dividends, history
-│   │   └── Several: loaded / NOT loaded, with the reason
+│   │   ├── Off: progress bar, then downloaded · already available · failed · time
+│   │   └── On: last-day table; per ticker chart, dividends, history (when opened)
 │   ├── Name, type, currency, sector (checked vs Yahoo)
 │   └── Not on Yahoo Finance? Import CSV histories (private to you)
 │
@@ -264,6 +265,13 @@ matter**. Names are case-insensitive:
   overlapping day is compared and, if it changed, the whole history is
   downloaded again.
 - **Force refresh** (Catalog tab, next to *Also download Adj Close & Dividends*, off by default) → the whole history of the tickers being loaded is downloaded again.
+- **Show charts and detailed information after download** (Catalog tab, off by
+  default) → off, a download only fetches, checks and saves the histories and
+  shows a compact summary (successfully downloaded, already available, failed,
+  total time): no chart, table or statistic is built and no history is read
+  again, so batches of 100 instruments are about 10× faster. On, the last-day
+  table is shown and each instrument's chart is built when you open it. Charts
+  stay available in the Cache tab without downloading again.
 - **Never refreshed**: CSV-imported histories (they are not on Yahoo).
 - A file that cannot be read (corrupt) is rebuilt with a fresh download.
 - If Yahoo has nothing new for a session (e.g. an unlisted holiday), it is not

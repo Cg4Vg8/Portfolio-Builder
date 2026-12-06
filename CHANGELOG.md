@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-06 — Fast downloads, optional charts
+
+- Catalog tab: **Show charts and detailed information after download**, off by
+  default (applies to *Add to my cache* and *Load*). Off: download, check, save
+  and add to my cache, with a progress bar, then a compact summary
+  (successfully downloaded, already available, failed downloads, total execution
+  time). No chart, last-day table, statistic or info editor is built, histories
+  are not read again after saving and none is kept in memory between two
+  downloads. On: the former view; the per-instrument charts are built only when
+  their expander is opened.
+- Benchmark (AppTest, fake Yahoo with 10-year histories, so network time is not
+  included; before = be66181, details always built):
+
+  | Instruments | Before: total / post-download / peak / charts | After, off | After, on |
+  |---|---|---|---|
+  | 1 | 3.28 s / 3.11 s / 32.2 MB / 1 | 0.25 s / 0.11 s / 1.3 MB / 0 | 3.32 s / 3.15 s / 32.2 MB / 1 |
+  | 10 | 10.91 s / 10.26 s / 36.6 MB / 10 | 0.89 s / 0.12 s / 1.8 MB / 0 | 1.48 s / 0.71 s / 6.1 MB / 0 |
+  | 50 | 44.97 s / 41.34 s / 59.4 MB / 50 | 4.22 s / 0.15 s / 1.9 MB / 0 | 5.19 s / 1.32 s / 12.6 MB / 0 |
+  | 100 | 87.50 s / 80.08 s / 83.1 MB / 100 | 7.96 s / 0.19 s / 2.1 MB / 0 | 9.48 s / 2.01 s / 20.5 MB / 0 |
+
+  Requests: one history download and one info request (currency and name, needed
+  for the metadata) per new instrument in every case; no additional request.
+- Tests: 2 new (default off: no chart, no table, one history read per
+  instrument, no info request for instruments already available; on: charts
+  built only when opened).
+
 ## 2026-12-06 — Core data and catalog cleanup
 
 - **Core data: 8 series.** Exchange rates EURUSD=X, GBPUSD=X, GBPEUR=X, GBPCHF=X,

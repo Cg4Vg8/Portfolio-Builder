@@ -90,9 +90,11 @@ def render_download_summary(loaded: list, failed: list, extended: bool, key: str
         column_config={c: st.column_config.NumberColumn(format="%.2f")
                        for c in ("Open", "High", "Low", "Close", "Adj Close")},
     )
-    for t, df, src in loaded:
-        with st.expander(f"Detail {t}"):
-            show_ticker(t, df, src, extended=extended, key=key)
+    for t, df, src in loaded:                  # charts built only when opened
+        exp = st.expander(f"Detail {t}", key=f"{key}_det_{t}", on_change="rerun")
+        if exp.open:
+            with exp:
+                show_ticker(t, df, src, extended=extended, key=key)
 
 
 LABELS = {
