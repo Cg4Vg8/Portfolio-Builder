@@ -2,8 +2,8 @@
 Local OHLCV cache for Yahoo Finance data.
 
 Storage, same file layout everywhere (<TICKER>.parquet + <TICKER>.json):
-  seed/                 core data shipped with the app, READ ONLY (8 series:
-                        FX, risk-free rates; tools/build_seed.py)
+  seed/                 core data shipped with the app, READ ONLY (9 series:
+                        FX, risk-free rates, ACWI proxy; tools/build_seed.py)
   cache/                SHARED public histories downloaded from Yahoo / ECB / BoE:
                         one physical copy, whoever downloaded it
   users/<space>/imported/   PRIVATE CSV imports of one user (workspace.py)
@@ -977,6 +977,68 @@ def save_imported(ticker: str, df: pd.DataFrame):
     })
 
 
+# A symbol that later became an official core series (e.g. ACWI) may already be
+# a private CSV import of a user. Core series hide private files, so such an
+# import is renamed "<T>-CSV" with every reference of that user to it: nothing
+# is deleted and the user's data keeps meaning what it meant before.
+def core_alias(ticker: str, taken=()) -> str:
+    """First free "<T>-CSV", "<T>-CSV2"... (not a private import nor in `taken`)."""
+    n = 1
+    while True:
+        alias = f"{ticker}-CSV" + (str(n) if n > 1 else "")
+        if alias not in taken and not _private_paths(alias)[0].exists():
+            return alias
+        n += 1
+
+
+def rename_refs(obj, mapping: dict, keep=("name",)):
+    """`obj` with every string value and dict key exactly equal to a key of
+    `mapping` replaced; the top-level fields in `keep` (a display name) are not."""
+    if isinstance(obj, dict):
+        return {(mapping.get(k, k) if isinstance(k, str) else k):
+                (v if k in keep else rename_refs(v, mapping, ())) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [rename_refs(v, mapping, ()) for v in obj]
+    return mapping.get(obj, obj) if isinstance(obj, str) else obj
+
+
+def migrate_core_imports() -> dict:
+    """Rename the current user's private imports whose symbol is now a core
+    series; returns {old: new} (empty, after one directory listing, when there
+    is nothing to do). Idempotent and safe to rerun after a crash: references
+    are rewritten first, the Parquet file (which defines the import) moves last."""
+    import workspace as ws
+    if not any(is_core(t) for t in private_tickers()):
+        return {}
+    import analyses
+    import watchlists as wl
+    with ws.user_lock():
+        legacy = [t for t in private_tickers() if is_core(t)]
+        mapping = {}
+        for t in legacy:
+            mapping[t] = core_alias(t, set(mapping.values()))
+        if not mapping:
+            return {}
+        ws._update(lambda d: d.update(assets=rename_refs(d["assets"], mapping, ()),
+                                      labels=rename_refs(d["labels"], mapping, ())))
+        for w in wl._all(fresh=True):
+            if set(w["tickers"]) & set(mapping):
+                data = {k: v for k, v in w.items() if k != "_file"}
+                wl._write({**data, "tickers": rename_refs(w["tickers"], mapping)}, w["_file"])
+        for stem in analyses.list_allocations():
+            data = analyses.load_allocation(stem)
+            new = rename_refs(data, mapping)
+            if new != data:
+                analyses.save_allocation(data["name"], new, keep_date=True, _stem=stem)
+        for t, alias in mapping.items():
+            (spq, sjs), (dpq, djs) = _private_paths(t), _private_paths(alias)
+            if sjs.exists():
+                os.replace(sjs, djs)
+            os.replace(spq, dpq)
+        _LAYER_MEMO.clear()
+    return mapping
+
+
 # --- Yahoo -----------------------------------------------------------------------
 def _now_str() -> str:
     return pd.Timestamp.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -1561,6 +1623,8 @@ def _inferred_info(ticker: str) -> dict:
     m = re.search(r"-([A-Z]{3})-", ticker)              # MSCI style ^892400-USD-STRD
     if m and m.group(1) in ISO_CURRENCIES:
         out.setdefault("currency", m.group(1))
+    if ticker == "ACWI":
+        out.update(type="ETF", currency="USD")
     if ticker in KNOWN_NAMES:
         out.setdefault("name", KNOWN_NAMES[ticker])
     return out

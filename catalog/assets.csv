@@ -4,14 +4,17 @@ AAF.L,Airtel Africa Plc,Stock,FTSE 100,Communication Services,Telecom Services,U
 AAL.L,Anglo American plc,Stock,FTSE 100,Basic Materials,Other Industrial Metals & Mining,United Kingdom,LSE,GBp,1999-05-24
 AAPL,Apple Inc.,Stock,S&P 100,Technology,Consumer Electronics,United States,NMS,USD,1980-12-12
 ABBV,AbbVie Inc.,Stock,S&P 100,Healthcare,Drug Manufacturers - General,United States,NYQ,USD,2013-01-02
+ABDN.L,Aberdeen Group Plc,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,2006-07-10
 ABF.L,Associated British Foods plc,Stock,FTSE 100,Consumer Defensive,Packaged Foods,United Kingdom,LSE,GBp,1988-07-01
 ABT,Abbott Laboratories,Stock,S&P 100,Healthcare,Medical Devices,United States,NYQ,USD,1980-03-17
 ACN,Accenture plc,Stock,S&P 100,Technology,Information Technology Services,United States,NYQ,USD,2001-07-19
+ACWI,iShares MSCI ACWI ETF (global benchmark proxy),ETF,,,,United States,NGM,USD,2008-03-28
 ADBE,Adobe Inc.,Stock,S&P 100,Technology,Software - Application,United States,NMS,USD,1986-08-13
 ADM.L,Admiral Group plc,Stock,FTSE 100,Financial Services,Insurance - Property & Casualty,United Kingdom,LSE,GBp,2004-09-23
 ADS.DE,adidas AG,Stock,DAX 40,Consumer Cyclical,Footwear & Accessories,Germany,GER,EUR,2002-01-01
 AIR.DE,Airbus SE,Stock,DAX 40,Industrials,Aerospace & Defense,Germany,GER,EUR,2002-01-01
 ALV.DE,Allianz SE,Stock,DAX 40,Financial Services,Insurance - Diversified,Germany,GER,EUR,2002-01-01
+ALW.L,Alliance Witan,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,1969-12-31
 AMAT,"Applied Materials, Inc.",Stock,S&P 100,Technology,Semiconductor Equipment & Materials,United States,NMS,USD,1980-03-17
 AMD,"Advanced Micro Devices, Inc.",Stock,S&P 100,Technology,Semiconductors,United States,NMS,USD,1980-03-17
 AMGN,Amgen Inc.,Stock,S&P 100,Healthcare,Drug Manufacturers - General,United States,NMS,USD,1983-06-17
@@ -20,6 +23,7 @@ AMT,American Tower Corporation,Stock,S&P 100,Real Estate,REIT - Specialty,United
 AMZN,"Amazon.com, Inc.",Stock,S&P 100,Consumer Cyclical,Internet Retail,United States,NMS,USD,1997-05-15
 ANET,"Arista Networks, Inc.",Stock,S&P 100,Technology,Computer Hardware,United States,NYQ,USD,2014-06-06
 ANTO.L,Antofagasta plc,Stock,FTSE 100,Basic Materials,Copper,United Kingdom,LSE,GBp,1988-07-01
+AUTO.L,Autotrader Group plc,Stock,FTSE 100,Communication Services,Internet Content & Information,United Kingdom,LSE,GBp,2015-03-19
 AV.L,Aviva plc,Stock,FTSE 100,Financial Services,Insurance - Diversified,United Kingdom,LSE,GBp,1988-07-01
 AVGO,Broadcom Inc.,Stock,S&P 100,Technology,Semiconductors,United States,NMS,USD,2009-08-06
 AVIO.MI,Avio S.p.A.,Stock,FTSE MIB,Industrials,Aerospace & Defense,Italy,MIL,EUR,2015-07-31
@@ -28,54 +32,70 @@ AZM.MI,Azimut Holding S.p.A.,Stock,FTSE MIB,Financial Services,Asset Management,
 AZN.L,AstraZeneca PLC,Stock,FTSE 100,Healthcare,Drug Manufacturers - General,United Kingdom,LSE,GBp,1993-05-21
 BA,The Boeing Company,Stock,S&P 100,Industrials,Aerospace & Defense,United States,NYQ,USD,1962-01-02
 BA.L,BAE Systems plc,Stock,FTSE 100,Industrials,Aerospace & Defense,United Kingdom,LSE,GBp,1988-07-01
+BAB.L,Babcock International Group PLC,Stock,FTSE 100,Industrials,Aerospace & Defense,United Kingdom,LSE,GBp,1989-08-11
 BAC,Bank of America Corporation,Stock,S&P 100,Financial Services,Banks - Diversified,United States,NYQ,USD,1973-02-21
 BAMI.MI,Banco BPM S.p.A.,Stock,FTSE MIB,Financial Services,Banks - Regional,Italy,MIL,EUR,2002-01-01
 BARC.L,Barclays PLC,Stock,FTSE 100,Financial Services,Banks - Diversified,United Kingdom,LSE,GBp,1988-07-01
 BAS.DE,BASF SE,Stock,DAX 40,Basic Materials,Chemicals,Germany,GER,EUR,2002-01-01
 BATS.L,British American Tobacco p.l.c.,Stock,FTSE 100,Consumer Defensive,Tobacco,United Kingdom,LSE,GBp,1995-01-03
 BAYN.DE,Bayer Aktiengesellschaft,Stock,DAX 40,Healthcare,Drug Manufacturers - General,Germany,GER,EUR,2002-01-01
+BBOX.L,Tritax Big Box REIT,Stock,FTSE 100,Real Estate,REIT - Industrial,United Kingdom,LSE,GBp,2013-12-09
+BBY.L,Balfour Beatty plc,Stock,FTSE 100,Industrials,Engineering & Construction,United Kingdom,LSE,GBp,1988-07-01
 BC.MI,Brunello Cucinelli S.p.A.,Stock,FTSE MIB,Consumer Cyclical,Luxury Goods,Italy,MIL,EUR,2012-04-27
 BEI.DE,Beiersdorf Aktiengesellschaft,Stock,DAX 40,Consumer Defensive,Household & Personal Products,Germany,GER,EUR,2002-01-01
+BGEO.L,Lion Finance Group PLC,Stock,FTSE 100,Financial Services,Banks - Regional,United Kingdom,LSE,GBp,2006-11-24
 BGN.MI,Banca Generali S.p.A.,Stock,FTSE MIB,Financial Services,Banks - Regional,Italy,MIL,EUR,2006-11-15
 BKNG,Booking Holdings Inc.,Stock,S&P 100,Consumer Cyclical,Travel Services,United States,NMS,USD,1999-03-31
 BLK,"BlackRock, Inc.",Stock,S&P 100,Financial Services,Asset Management,United States,NYQ,USD,1999-10-01
+BLND.L,British Land Company PLC,Stock,FTSE 100,Real Estate,REIT - Diversified,United Kingdom,LSE,GBp,1988-07-01
 BMED.MI,Banca Mediolanum S.p.A.,Stock,FTSE MIB,Financial Services,Banks - Regional,Italy,MIL,EUR,2002-01-01
 BMPS.MI,Banca Monte dei Paschi di Siena S.p.A.,Stock,FTSE MIB,Financial Services,Banks - Regional,Italy,MIL,EUR,2002-01-01
 BMW.DE,Bayerische Motoren Werke Aktiengesellschaft,Stock,DAX 40,Consumer Cyclical,Auto Manufacturers,Germany,GER,EUR,2002-01-01
 BMY,Bristol-Myers Squibb Company,Stock,S&P 100,Healthcare,Drug Manufacturers - General,United States,NYQ,USD,1972-06-01
 BNR.DE,Brenntag SE,Stock,DAX 40,Basic Materials,Specialty Chemicals,Germany,GER,EUR,2010-03-29
 BNY,The Bank of New York Mellon Corporation,Stock,S&P 100,Financial Services,Banks - Diversified,United States,NYQ,USD,1973-05-03
+BNZL.L,Bunzl plc,Stock,FTSE 100,Industrials,Specialty Business Services,United Kingdom,LSE,GBp,1988-07-01
 BP.L,BP p.l.c.,Stock,FTSE 100,Energy,Oil & Gas Integrated,United Kingdom,LSE,GBp,1988-07-01
 BPE.MI,BPER Banca SpA,Stock,FTSE MIB,Financial Services,Banks - Regional,Italy,MIL,EUR,2002-01-01
+BRBY.L,Burberry Group plc,Stock,FTSE 100,Consumer Cyclical,Luxury Goods,United Kingdom,LSE,GBp,2002-07-12
 BRK-B,Berkshire Hathaway Inc.,Stock,S&P 100,Financial Services,Insurance - Diversified,United States,NYQ,USD,1996-05-09
 BT-A.L,BT Group plc,Stock,FTSE 100,Communication Services,Telecom Services,United Kingdom,LSE,GBp,1988-07-01
+BTRW.L,Barratt Redrow plc,Stock,FTSE 100,Consumer Cyclical,Residential Construction,United Kingdom,LSE,GBp,1988-07-01
 BZU.MI,Buzzi S.p.A.,Stock,FTSE MIB,Basic Materials,Building Materials,Italy,MIL,EUR,2002-01-01
 C,Citigroup Inc.,Stock,S&P 100,Financial Services,Banks - Diversified,United States,NYQ,USD,1977-01-03
 CAT,Caterpillar Inc.,Stock,S&P 100,Industrials,Farm & Heavy Construction Machinery,United States,NYQ,USD,1962-01-02
 CBK.DE,Commerzbank AG,Stock,DAX 40,Financial Services,Banks - Regional,Germany,GER,EUR,2002-01-01
+CCC.L,Computacenter plc,Stock,FTSE 100,Technology,Information Technology Services,United Kingdom,LSE,GBp,1998-05-21
+CCEP.L,Coca-Cola Europacific Partners PLC,Stock,FTSE 100,Consumer Defensive,Beverages - Non-Alcoholic,United Kingdom,LSE,GBp,2019-03-28
 CCH.L,Coca-Cola HBC AG,Stock,FTSE 100,Consumer Defensive,Beverages - Non-Alcoholic,Switzerland,LSE,GBp,2013-04-29
 CMCSA,Comcast Corporation,Stock,S&P 100,Communication Services,Telecom Services,United States,NMS,USD,1980-03-17
+CNA.L,Centrica plc,Stock,FTSE 100,Utilities,Utilities - Independent Power Producers,United Kingdom,LSE,GBp,1997-02-17
 COF,Capital One Financial Corporation,Stock,S&P 100,Financial Services,Credit Services,United States,NYQ,USD,1994-11-16
 CON.DE,Continental Aktiengesellschaft,Stock,DAX 40,Consumer Cyclical,Auto Parts,Germany,GER,EUR,2002-01-01
 COP,ConocoPhillips,Stock,S&P 100,Energy,Oil & Gas E&P,United States,NYQ,USD,1981-12-31
 COST,Costco Wholesale Corporation,Stock,S&P 100,Consumer Defensive,Discount Stores,United States,NMS,USD,1986-07-09
 CPG.L,Compass Group PLC,Stock,FTSE 100,Consumer Cyclical,Restaurants,United Kingdom,LSE,USD,2000-01-04
 CPR.MI,Davide Campari-Milano N.V.,Stock,FTSE MIB,Consumer Defensive,Beverages - Wineries & Distilleries,Italy,MIL,EUR,2002-01-01
+CRDA.L,Croda International Plc,Stock,FTSE 100,Basic Materials,Specialty Chemicals,United Kingdom,LSE,GBp,1988-07-01
 CRM,"Salesforce, Inc.",Stock,S&P 100,Technology,Software - Application,United States,NYQ,USD,2004-06-23
 CSCO,"Cisco Systems, Inc.",Stock,S&P 100,Technology,Communication Equipment,United States,NMS,USD,1990-02-16
+CTEC.L,Convatec Group PLC,Stock,FTSE 100,Healthcare,Medical Instruments & Supplies,United Kingdom,LSE,GBp,2016-10-26
 CVS,CVS Health Corporation,Stock,S&P 100,Healthcare,Healthcare Plans,United States,NYQ,USD,1973-02-21
 CVX,Chevron Corporation,Stock,S&P 100,Energy,Oil & Gas Integrated,United States,NYQ,USD,1962-01-02
 DB1.DE,Deutsche Börse AG,Stock,DAX 40,Financial Services,Financial Data & Stock Exchanges,Germany,GER,EUR,2002-01-01
 DBK.DE,Deutsche Bank Aktiengesellschaft,Stock,DAX 40,Financial Services,Banks - Regional,Germany,GER,EUR,2002-01-01
+DCC.L,DCC Energy plc,Stock,FTSE 100,Energy,Oil & Gas Refining & Marketing,Ireland,LSE,GBp,2000-01-04
 DE,Deere & Company,Stock,S&P 100,Industrials,Farm & Heavy Construction Machinery,United States,NYQ,USD,1972-06-01
 DELL,Dell Technologies Inc.,Stock,S&P 100,Technology,Computer Hardware,United States,NYQ,USD,2016-08-17
 DGE.L,Diageo plc,Stock,FTSE 100,Consumer Defensive,Beverages - Wineries & Distilleries,United Kingdom,LSE,GBp,1988-05-03
 DHL.DE,DHL AG,Stock,DAX 40,Industrials,Integrated Freight & Logistics,Germany,GER,EUR,2002-01-01
 DHR,Danaher Corporation,Stock,S&P 100,Healthcare,Diagnostics & Research,United States,NYQ,USD,1978-12-29
 DIS,The Walt Disney Company,Stock,S&P 100,Communication Services,Entertainment,United States,NYQ,USD,1962-01-02
+DPLM.L,Diploma PLC,Stock,FTSE 100,Industrials,Industrial Distribution,United Kingdom,LSE,GBp,1988-07-01
 DTE.DE,Deutsche Telekom AG,Stock,DAX 40,Communication Services,Telecom Services,Germany,GER,EUR,2002-01-01
 DTG.DE,Daimler Truck Holding AG,Stock,DAX 40,Industrials,Farm & Heavy Construction Machinery,Germany,GER,EUR,2021-12-10
 DUK,Duke Energy Corporation,Stock,S&P 100,Utilities,Utilities - Regulated Electric,United States,NYQ,USD,1980-03-17
+EDV.L,Endeavour Mining plc,Stock,FTSE 100,Basic Materials,Gold,United Kingdom,LSE,GBp,2018-01-30
 EMR,Emerson Electric Co.,Stock,S&P 100,Industrials,Specialty Industrial Machinery,United States,NYQ,USD,1972-06-01
 ENEL.MI,Enel SpA,Stock,FTSE MIB,Utilities,Utilities - Diversified,Italy,MIL,EUR,2002-01-01
 ENI.MI,Eni S.p.A.,Stock,FTSE MIB,Energy,Oil & Gas Integrated,Italy,MIL,EUR,2002-01-01
@@ -84,7 +104,9 @@ EOAN.DE,E.ON SE,Stock,DAX 40,Utilities,Utilities - Diversified,Germany,GER,EUR,2
 ESTR,€STR — euro short-term rate,Risk-free,,,,,ECB,EUR,2019-10-01
 EURUSD=X,EUR/USD,Currency,,,,,CCY,USD,2003-12-01
 EXPN.L,Experian plc,Stock,FTSE 100,Industrials,Consulting Services,Ireland,LSE,GBp,2006-10-09
+EZJ.L,easyJet plc,Stock,FTSE 100,Industrials,Airlines,United Kingdom,LSE,GBp,2000-11-15
 FBK.MI,FinecoBank Banca Fineco S.p.A.,Stock,FTSE MIB,Financial Services,Banks - Regional,Italy,MIL,EUR,2014-07-02
+FCIT.L,F&C Investment Trust,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,1968-12-31
 FCT.MI,Fincantieri S.p.A.,Stock,FTSE MIB,Industrials,Aerospace & Defense,Italy,MIL,EUR,2014-07-03
 FDX,FedEx Corporation,Stock,S&P 100,Industrials,Integrated Freight & Logistics,United States,NYQ,USD,1978-04-12
 FME.DE,Fresenius Medical Care AG,Stock,DAX 40,Healthcare,Medical Care Facilities,Germany,GER,EUR,2002-01-01
@@ -93,6 +115,7 @@ FRES.L,Fresnillo plc,Stock,FTSE 100,Basic Materials,Other Precious Metals & Mini
 G.MI,Assicurazioni Generali S.p.A.,Stock,FTSE MIB,Financial Services,Insurance - Diversified,Italy,MIL,EUR,2002-01-01
 G1A.DE,GEA Group Aktiengesellschaft,Stock,DAX 40,Industrials,Specialty Industrial Machinery,Germany,GER,EUR,2002-01-01
 G24.DE,Scout24 SE,Stock,DAX 40,Communication Services,Internet Content & Information,Germany,GER,EUR,2015-10-01
+GAW.L,Games Workshop Group PLC,Stock,FTSE 100,Consumer Cyclical,Leisure,United Kingdom,LSE,GBp,1994-09-30
 GBPCHF=X,GBP/CHF,Currency,,,,,CCY,CHF,2003-10-01
 GBPEUR=X,GBP/EUR,Currency,,,,,CCY,EUR,2003-09-17
 GBPJPY=X,GBP/JPY,Currency,,,,,CCY,JPY,2003-12-01
@@ -116,27 +139,39 @@ HLN.L,Haleon plc,Stock,FTSE 100,Healthcare,Drug Manufacturers - Specialty & Gene
 HNR1.DE,Hannover Rück SE,Stock,DAX 40,Financial Services,Insurance - Reinsurance,Germany,GER,EUR,2002-01-01
 HOT.DE,HOCHTIEF Aktiengesellschaft,Stock,DAX 40,Industrials,Engineering & Construction,Germany,GER,EUR,2002-01-01
 HSBA.L,HSBC Holdings plc,Stock,FTSE 100,Financial Services,Banks - Diversified,United Kingdom,LSE,GBp,1988-07-05
+HSX.L,Hiscox Ltd,Stock,FTSE 100,Financial Services,Insurance - Property & Casualty,Bermuda,LSE,GBp,2000-01-04
+HWDN.L,Howden Joinery Group Plc,Stock,FTSE 100,Consumer Cyclical,"Furnishings, Fixtures & Appliances",United Kingdom,LSE,GBp,1992-07-16
 IAG.L,International Consolidated Airlines Group S.A.,Stock,FTSE 100,Industrials,Airlines,United Kingdom,LSE,GBp,2003-01-02
 IBM,International Business Machines Corporation,Stock,S&P 100,Technology,Information Technology Services,United States,NYQ,USD,1962-01-02
+ICG.L,ICG plc,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,1994-05-25
 IFX.DE,Infineon Technologies AG,Stock,DAX 40,Technology,Semiconductors,Germany,GER,EUR,2002-01-01
 IG.MI,Italgas S.p.A.,Stock,FTSE MIB,Utilities,Utilities - Regulated Gas,Italy,MIL,EUR,2016-11-07
+IGG.L,IG Group Holdings plc,Stock,FTSE 100,Financial Services,Capital Markets,United Kingdom,LSE,GBp,2005-04-28
 IHG.L,InterContinental Hotels Group PLC,Stock,FTSE 100,Consumer Cyclical,Lodging,United Kingdom,LSE,USD,2003-03-31
-III.L,3i Group Ord,Stock,FTSE 100,,,United Kingdom,LSE,GBp,1994-07-18
+III.L,3i Group Ord,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,1994-07-18
 IMB.L,Imperial Brands PLC,Stock,FTSE 100,Consumer Defensive,Tobacco,United Kingdom,LSE,GBp,1996-10-01
+IMI.L,IMI plc,Stock,FTSE 100,Industrials,Specialty Industrial Machinery,United Kingdom,LSE,GBp,1988-07-01
 INF.L,Informa plc,Stock,FTSE 100,Communication Services,Publishing,United Kingdom,LSE,GBp,1998-12-22
 INTC,Intel Corporation,Stock,S&P 100,Technology,Semiconductors,United States,NMS,USD,1980-03-17
 INTU,Intuit Inc.,Stock,S&P 100,Technology,Software - Application,United States,NMS,USD,1993-03-12
+INVP.L,Investec Group,Stock,FTSE 100,Financial Services,Capital Markets,South Africa,LSE,GBp,2002-07-22
 INW.MI,Infrastrutture Wireless Italiane S.p.A.,Stock,FTSE MIB,Real Estate,Real Estate Services,Italy,MIL,EUR,2015-06-22
 ISP.MI,Intesa Sanpaolo S.p.A.,Stock,FTSE MIB,Financial Services,Banks - Regional,Italy,MIL,EUR,2002-01-01
 ISRG,"Intuitive Surgical, Inc.",Stock,S&P 100,Healthcare,Medical Instruments & Supplies,United States,NMS,USD,2000-06-16
+ITH.L,Ithaca Energy plc,Stock,FTSE 100,Energy,Oil & Gas E&P,United Kingdom,LSE,GBp,2022-11-09
+ITRK.L,Intertek Group plc,Stock,FTSE 100,Industrials,Specialty Business Services,United Kingdom,LSE,GBp,2002-05-24
+JD.L,JD Sports Fashion Plc,Stock,FTSE 100,Consumer Cyclical,Apparel Retail,United Kingdom,LSE,GBp,1996-10-22
 JNJ,Johnson & Johnson,Stock,S&P 100,Healthcare,Drug Manufacturers - General,United States,NYQ,USD,1962-01-02
 JPM,JPMorgan Chase & Co.,Stock,S&P 100,Financial Services,Banks - Diversified,United States,NYQ,USD,1980-03-17
+KGF.L,Kingfisher plc,Stock,FTSE 100,Consumer Cyclical,Home Improvement Retail,United Kingdom,LSE,GBp,1988-07-01
 KO,The Coca-Cola Company,Stock,S&P 100,Consumer Defensive,Beverages - Non-Alcoholic,United States,NYQ,USD,1962-01-02
+LAND.L,Land Securities Group Plc,Stock,FTSE 100,Real Estate,REIT - Diversified,United Kingdom,LSE,GBp,1988-07-01
 LDO.MI,Leonardo S.p.a.,Stock,FTSE MIB,Industrials,Aerospace & Defense,Italy,MIL,EUR,2005-07-18
 LGEN.L,Legal & General Group Plc,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,1988-07-01
 LIN,Linde plc,Stock,S&P 100,Basic Materials,Specialty Chemicals,United States,NMS,USD,1992-06-17
 LLOY.L,Lloyds Banking Group plc,Stock,FTSE 100,Financial Services,Banks - Regional,United Kingdom,LSE,GBp,1995-12-28
 LLY,Eli Lilly and Company,Stock,S&P 100,Healthcare,Drug Manufacturers - General,United States,NYQ,USD,1972-06-01
+LMP.L,LondonMetric Property Plc,Stock,FTSE 100,Real Estate,REIT - Industrial,United Kingdom,LSE,GBp,2007-11-07
 LMT,Lockheed Martin Corporation,Stock,S&P 100,Industrials,Aerospace & Defense,United States,NYQ,USD,1962-01-02
 LOW,"Lowe's Companies, Inc.",Stock,S&P 100,Consumer Cyclical,Home Improvement Retail,United States,NYQ,USD,1980-03-17
 LRCX,Lam Research Corporation,Stock,S&P 100,Technology,Semiconductor Equipment & Materials,United States,NMS,USD,1984-05-04
@@ -149,13 +184,17 @@ MCD,McDonald's Corporation,Stock,S&P 100,Consumer Cyclical,Restaurants,United St
 MDLZ,"Mondelez International, Inc.",Stock,S&P 100,Consumer Defensive,Confectioners,United States,NMS,USD,2001-06-13
 MDT,Medtronic plc,Stock,S&P 100,Healthcare,Medical Devices,United States,NYQ,USD,1973-05-02
 META,"Meta Platforms, Inc.",Stock,S&P 100,Communication Services,Internet Content & Information,United States,NMS,USD,2012-05-18
+MKS.L,Marks and Spencer Group plc,Stock,FTSE 100,Consumer Cyclical,Department Stores,United Kingdom,LSE,GBp,1988-07-01
 MMM,3M Company,Stock,S&P 100,Industrials,Conglomerates,United States,NYQ,USD,1962-01-02
+MNG.L,M&G plc,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,2019-10-21
 MO,"Altria Group, Inc.",Stock,S&P 100,Consumer Defensive,Tobacco,United States,NYQ,USD,1962-01-02
 MONC.MI,Moncler S.p.A.,Stock,FTSE MIB,Consumer Cyclical,Apparel Manufacturing,Italy,MIL,EUR,2013-12-16
 MRK,"Merck & Co., Inc.",Stock,S&P 100,Healthcare,Drug Manufacturers - General,United States,NYQ,USD,1962-01-02
 MRK.DE,Merck KGaA,Stock,DAX 40,Healthcare,Drug Manufacturers - Specialty & Generic,Germany,GER,EUR,2002-01-01
+MRO.L,Melrose Industries PLC,Stock,FTSE 100,Industrials,Specialty Industrial Machinery,United Kingdom,LSE,GBp,2003-10-28
 MS,Morgan Stanley,Stock,S&P 100,Financial Services,Capital Markets,United States,NYQ,USD,1993-02-23
 MSFT,Microsoft Corporation,Stock,S&P 100,Technology,Software - Infrastructure,United States,NMS,USD,1986-03-13
+MTLN.L,Metlen Energy & Metals PLC,Stock,FTSE 100,Utilities,Utilities - Diversified,Greece,LSE,EUR,2025-08-04
 MTX.DE,MTU Aero Engines AG,Stock,DAX 40,Industrials,Aerospace & Defense,Germany,GER,EUR,2005-06-06
 MU,"Micron Technology, Inc.",Stock,S&P 100,Technology,Semiconductors,United States,NMS,USD,1984-06-01
 MUV2.DE,Münchener Rückversicherungs-Gesellschaft Aktiengesellschaft in München,Stock,DAX 40,Financial Services,Insurance - Reinsurance,Germany,GER,EUR,2002-01-01
@@ -169,6 +208,7 @@ NWG.L,NatWest Group plc,Stock,FTSE 100,Financial Services,Banks - Regional,Unite
 NXT.L,NEXT plc,Stock,FTSE 100,Consumer Cyclical,Apparel Retail,United Kingdom,LSE,GBp,1988-07-01
 ORCL,Oracle Corporation,Stock,S&P 100,Technology,Software - Infrastructure,United States,NYQ,USD,1986-03-12
 PANW,"Palo Alto Networks, Inc.",Stock,S&P 100,Technology,Software - Infrastructure,United States,NMS,USD,2012-07-20
+PCT.L,Polar Capital Technology Trust,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,1996-12-16
 PEP,"PepsiCo, Inc.",Stock,S&P 100,Consumer Defensive,Beverages - Non-Alcoholic,United States,NMS,USD,1972-06-01
 PFE,Pfizer Inc.,Stock,S&P 100,Healthcare,Drug Manufacturers - General,United States,NYQ,USD,1972-06-01
 PG,The Procter & Gamble Company,Stock,S&P 100,Consumer Defensive,Household & Personal Products,United States,NYQ,USD,1962-01-02
@@ -177,6 +217,8 @@ PLTR,Palantir Technologies Inc.,Stock,S&P 100,Technology,Software - Infrastructu
 PM,Philip Morris International Inc.,Stock,S&P 100,Consumer Defensive,Tobacco,United States,NYQ,USD,2008-03-17
 PRU.L,Prudential plc,Stock,FTSE 100,Financial Services,Insurance - Life,Hong Kong,LSE,GBp,1988-07-01
 PRY.MI,Prysmian S.p.A.,Stock,FTSE MIB,Industrials,Electrical Equipment & Parts,Italy,MIL,EUR,2007-05-03
+PSH.L,"Pershing Square Holdings, Ltd.",Stock,FTSE 100,Financial Services,Asset Management,United States,LSE,GBp,2017-03-10
+PSON.L,Pearson plc,Stock,FTSE 100,Communication Services,Publishing,United Kingdom,LSE,GBp,1988-07-01
 PST.MI,Poste Italiane S.p.A.,Stock,FTSE MIB,Industrials,Integrated Freight & Logistics,Italy,MIL,EUR,2015-10-27
 QCOM,QUALCOMM Incorporated,Stock,S&P 100,Technology,Semiconductors,United States,NMS,USD,1991-12-13
 QIA.DE,Qiagen N.V.,Stock,DAX 40,Healthcare,Diagnostics & Research,Germany,GER,EUR,2002-01-01
@@ -186,25 +228,31 @@ RHM.DE,Rheinmetall AG,Stock,DAX 40,Industrials,Aerospace & Defense,Germany,GER,E
 RIO.L,Rio Tinto Group,Stock,FTSE 100,Basic Materials,Other Industrial Metals & Mining,United Kingdom,LSE,GBp,1988-07-01
 RKT.L,Reckitt Benckiser Group plc,Stock,FTSE 100,Consumer Defensive,Household & Personal Products,United Kingdom,LSE,GBp,1988-07-01
 RR.L,Rolls-Royce Holdings plc,Stock,FTSE 100,Industrials,Aerospace & Defense,United Kingdom,LSE,GBp,1988-07-01
+RTO.L,Rentokil Initial plc,Stock,FTSE 100,Industrials,Specialty Business Services,United Kingdom,LSE,GBp,1988-07-01
 RTX,RTX Corporation,Stock,S&P 100,Industrials,Aerospace & Defense,United States,NYQ,USD,1962-04-02
 RWE.DE,RWE Aktiengesellschaft,Stock,DAX 40,Utilities,Utilities - Diversified,Germany,GER,EUR,2002-01-01
 SAP.DE,SAP SE,Stock,DAX 40,Technology,Software - Application,Germany,GER,EUR,2002-01-01
+SBRY.L,J Sainsbury plc,Stock,FTSE 100,Consumer Defensive,Grocery Stores,United Kingdom,LSE,GBp,1988-07-01
 SBUX,Starbucks Corporation,Stock,S&P 100,Consumer Cyclical,Restaurants,United States,NMS,USD,1992-06-26
 SCHW,The Charles Schwab Corporation,Stock,S&P 100,Financial Services,Capital Markets,United States,NYQ,USD,1987-09-22
+SDLF.L,Standard Life plc,Stock,FTSE 100,Financial Services,Insurance - Life,United Kingdom,LSE,GBp,2009-11-17
 SGE.L,The Sage Group plc,Stock,FTSE 100,Technology,Software - Application,United Kingdom,LSE,GBp,1989-12-13
 SGRO.L,SEGRO Plc,Stock,FTSE 100,Real Estate,REIT - Industrial,United Kingdom,LSE,GBp,1988-07-01
 SHEL.L,Shell plc,Stock,FTSE 100,Energy,Oil & Gas Integrated,United Kingdom,LSE,GBp,1996-08-29
 SHL.DE,Siemens Healthineers AG,Stock,DAX 40,Healthcare,Medical Devices,Germany,GER,EUR,2018-04-12
 SIE.DE,Siemens Aktiengesellschaft,Stock,DAX 40,Industrials,Specialty Industrial Machinery,Germany,GER,EUR,2002-01-01
-SMT.L,Scottish Mortgage Ord,Stock,FTSE 100,,,United Kingdom,LSE,GBp,1968-12-31
+SMIN.L,Smiths Group plc,Stock,FTSE 100,Industrials,Specialty Industrial Machinery,United Kingdom,LSE,GBp,1988-07-01
+SMT.L,Scottish Mortgage Ord,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,1968-12-31
 SN.L,Smith & Nephew plc,Stock,FTSE 100,Healthcare,Medical Devices,United Kingdom,LSE,GBp,1988-07-01
 SNDK,Sandisk Corporation,Stock,S&P 100,Technology,Computer Hardware,United States,NMS,USD,2025-02-13
 SO,The Southern Company,Stock,S&P 100,Utilities,Utilities - Regulated Electric,United States,NYQ,USD,1981-12-31
 SONIA,SONIA — sterling overnight index average,Risk-free,,,,,Bank of England,GBP,1997-01-02
 SPM.MI,Saipem SpA,Stock,FTSE MIB,Energy,Oil & Gas Equipment & Services,Italy,MIL,EUR,2002-01-01
+SPX.L,Spirax Group plc,Stock,FTSE 100,Industrials,Specialty Industrial Machinery,United Kingdom,LSE,GBp,1988-07-01
 SRG.MI,Snam S.p.A.,Stock,FTSE MIB,Utilities,Utilities - Regulated Gas,Italy,MIL,EUR,2002-01-01
 SSE.L,SSE plc,Stock,FTSE 100,Utilities,Utilities - Diversified,United Kingdom,LSE,GBp,1991-06-17
 STAN.L,Standard Chartered PLC,Stock,FTSE 100,Financial Services,Banks - Diversified,United Kingdom,LSE,GBp,1988-07-01
+STJ.L,St. James's Place plc,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,1990-08-28
 STLAM.MI,Stellantis N.V.,Stock,FTSE MIB,Consumer Cyclical,Auto Manufacturers,Italy,MIL,EUR,2002-01-01
 STMMI.MI,STMicroelectronics N.V.,Stock,FTSE MIB,Technology,Semiconductors,Italy,MIL,EUR,2002-01-01
 SVT.L,Severn Trent PLC,Stock,FTSE 100,Utilities,Utilities - Regulated Water,United Kingdom,LSE,GBp,1989-12-11
@@ -233,8 +281,11 @@ VNA.DE,Vonovia SE,Stock,DAX 40,Real Estate,Real Estate Services,Germany,GER,EUR,
 VOD.L,Vodafone Group Public Limited Company,Stock,FTSE 100,Communication Services,Telecom Services,United Kingdom,LSE,GBp,1988-10-25
 VOW3.DE,Volkswagen AG,Stock,DAX 40,Consumer Cyclical,Auto Manufacturers,Germany,GER,EUR,2002-01-01
 VZ,Verizon Communications Inc.,Stock,S&P 100,Communication Services,Telecom Services,United States,NYQ,USD,1983-11-21
+WEIR.L,Weir PLC,Stock,FTSE 100,Industrials,Specialty Industrial Machinery,United Kingdom,LSE,GBp,1988-07-01
 WFC,Wells Fargo & Company,Stock,S&P 100,Financial Services,Banks - Diversified,United States,NYQ,USD,1972-06-01
 WMT,Walmart Inc.,Stock,S&P 100,Consumer Defensive,Discount Stores,United States,NMS,USD,1972-08-25
+WPP.L,WPP plc,Stock,FTSE 100,Communication Services,Advertising Agencies,United Kingdom,LSE,GBp,1995-03-24
+WTB.L,Whitbread plc,Stock,FTSE 100,Consumer Cyclical,Lodging,United Kingdom,LSE,GBp,1988-07-01
 XOM,ExxonMobil Holdings Corporation,Stock,S&P 100,Energy,Oil & Gas Integrated,United States,NYQ,USD,1962-01-02
 ZAL.DE,Zalando SE,Stock,DAX 40,Consumer Cyclical,Internet Retail,Germany,GER,EUR,2014-10-01
 ^IRX,13-week US Treasury bill (^IRX),Risk-free,,,,,CGI,USD,1960-01-04

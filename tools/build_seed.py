@@ -1,6 +1,6 @@
 """
-Rebuild seed/ with the core data only (indices.core_tickers(): the 8
-exchange rates and risk-free rates): download (or update) them into the local
+Rebuild seed/ with the core data only (indices.core_tickers(): the 9
+exchange rates, risk-free rates and ACWI benchmark proxy): download (or update) them into the local
 cache/ (incremental: the current seed/ is the starting point), then write them
 to seed/ (ZSTD Parquet). Single stocks are not shipped: they are in the catalog
 (tools/build_catalog.py) and downloaded on demand.

@@ -85,6 +85,11 @@ _keep_widget_state()
 import backup
 
 backup.recover()                         # a restore interrupted by a crash: rolled back
+import cache_store as cs
+
+for _old, _new in cs.migrate_core_imports().items():   # an import named like a new core series
+    st.info(f"Your imported '{_old}' is now '{_new}': '{_old}' is an official core series of "
+            "the app. Watchlists and saved portfolios that used your file were updated.")
 if "_ws_restore_settings" in st.session_state:          # a workspace backup was restored
     backup.apply_pending(st.session_state)
 import ui

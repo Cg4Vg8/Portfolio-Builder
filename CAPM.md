@@ -1,0 +1,74 @@
+# Expected returns in Markowitz
+
+The existing optimizer takes an annual expected return vector and historical
+sample covariance matrix. Historical arithmetic mean (252 times daily mean)
+remains the default. CAPM and Hybrid Historical–CAPM are alternative inputs;
+they do not change the covariance estimator, return panel, constraints, solver,
+capital allocation or historical VaR/CVaR.
+
+## Model
+
+For an asset i and benchmark m, beta = Cov(r_i,r_m) / Var(r_m).
+The CAPM total expected return is rf + beta * ERP_m, where ERP is the
+annual arithmetic expected excess return of the benchmark in the portfolio
+currency. The same annual arithmetic risk-free rate already used by the
+optimizer is used here. If the effective annual risk-free rate is 4.5%, its
+arithmetic scale is 252*((1.045)^(1/252)-1), about 4.4021%.
+
+Hybrid = (1-alpha)*historical_mean + alpha*CAPM, with alpha between 0 and 1.
+Example: rf=3%, ERP=6%, beta=1.2, historical mean=14%, alpha=0.5:
+CAPM=10.2%, hybrid=12.1%. Alpha endpoints recover the corresponding estimates.
+
+## Benchmarks and estimation
+
+- Global (default): ACWI, iShares MSCI ACWI ETF, an investable proxy, not the
+  official MSCI index level. Shared default with Black-Litterman. The ETF can
+  have fees, tracking error and trading-hours differences; it remains an ETF
+  and is not automatically included in any user portfolio.
+- Local: OEF (S&P 100), EXS1.DE (DAX), IMIB.MI (FTSE MIB), ISF.L (FTSE 100).
+  Editable per market group; a custom asset without unambiguous membership
+  must be assigned its benchmark explicitly. This is a multi-market heuristic,
+  not a single-market CAPM equilibrium. The market-group labels are the catalog
+  groups, not claims about the issuer's domicile.
+- Beta window ends at the analysis end date, default five years. Daily,
+  weekly or monthly paired returns; match adjusted price endpoints first,
+  after causal FX conversion to the analysis currency. Weekly/monthly use the
+  last jointly available price per calendar bucket and skip gaps in bucket
+  sequence. Boundary buckets may be partial; daily gaps can span multiple
+  trading sessions. Effective sample dates and observation count are shown.
+  Minimum matched observations: 60 daily, 26 weekly, 12 monthly. No future
+  prices or filled-forward asset prices. Missing data, invalid prices and
+  degenerate benchmark variance are errors, never silent zero betas.
+- Manual ERP default 5% is an editable modeling assumption, not a forecast.
+  Historical ERP is one value per benchmark: 252 times its own daily mean
+  (in the beta window) less the arithmetic risk-free rate. Historical ERP is
+  not tied to each asset's shorter matched sample; beta frequency does not
+  change this annualization. Negative premiums and negative betas are allowed.
+- All prices and FX histories are cache-first. Fetch benchmark histories is
+  explicit. ACWI is the ninth core series, updated by the existing workflow.
+  Local benchmark proxies are not included in the seed or updated by default.
+- Changing estimator, benchmark, premium, frequency, window or weight
+  invalidates the result. Benchmark/FX fingerprints invalidate stale results.
+  Saved results store estimator settings, asset expected returns and CAPM
+  diagnostics. Recalculation uses current data, not a point-in-time archive.
+
+CAPM restricts the cross-sectional expected returns and may reduce estimation
+noise; beta and the premium remain uncertain, and the model has empirical
+limitations. A higher estimated frontier or Sharpe ratio is not evidence of
+better out-of-sample performance. The optional comparison uses the same
+covariance and constraints, and evaluates returns under each estimator.
+
+References: Sharpe (1964), *Capital Asset Prices: A Theory of Market Equilibrium
+under Conditions of Risk*, Journal of Finance 19(3), 425–442; Lintner (1965),
+*The Valuation of Risk Assets and the Selection of Risky Investments in Stock
+Portfolios and Capital Budgets*, Review of Economics and Statistics 47(1),
+13–37. See also Benninga and Mofkadi, *Financial Modeling*, 5th ed., MIT Press,
+2021, ch. 3 (CAPM), ch. 11 (efficient portfolios), ch. 13 (betas and SML).
+
+FTSE catalog membership baseline (100 constituents after 1 October 2026):
+https://en.wikipedia.org/wiki/FTSE_100_Index#Constituents ; official index:
+https://www.londonstockexchange.com/en/indices/ftse-100/constituents .
+The December review announced on 2 December 2026 becomes effective 21 December:
+https://www.lseg.com/en/media-centre/press-releases/ftse-russell/2026/ftse-uk-index-series-quarterly-review-december-2026 .
+IMIB listing: https://www.ishares.com/uk/individual/en/products/251805/ishares-ftse-mib-ucits-etf-inc-fund .
+Provider symbol mappings and descriptive metadata need live verification before release.

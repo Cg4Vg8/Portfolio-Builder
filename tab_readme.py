@@ -152,7 +152,7 @@ def render():
     st.subheader("🔎 Catalog — how it works", anchor="readme-download")
     st.markdown(
         """
-**The catalog.** The app knows 239 instruments (`catalog/assets.csv`: ticker,
+**The catalog.** The app knows 290 instruments (`catalog/assets.csv`: ticker,
 name, type, index, sector, industry, country, exchange, currency, first date).
 The table is filtered on these metadata only: browsing never reads a price
 history nor contacts a provider. The filters (Index, Country, Sector,
@@ -412,6 +412,12 @@ data stay in one folder across sessions. No paid storage is used.
 """
     )
     st.subheader("📊 Markowitz optimization — how it works", anchor="readme-markowitz")
+    st.markdown("""**Expected returns estimation.** Historical arithmetic mean remains the default.
+CAPM and Hybrid Historical–CAPM change only the expected-return vector, not the historical covariance estimator or the solver.
+Global benchmark (default ACWI, an ETF proxy for MSCI ACWI) or local benchmark proxies (OEF, EXS1.DE, IMIB.MI, ISF.L) may be selected and customised. CAPM betas use adjusted prices converted to the analysis currency before matching price endpoints; the beta period and frequency are independently configurable. A manual annual arithmetic market premium is an assumption; historical premiums are estimated per benchmark from its own daily sample. Local premiums are in the same analysis currency and represent a multi-market heuristic. The hybrid combines the historical and CAPM estimates. No benchmark download is automatic; explicit fetch only. Model estimates are not guaranteed forecasts.""")
+    st.latex(r"\beta_i=\frac{\operatorname{Cov}(r_i,r_m)}{\operatorname{Var}(r_m)},\qquad \mu_i^{CAPM}=r_f+\beta_i ERP_m")
+    st.latex(r"\mu_i^{hybrid}=(1-\alpha)\mu_i^{hist}+\alpha\mu_i^{CAPM}")
+    st.caption("Example: arithmetic risk-free rate 3%, market premium 6%, beta 1.2 → CAPM 10.2%. With historical mean 14% and CAPM weight 50%, hybrid return 12.1%. See CAPM.md for details, assumptions and sources.")
     st.markdown(
         r"""
 **The question.** Given the titles you choose, which fully invested, long-only
@@ -567,8 +573,8 @@ Moving the target only picks a point already computed.
     st.latex(r"\begin{gathered}\mu = 252\cdot\frac{R^\top 1_T}{T}, \\ "
              r"\Sigma = 252\cdot\frac{Y^\top Y}{T-1}, \\ Y = R - 1_T\,\bar r^\top"
              r"\end{gathered}")
-    st.markdown("The expected return $\\mu_i$ is **estimated** from the historical mean of "
-                "daily returns — an estimate from the past, not a forecast. For weights $w$:")
+    st.markdown("With the default estimator, the expected return $\\mu_i$ is **estimated** from the historical mean of "
+                "daily returns — an estimate from the past, not a forecast. CAPM and Hybrid replace the expected-return vector, retaining the same historical covariance. For weights $w$:")
     st.latex(r"\begin{gathered}\mu_p = w^\top\mu \quad\text{(estimated return)}, \\ "
              r"\sigma_p^2 = w^\top\Sigma w \quad\text{(variance)}, \\ "
              r"\sigma_p = \sqrt{w^\top\Sigma w} \quad\text{(volatility)}\end{gathered}")
@@ -627,14 +633,14 @@ portfolio that an earlier version saved over its index file is recovered.
 
 **Data storage and speed.** Three layers. The **catalog**
 (`catalog/assets.csv`, metadata only: ticker, name, type, index, sector,
-industry, country, exchange, currency, first date) lists the 239 known
-instruments — the market groups S&P 100, DAX 40, FTSE MIB and FTSE 100 (its 50
-largest constituents) and the core series — and is browsed, filtered and
+industry, country, exchange, currency, first date) lists the 290 known
+instruments — the market groups S&P 100, DAX 40, FTSE MIB and FTSE 100 (all 100
+constituents) and the core series — and is browsed, filtered and
 selected in the **Catalog** tab without reading any history. The **core data**
-are 8 series: the exchange rates EURUSD, GBPUSD, GBPEUR, GBPCHF, GBPJPY
+are 9 series: the exchange rates EURUSD, GBPUSD, GBPEUR, GBPCHF, GBPJPY
 (inverses and USD crosses are derived) and the risk-free rates €STR, ^IRX,
-SONIA (1.3 MB), read in place from the read-only `seed/` folder. No benchmark
-index, stock or ETF is shipped: select stocks in the Catalog and press *Add to
+SONIA, plus ACWI (iShares MSCI ACWI ETF proxy), read in place from the read-only
+`seed/` folder. No individual stock is shipped: select stocks in the Catalog and press *Add to
 my cache* (an index level such as ^FTSE: *Add custom ticker*; default 10
 years; 1, 3, 5, 20 years, the full history or a custom date range; an earlier
 start re-downloads the history from that date so Adjusted Close stays on one
@@ -693,10 +699,8 @@ and were saved later (a correction); an imported copy always stays, and your
 names and notes are kept.
 
 **UK market, GBP and pence.** The FTSE 100 group (`indices.FTSE100`) is
-the 50 largest constituents as of December 2026 (FTSE Russell review), ranked by
-the Yahoo Finance market capitalisation on 2026-12-05 as a proxy of the
-free-float capitalisation; Ashtead, Phoenix and DS Smith are no longer on Yahoo
-under their old symbols. London prices and dividends are mostly quoted in pence
+all 100 constituents after the 1 October 2026 changes. The quarterly review
+announced 2 December takes effect 21 December 2026. London prices and dividends are mostly quoted in pence
 (GBp, 1 GBP = 100 GBp): they are divided by 100 once, when converted (returns,
 amounts and share quantities in GBP or any other currency); Compass and IHG are
 quoted in USD. Inverse pairs (EURGBP = 1 / GBPEUR) and crosses through USD are

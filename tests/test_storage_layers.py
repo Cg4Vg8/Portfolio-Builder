@@ -274,8 +274,10 @@ def test_restoring_a_backup_never_replaces_a_core_series(layers):
                                                  "imported": ["SONIA"]}))
         z.writestr("imported/SONIA.parquet", fake.getvalue())
     rep = backup.restore(*backup.parse(buf.getvalue(), "b.zip"))
-    assert rep["imported"] == [] and any("core series" in x for x in rep["skipped"])
+    # the user's file is kept under another name, the core series is untouched
+    assert rep["imported"] == ["SONIA-CSV"] and any("core series" in x for x in rep["renamed"])
     assert cs._read_paths("SONIA") == files(seed, "SONIA")
+    assert cs.private_tickers() == ["SONIA-CSV"]
 
 
 # --- 6. diagnostics -------------------------------------------------------------------------

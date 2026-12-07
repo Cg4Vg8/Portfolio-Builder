@@ -211,6 +211,8 @@ def validate(p) -> dict:
     if s is not None:
         if not isinstance(s, dict):
             raise ValueError(f"'{name}': settings must be an object")
+        import capm_settings
+        capm_settings.validate_settings(s, cs.is_valid_ticker)
         assets = s.get("mk_assets", [])
         if not (isinstance(assets, list) and all(isinstance(t, str) and cs.is_valid_ticker(t)
                                                  for t in assets)):

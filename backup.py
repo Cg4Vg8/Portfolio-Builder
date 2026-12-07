@@ -58,10 +58,12 @@ MAX_UNZIPPED = 300_000_000
 MAX_RATIO = 100                       # uncompressed / compressed, per member
 MAX_FILES = 4000
 _MEMBER_RE = re.compile(r"^(workspace\.json|imported/[A-Za-z0-9_^=&.-]{1,40}\.(parquet|json))$")
+from capm_settings import KEYS as CAPM_KEYS
+
 SETTINGS_KEYS = ("mk_start", "mk_end", "mk_base", "mk_rf_sel", "mk_rf", "mk_cons_on",
                  "mk_short", "mk_lo", "mk_lo_s", "mk_hi", "mk_gross", "mk_borrow",
                  "mk_limits_per", "mk_assets", "cat_cov", "cat_cov_start", "cat_cov_end",
-                 "single_ext")
+                 "single_ext") + CAPM_KEYS
 _DATE_KEYS = ("mk_start", "mk_end", "cat_cov_start", "cat_cov_end")
 PENDING = "_ws_restore_settings"
 
@@ -134,6 +136,8 @@ def _num(v) -> bool:
 
 def _check_settings(s: dict):
     import fx
+    import capm_settings
+    capm_settings.validate_settings(s, cs.is_valid_ticker)
     for k, v in s.items():
         if k not in SETTINGS_KEYS or v is None:
             continue                                # unknown keys are not restored
@@ -403,6 +407,18 @@ def _apply(cfg, frames, portfolios, replace) -> dict:
     import analyses
     import watchlists as wl
     rep = {"watchlists": [], "portfolios": [], "imported": [], "skipped": [], "renamed": []}
+    # an import named like a core series (e.g. ACWI before it became one) is
+    # restored as "<T>-CSV", with the backup's references to it
+    moved = {}
+    for t in frames:
+        if cs.is_core(t):
+            moved[t] = cs.core_alias(t, set(frames) | set(moved.values()))
+    if moved:
+        frames = {moved.get(t, t): df for t, df in frames.items()}
+        cfg = cs.rename_refs(cfg, moved, ())
+        portfolios = [cs.rename_refs(p, moved) for p in portfolios]
+        rep["renamed"] += [f"import {t} → {a} ({t} is now an official core series)"
+                           for t, a in moved.items()]
     have_imp = set(cs.private_tickers())
     have_public = set(ws.assets()) - have_imp
     skipped_imports = set()
@@ -488,6 +504,10 @@ def apply_pending(state):
     s = state.pop(PENDING, None)
     if not s:
         return
+    if any(k.startswith("mk_") for k in s):
+        for k in list(state):
+            if k in CAPM_KEYS or str(k).startswith(("mk_capm_erp_", "mk_capm_override_")):
+                state.pop(k, None)
     for k, v in s.items():
         if k not in SETTINGS_KEYS:
             continue
@@ -502,6 +522,11 @@ def apply_pending(state):
             import ui
             ui.set_selection("mk_uni", v or [])
         state[k] = v
+        if k in ("mk_capm_mapping", "mk_capm_premiums"):
+            prefix = "mk_capm_override_" if k.endswith("mapping") else "mk_capm_erp_"
+            for old in list(state):
+                if str(old).startswith(prefix): state.pop(old, None)
+            for t, x in v.items(): state[prefix+t] = x
     state["mk_limits_ver"] = state.get("mk_limits_ver", 0) + 1
 
 

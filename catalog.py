@@ -3,7 +3,7 @@ Asset catalog: every instrument the app knows (catalog/assets.csv), metadata
 only — ticker, name, type, index membership, sector, industry, country,
 exchange, trading currency and the first date Yahoo has. No price history is
 needed to browse it; histories are downloaded on demand (Catalog tab) into
-cache/. The core data (exchange rates, risk-free rates) ship
+cache/. The core data (exchange rates, risk-free rates, global benchmark proxy) ship
 in seed/.
 
 Rebuild the file after changing the index lists in indices.py (see

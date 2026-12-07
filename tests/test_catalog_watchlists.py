@@ -49,7 +49,7 @@ def test_catalog_is_complete_and_metadata_only(monkeypatch):
 
 def test_catalog_filters_and_group():
     cat = catalog.load()
-    uk = catalog.filter_frame(cat, "", Index=["FTSE 100"], Type=["Stock"])
+    uk = catalog.filter_frame(cat, "", Index=["FTSE 100"])
     assert set(uk["Ticker"]) == set(indices.FTSE100)
     assert len(catalog.filter_frame(uk, "", Country=["United Kingdom"])) >= 40   # Yahoo domicile
     assert set(catalog.filter_frame(cat, "", Index=["FTSE MIB"])["Ticker"]) == \
@@ -107,7 +107,7 @@ def test_core_data_are_protected_and_usage_is_reported(yahoo, wdir):
 def test_seed_holds_core_data_only():
     seed = cs.SEED_DIR
     stems = {cs.ticker_of(p.stem) for p in Path(seed).glob("*.parquet")}
-    assert stems == set(indices.core_tickers()) and len(stems) == 8   # FX + risk-free only
+    assert stems == set(indices.core_tickers()) and len(stems) == 9   # FX, risk-free and ACWI
     size = sum(p.stat().st_size for p in Path(seed).iterdir()) / 1e6
     assert size < 5                                                    # MB
     import pyarrow.parquet as pq

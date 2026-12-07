@@ -1,0 +1,65 @@
+# Portfolio Optimizer
+
+Streamlit app to build and test investment portfolios from market data:
+Markowitz mean-variance optimization (historical, CAPM or hybrid expected
+returns), Black-Litterman, constraints, risk measures and whole-share
+allocation, on a local cache of Yahoo Finance histories.
+
+Live app: https://portfolio-builder-v1-0-0.streamlit.app
+
+## Features
+
+- **Catalog** — 290 instruments with metadata only (S&P 100, DAX 40, FTSE MIB,
+  FTSE 100 — all 100 members — plus core series); histories are downloaded on
+  demand, or imported from your own CSV files (kept private).
+- **Cache** — one shared copy of each public history, updated incrementally only
+  when a new trading day is available; daily automatic update at 16:00
+  Europe/Rome (GitHub Actions).
+- **Markowitz optimization** — efficient frontier, global minimum variance,
+  maximum Sharpe ratio and capital market line for a risk-free rate (€STR, ^IRX,
+  SONIA or custom); weight limits and short selling (Clarabel QP); VaR / CVaR;
+  amounts and whole shares in the analysis currency (EUR, USD, GBP, …).
+- **Expected returns** — historical arithmetic mean (default), **CAPM**
+  (`r_f + β·ERP`, global ACWI or local ETF benchmarks: OEF, EXS1.DE, IMIB.MI,
+  ISF.L) or **Hybrid Historical–CAPM**; beta diagnostics, optional comparison.
+  See [CAPM.md](CAPM.md).
+- **Black-Litterman** — market-implied prior from a reference portfolio,
+  textbook or Bayesian views, posterior optimized with the same engine. See
+  [BLACK_LITTERMAN.md](BLACK_LITTERMAN.md).
+- **Watchlists, saved portfolios, Workspace Backup & Restore** — per user,
+  isolated from other users; a backup is a ZIP you download and restore.
+
+## Core data
+
+`seed/` ships 9 read-only core series: 5 exchange rates (EURUSD, GBPUSD,
+GBPEUR, GBPCHF, GBPJPY), 3 risk-free rates (€STR, ^IRX, SONIA) and the ACWI ETF
+as global benchmark proxy. Everything else is downloaded when you ask for it.
+
+## Run locally
+
+```powershell
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\streamlit run ohlcv_app.py
+```
+
+Tests (Python 3.13, no network: Yahoo is faked):
+
+```powershell
+.venv\Scripts\pip install pytest
+.venv\Scripts\python -m pytest -q
+```
+
+## Documentation
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — layers, modules, storage, locking
+- [CAPM.md](CAPM.md) · [BLACK_LITTERMAN.md](BLACK_LITTERMAN.md) — models
+- [CHANGELOG.md](CHANGELOG.md) — release history
+- [CAPM_VALIDATION.md](CAPM_VALIDATION.md) · [LOCAL_VALIDATION.md](LOCAL_VALIDATION.md) — validation reports
+- The **📖 README** tab inside the app explains every formula.
+
+## Disclaimer
+
+Estimates are model assumptions, not forecasts or investment advice. Market
+data come from Yahoo Finance, the ECB and the Bank of England and may contain
+errors or gaps.

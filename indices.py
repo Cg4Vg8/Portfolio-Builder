@@ -1,10 +1,8 @@
 """
 Constituents of the indices shipped with the app (Yahoo symbols).
 
-Their histories are in seed/, a read-only layer read in place by cache_store
-(never copied), so they are there even after a restart that empties the cache
-(Streamlit Cloud).
-Lists as of December 2026; rebuild seed/ with tools/build_seed.py after changes.
+Only core histories are shipped in seed/; the equity lists are catalog metadata.
+Lists as of December 2026. Individual equities are downloaded on demand.
 """
 SP100 = [
     "AAPL", "ABBV", "ABT", "ACN", "ADBE", "AMAT", "AMD", "AMGN", "AMT", "AMZN",
@@ -34,13 +32,8 @@ FTSEMIB40 = [
     "PST.MI", "PRY.MI", "SPM.MI", "SRG.MI", "STLAM.MI", "STMMI.MI", "TPRO.MI",
     "TIT.MI", "TEN.MI", "TRN.MI", "UCG.MI", "UNI.MI",
 ]
-# FTSE 100: the 50 largest constituents by market capitalisation, from the FTSE 100
-# constituents as of December 2026 (FTSE Russell quarterly review) ranked by the
-# Yahoo Finance market capitalisation on 2026-12-05 (a proxy of the free-float
-# adjusted capitalisation used by FTSE Russell). London prices are mostly in pence
-# (GBp): fx.MINOR_UNITS converts them (1 GBP = 100 GBp); CPG.L and IHG.L are quoted
-# in USD on Yahoo. Ashtead (AHT), Phoenix (PHNX) and DS Smith (SMDS) are no longer
-# listed on Yahoo under those symbols and were left out.
+# FTSE 100 full membership effective 1 October 2026; December review effective 21 December.
+# Yahoo symbol mapping and new metadata require provider verification before release.
 FTSE100 = [
     "AZN.L", "HSBA.L", "SHEL.L", "RR.L", "ULVR.L", "RIO.L", "BATS.L", "BP.L",
     "GSK.L", "NG.L", "BA.L", "GLEN.L", "REL.L", "BARC.L", "LLOY.L", "LSEG.L",
@@ -49,6 +42,14 @@ FTSE100 = [
     "BT-A.L", "IHG.L", "IAG.L", "FRES.L", "NXT.L", "CCH.L", "LGEN.L", "SMT.L",
     "HLMA.L", "ABF.L", "SGRO.L", "ADM.L", "INF.L", "UU.L", "SGE.L", "SVT.L",
     "AAF.L", "SN.L",
+    'ABDN.L', 'ALW.L', 'AUTO.L', 'BAB.L', 'BBY.L', 'BTRW.L', 'BLND.L',
+    'BNZL.L', 'BRBY.L', 'CNA.L', 'CCEP.L', 'CCC.L', 'CTEC.L', 'CRDA.L',
+    'DCC.L', 'DPLM.L', 'EZJ.L', 'EDV.L', 'FCIT.L', 'GAW.L', 'HSX.L',
+    'HWDN.L', 'ICG.L', 'IGG.L', 'IMI.L', 'ITRK.L', 'INVP.L', 'ITH.L',
+    'JD.L', 'BGEO.L', 'KGF.L', 'LAND.L', 'LMP.L', 'MNG.L', 'MKS.L',
+    'MRO.L', 'MTLN.L', 'PSON.L', 'PSH.L', 'PCT.L', 'RTO.L', 'SBRY.L',
+    'SMIN.L', 'SPX.L', 'SDLF.L', 'STJ.L', 'BBOX.L', 'WEIR.L', 'WTB.L',
+    'WPP.L',
 ]
 INDICES = {"S&P 100": SP100, "DAX 40": DAX40, "FTSE MIB": FTSEMIB40,
            "FTSE 100": FTSE100}
@@ -62,13 +63,15 @@ FX = ["EURUSD=X", "GBPUSD=X", "GBPEUR=X", "GBPCHF=X", "GBPJPY=X"]
 # risk-free rates (type Risk-free): €STR (ECB) for EUR, ^IRX for USD, SONIA (Bank
 # of England) for GBP
 RATES = ["ESTR", "^IRX", "SONIA"]
+# Tradable total-return proxy for MSCI ACWI (not the official index level).
+GLOBAL_BENCHMARK = "ACWI"
 
 
 def core_tickers() -> list:
     """The core data shipped in seed/ and always updated: exchange rates and
-    risk-free rates (8 series). Stocks, ETFs and index levels (e.g. ^FTSE) are
+    risk-free rates and the ACWI ETF proxy (9 series). Other stocks, ETFs and index levels are
     in the catalog or added as custom tickers, and downloaded on demand."""
-    return FX + RATES
+    return FX + RATES + [GLOBAL_BENCHMARK]
 
 
 def catalog_tickers() -> list:

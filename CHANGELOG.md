@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-07 — CAPM and global benchmark
+
+- Add CAPM and hybrid expected-return estimation in Markowitz; historical mean and covariance remain the default. Global ACWI or configurable local ETF proxies, explicit benchmark fetch, beta diagnostics, optional comparison. Persist and validate inputs.
+- Add ACWI to the logical core and existing scheduled update; expand FTSE 100 metadata to 100 members, total 290 instruments. Real ACWI history in seed/ (9 core series); FTSE 100 metadata verified on Yahoo (see `CAPM_VALIDATION.md`).
+- Distinguish effective annual risk-free rate and arithmetic annual rate in the shared UI.
+- A private CSV import whose symbol is now a core series (e.g. a user's own
+  "ACWI") is renamed "ACWI-CSV" together with the user's watchlists, labels and
+  saved portfolios that used it; a backup containing one restores it under that
+  name. Nothing is hidden or lost (before, the core series hid the file and a
+  restore skipped it).
+
 ## 2026-12-06 — Black-Litterman stability follow-up
 
 - Use OS-owned locks rather than age-based lock stealing; report ticker fetch

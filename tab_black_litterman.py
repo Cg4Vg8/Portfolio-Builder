@@ -14,6 +14,7 @@ import constraints as cn
 import analyses
 import cache_store as cs
 import fx
+from indices import GLOBAL_BENCHMARK
 
 from bl_settings import (METHODS, REFS, CAL, OBJECTIVES, INPUT_KEYS, DATES as _DATES,
                          validate_settings, capitalization_currencies, objective_seed)
@@ -345,7 +346,7 @@ def render():
         value=st.number_input('Market risk aversion (lambda)',min_value=.000001,value=2.5,key='bl_lambda')
     else:
         if cal==CAL[2]:
-            benchmark=st.text_input('External benchmark ticker (ACWI = iShares ETF proxy, not the index)',value='ACWI',key='bl_benchmark').strip().upper()
+            benchmark=st.text_input('External benchmark ticker (ACWI = iShares ETF proxy, not the index)',value=GLOBAL_BENCHMARK,key='bl_benchmark').strip().upper()
             if st.button('Fetch benchmark history',key='btn_bl_benchmark'):
                 try:
                     if not cs.is_valid_ticker(benchmark) or cs.is_private(benchmark): raise ValueError('Use a valid public benchmark ticker.')

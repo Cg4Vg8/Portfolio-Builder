@@ -4,7 +4,7 @@
 
 | Layer | What it holds | Where | Read when |
 |---|---|---|---|
-| **Asset catalog** | every known instrument, metadata only (ticker, name, type, index, sector, industry, country, exchange, currency, first date) — 239 rows; market groups S&P 100, DAX 40, FTSE MIB, FTSE 100 (one multiple-choice filter everywhere: union, empty = all, `catalog.in_groups`) | `catalog/assets.csv`, `catalog.py` | Catalog tab, Watchlists, Investment Universe (metadata only) |
+| **Asset catalog** | every known instrument, metadata only (ticker, name, type, index, sector, industry, country, exchange, currency, first date) — 290 rows; market groups S&P 100, DAX 40, FTSE MIB, FTSE 100 (one multiple-choice filter everywhere: union, empty = all, `catalog.in_groups`) | `catalog/assets.csv`, `catalog.py` | Catalog tab, Watchlists, Investment Universe (metadata only) |
 | **Shared public histories** | core data shipped read-only, plus every public history downloaded by any user — one physical copy each | `seed/` (core, read-only) + `cache/` (shared) — `cache_store.py` | on demand, column-projected Parquet reads |
 | **Personal workspace** | which shared histories are in *my* cache, my labels, auto-update preferences, my CSV imports, watchlists, saved portfolios, the status of my Update runs | `users/<space>/` — `workspace.py` (resolution, atomic writes, locks), `watchlists.py`, `analyses.py`, `backup.py` | per user, never shared |
 | **Investment universe** | the titles chosen for one optimisation (empty by default) | `st.session_state["mk_assets"]`; reusable as **watchlists** | Markowitz tab |
@@ -59,9 +59,11 @@ cache_store.py          storage, downloads, metadata, fingerprints, freshness
 market_update.py        the single update/download path (scheduled job and buttons)
 frontier.py constraints.py allocation.py risk.py fx.py rates.py   quantitative engine
 indices.py              index lists and core tickers
+capm.py                 CAPM/hybrid expected-return estimation (lazy)
+capm_settings.py        benchmark defaults and saved-settings validation
 catalog/assets.csv      catalog metadata (public)
-seed/                   core data (public), 8 series: EURUSD, GBPUSD, GBPEUR, GBPCHF,
-                        GBPJPY, ESTR, ^IRX, SONIA; status file, extra_tickers.txt
+seed/                   core data (public), 9 series: EURUSD, GBPUSD, GBPEUR, GBPCHF,
+                        GBPJPY, ESTR, ^IRX, SONIA, ACWI (ETF proxy); status file, extra_tickers.txt
 tools/                  update_seed.py (GitHub Actions), update_cache.py (local),
                         build_seed.py, build_catalog.py
 cache/                  shared public histories (ignored by git)
@@ -174,8 +176,8 @@ Streamlit secrets — not introduced without authorisation.
 
 ## 5. Automatic updates
 
-* **Core data** — the 8 series of `indices.core_tickers()` (5 exchange rates, 3
-  risk-free rates; no benchmark index, stock or ETF) plus the symbols listed in
+* **Core data** — the 9 series of `indices.core_tickers()` (5 exchange rates, 3
+  risk-free rates, ACWI ETF proxy) plus the symbols listed in
   `seed/extra_tickers.txt` (empty by default). GitHub Actions
   (`.github/workflows/update-data.yml`), every day at
   16:00 Europe/Rome (cron hourly 14–19 UTC; `market_update.is_due` runs the first

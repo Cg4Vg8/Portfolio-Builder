@@ -61,6 +61,18 @@ def _apply_pending_load(titles: list):
     if not load:
         return
     s = load.get("settings", {}) or {}
+    import capm
+    for k in list(st.session_state):
+        if str(k).startswith(("mk_capm_erp_", "mk_capm_override_")):
+            st.session_state.pop(k, None)
+    for k in capm.KEYS:
+        st.session_state.pop(k, None)
+        if k in s and k not in ("mk_capm_mapping", "mk_capm_premiums"):
+            st.session_state[k] = s[k]
+    for t, v in s.get("mk_capm_premiums", {}).items():
+        st.session_state[f"mk_capm_erp_{t}"] = v
+    for t, v in s.get("mk_capm_mapping", {}).items():
+        st.session_state[f"mk_capm_override_{t}"] = v
     saved = list(s.get("mk_assets") or [])
     set_universe(saved, source=f"saved portfolio '{load.get('name', '')}'", titles=titles)
     for k in ("mk_start", "mk_end"):
@@ -269,6 +281,7 @@ def _data_block(titles: list):
                                  "so returns include the currency effect.")
         selected = _universe_block(titles, start, end, base)
         rf, rf_txt, sel, manual = _rf_block(base, end)
+        capm_settings, capm_ready = _capm_block(selected, start, end)
         limits = _limits_block(list(selected))
         st.caption(assumptions(base) if limits is None or limits.is_default
                    else assumptions(base).replace(
@@ -276,7 +289,7 @@ def _data_block(titles: list):
                        "Portfolio of the chosen titles with weight limits: "
                        + limits.describe()))
         sig = (tuple(sorted(selected)), str(start), str(end), base,
-               rf.source if rf else None, round(rf.rate, 12) if rf else None, limits)
+               rf.source if rf else None, round(rf.rate, 12) if rf else None, limits, repr(capm_settings))
         # a result or an error of other inputs is discarded
         res = st.session_state.get("mk_frontier")
         changed = res is not None and res["sig"] != sig
@@ -303,18 +316,18 @@ def _data_block(titles: list):
         import constraints as cn
         infeasible = bool(limits is not None and selected and cn.feasibility(limits, selected))
         pending = bool((st.session_state.get("mk_missing") or {}).get("tickers"))
-        blocked = len(selected) < 2 or rf is None or infeasible or pending
+        blocked = len(selected) < 2 or rf is None or infeasible or pending or not capm_ready
         if st.button("Calculate frontier", type="primary", key="btn_frontier",
                      disabled=blocked):
             st.session_state.pop("mk_loaded", None)
             if sel != fr.CUSTOM_RF:           # explicit action: a stale rate series is updated
                 rf, rf_txt = fr.risk_free_of(sel, base, end, manual / 100.0, download=True)
                 sig = sig[:4] + (rf.source if rf else None,
-                                 round(rf.rate, 12) if rf else None, limits)
+                                 round(rf.rate, 12) if rf else None, limits, repr(capm_settings))
             if rf is not None:
-                _calculate(list(selected), start, end, base, rf, rf_txt, sig, limits)
+                _calculate(list(selected), start, end, base, rf, rf_txt, sig, limits, capm_settings)
         elif auto is not None and not blocked:
-            _calculate(list(selected), start, end, base, rf, rf_txt, sig, limits)
+            _calculate(list(selected), start, end, base, rf, rf_txt, sig, limits, capm_settings)
             if auto and "mk_frontier" in st.session_state:
                 st.session_state["_mk_pick"] = auto                 # restore the saved point
         if len(selected) < 2:
@@ -332,8 +345,66 @@ def _data_block(titles: list):
             for t, why in err["problems"].items():
                 st.markdown(f"- **{t}** — {why}")
         elif changed:
-            st.info("Titles, period, currency, weight limits or risk-free rate changed: the "
+            st.info("Titles, period, currency, estimator, weight limits or risk-free rate changed: the "
                     "previous frontier was discarded. Press **Calculate frontier**.")
+
+
+def _capm_block(selected, start, end):
+    import capm
+    import cache_store as cs
+    import indices
+    ss = st.session_state
+    method = st.selectbox("Expected returns estimation", ["Historical", "CAPM", "Hybrid"],
+                          key="mk_estimator", format_func=lambda x: {"Historical":"Historical arithmetic mean", "CAPM":"CAPM", "Hybrid":"Hybrid Historical–CAPM"}[x])
+    if method == "Historical":
+        ss.pop("mk_capm_mapping", None)
+        ss.pop("mk_capm_premiums", None)
+        return {"mk_estimator": method}, True
+    with st.container(border=True):
+        mode = st.radio("Market benchmark", ["Global", "Local"], key="mk_capm_mode", horizontal=True)
+        g = capm.GLOBAL
+        local = dict(capm.LOCAL)
+        overrides = {}
+        if mode == "Global":
+            g = st.text_input("Global benchmark ticker (ACWI = MSCI ACWI ETF proxy)", value=capm.GLOBAL, key="mk_capm_global").strip().upper()
+        else:
+            for i, (group, default) in enumerate(capm.LOCAL.items()):
+                if any(t in indices.INDICES[group] for t in selected):
+                    local[group] = st.text_input(f"{group} benchmark", value=default, key=f"mk_capm_local_{i}").strip().upper()
+            for t in selected:
+                if sum(t in ts for ts in indices.INDICES.values()) != 1:
+                    overrides[t] = st.text_input(f"Benchmark for {t}", key=f"mk_capm_override_{t}").strip().upper()
+        years = st.selectbox("Beta estimation period (years)", [1,3,5,10,20], index=2, key="mk_capm_years")
+        freq = st.selectbox("Beta return frequency", list(capm.FREQUENCIES), key="mk_capm_frequency")
+        pm = st.radio("Market risk premium", ["Manual", "Historical"], key="mk_capm_premium_mode", horizontal=True)
+        alpha = st.slider("CAPM weight (%)", 0.0,100.0,50.0, key="mk_capm_alpha") if method=="Hybrid" else 100.0
+        try:
+            mapping = capm.benchmark_map(selected,mode,g,local,overrides)
+            benchmarks = sorted(set(mapping.values()))
+            if any(not cs.is_valid_ticker(t) or cs.is_private(t) for t in benchmarks): raise ValueError("Enter valid public benchmark tickers.")
+        except ValueError as e:
+            st.warning(str(e)); return {"mk_estimator":method}, False
+        premiums = {}
+        if pm == "Manual":
+            for b in benchmarks:
+                premiums[b] = st.number_input(f"{b} annual arithmetic excess return (%)", min_value=-100.0,max_value=100.0,value=5.0,key=f"mk_capm_erp_{b}")
+        if benchmarks and st.button("Fetch benchmark histories", key="btn_mk_capm_fetch"):
+            for b in benchmarks:
+                try:
+                    df, src = cs.get_data(b, extras=True, start=pd.Timestamp(end)-pd.DateOffset(years=years), end=pd.Timestamp(end) if end < datetime.date.today() else None, add=False)
+                    if df is None or df.empty or "Adj Close" not in df:
+                        st.error(f"{b}: adjusted history unavailable ({src})")
+                    else:
+                        st.write(f"{b}: {src}; {df.index.min().date()} – {df.index.max().date()}")
+                except Exception as e:
+                    st.error(f"{b}: {e}")
+        compare = st.checkbox("Compare with historical frontier", key="mk_capm_compare")
+        st.caption("Betas use matched price endpoints in the portfolio currency. Historical premiums use each benchmark’s own daily sample (arithmetic ×252); local benchmarks are a multi-market heuristic, not a single-market CAPM. ETF returns are proxies.")
+        settings = {"mk_estimator":method,"mk_capm_mode":mode,"mk_capm_global":g,"mk_capm_years":years,"mk_capm_frequency":freq,"mk_capm_premium_mode":pm,"mk_capm_alpha":alpha,"mk_capm_compare":compare,"mk_capm_mapping":mapping,"mk_capm_premiums":premiums, **{f"mk_capm_local_{i}":local[group] for i,group in enumerate(capm.LOCAL)}}
+        # Saved/backup settings are JSON-compatible; dynamic widgets keep their own keys.
+        ss["mk_capm_mapping"] = mapping
+        ss["mk_capm_premiums"] = premiums
+        return settings, True
 
 
 def _rf_block(base: str, end, prefix="mk"):
@@ -375,6 +446,7 @@ def _rf_block(base: str, end, prefix="mk"):
         st.warning(txt)
     else:
         st.caption(txt)
+        st.caption(f"Effective annual rate: {rf.effective:.4%} · Arithmetic annual rate used in optimization: {rf.rate:.4%}")
         if sel != fr.CUSTOM_RF and choices[sel]["currency"] != base:
             st.warning(f"The selected rate is in {choices[sel]['currency']}, the analysis in "
                        f"{base}: the Sharpe ratio and the capital market line mix currencies.")
@@ -471,7 +543,7 @@ def data_changed(res: dict) -> bool:
 
 
 def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple,
-               limits=None):
+               limits=None, capm_settings=None):
     """Returns panel, estimates, frontier and max-Sharpe portfolio in one step;
     the result (or the reason of the failure) is kept for these inputs."""
     for k in ("mk_frontier", "mk_error", "mk_sel"):
@@ -484,17 +556,30 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
         with st.spinner("Estimating μ and Σ and computing the frontier..."):
             panel = fr.build_panel(tickers, start, end, base)
             mu, sigma = fr.estimate(panel.R)
+            capm_rows, capm_ccys = {}, []
+            historical_mu = mu.copy()
+            if capm_settings and capm_settings["mk_estimator"] != "Historical":
+                import capm
+                mu, capm_rows, capm_ccys = capm.estimate_cached(tickers, end, base, rf.rate, mu, capm_settings)
             front = fr.compute_frontier(mu, sigma, rf=rf.rate, limits=limits)
+            comparison, comparison_error = None, None
+            if capm_rows and capm_settings.get("mk_capm_compare"):
+                try:
+                    comparison = fr.compute_frontier(historical_mu, sigma, rf=rf.rate, limits=limits)
+                except fr.FrontierError as e:
+                    comparison_error = str(e)
             prices = fr.end_prices(panel.titles, panel.prices.index[-1], base)
         import cache_store as cs
-        deps = data_inputs(panel.titles, panel.fx["Currency"].tolist(), base,
+        deps = data_inputs(panel.titles + list({r["benchmark"] for r in capm_rows.values()}), panel.fx["Currency"].tolist() + capm_ccys, base,
                            st.session_state.get("mk_rf_sel"))
         st.session_state["mk_frontier"] = {
             "deps": deps, "fp": cs.fingerprint(deps),
+            "capm_rows": capm_rows, "historical_mu": historical_mu,
+            "capm_comparison": comparison, "capm_comparison_error": comparison_error,
             "sig": sig, "panel": panel, "frontier": front, "rf": rf, "rf_txt": rf_txt,
             "tag": __import__("uuid").uuid4().hex[:12],
             "names": {t: label(t) for t in panel.titles}, "prices": prices,
-            "inputs": {"mk_assets": list(tickers), "mk_start": str(start),
+            "inputs": {**(capm_settings or {}), "mk_assets": list(tickers), "mk_start": str(start),
                        "mk_end": str(end), "mk_base": base,
                        "mk_rf_sel": st.session_state.get("mk_rf_sel"),
                        **{k: st.session_state.get(k) for k in LIMIT_KEYS
@@ -512,7 +597,7 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
     except fr.DataError as e:                       # the problems are listed per title
         st.session_state["mk_error"] = {"sig": sig, "message": e.message,
                                         "problems": e.problems}
-    except fr.FrontierError as e:
+    except (fr.FrontierError, ValueError) as e:
         st.session_state["mk_error"] = {"sig": sig, "message": str(e), "problems": {}}
 
 
@@ -788,8 +873,9 @@ def saved_report(res: dict, p, sel_kind: str, capital: float, alloc,
                         else "Risky portfolio with weight limits: " + res["limits"].describe(),
                         "Rest of the capital at r_f (negative = borrowing)."
                         if abs(cash) > ZERO_W else "No position at r_f."],
-        "estimation": "μ = 252 × mean, Σ = 252 × sample covariance (T − 1) of daily "
-                      "Adjusted Close returns on common dates",
+        "estimation": ("μ = 252 × mean, Σ = 252 × sample covariance (T − 1) of daily Adjusted Close returns on common dates"
+                       if not res.get("capm_rows") else res["inputs"]["mk_estimator"] + " expected returns; historical sample covariance ×252"),
+        "capm_diagnostics": res.get("capm_rows", {}),
         "asset_expected_returns": {k: float(v) for k, v in front.mu.items()},
         "asset_volatilities": {k: float(np.sqrt(front.sigma.at[k, k]))
                                for k in front.sigma.index},
@@ -985,6 +1071,29 @@ def _results():
                        "be computed; they are not drawn and the line is interrupted there: "
                        + "; ".join(f"target {q.target:.2%} ({q.message})" for q in front.failed)
                        + ".")
+    comparison = res.get("capm_comparison")
+    if comparison is not None:
+        import altair as alt
+        st.subheader("Expected-return estimator comparison")
+        models = [("Historical", comparison), (res["inputs"]["mk_estimator"], front)]
+        curves = pd.concat([f.table().loc[lambda d: d["OK"]].assign(Estimator=name)
+                            for name, f in models], ignore_index=True)
+        st.altair_chart(alt.Chart(curves).mark_line().encode(
+            x=alt.X("Volatility:Q", axis=alt.Axis(format=".1%")),
+            y=alt.Y("Return:Q", axis=alt.Axis(format=".1%")), color="Estimator:N",
+            order="Target:Q", tooltip=["Estimator:N", alt.Tooltip("Return:Q",format=".2%"),
+                                        alt.Tooltip("Volatility:Q",format=".2%")]), width="stretch")
+        st.caption("Same assets, covariance, constraints and risk-free rate. Different expected returns are model assumptions, not realized performance.")
+        rows = []
+        for name, f in models:
+            if f.tangency is not None:
+                rows.append({"Estimator": name, "Expected return (own model)": f.tangency.ret,
+                             "Volatility": f.tangency.vol, "Sharpe": f.tangency.sharpe(rf)})
+        if rows:
+            show_df(pd.DataFrame(rows), hide_index=True, width="stretch", column_config={
+                "Expected return (own model)":pct_col(), "Volatility":pct_col()})
+    elif res.get("capm_comparison_error"):
+        st.warning("Historical comparison unavailable: " + res["capm_comparison_error"])
     st.subheader("Selected portfolio")
     if on_cml:
         a = p.alpha
@@ -1167,6 +1276,12 @@ def _method(res: dict):
             "Estimated annual volatility": vol,
             "Sharpe ratio": (front.mu.to_numpy(float) - front.rf) / np.where(vol > 0, vol,
                                                                              np.nan)})
+        if res.get("capm_rows"):
+            st.write("**CAPM diagnostics**")
+            diag = pd.DataFrame.from_dict(res["capm_rows"], orient="index")
+            diag["historical_expected_return"] = res["historical_mu"]
+            diag["optimization_expected_return"] = front.mu
+            show_df(diag, width="stretch", column_config={c: pct_col() for c in ("premium", "expected_return", "historical_expected_return", "optimization_expected_return")})
         st.write("**Estimated return and volatility per title**")
         show_df(per, hide_index=True, width="stretch", column_config={
             **{c: pct_col() for c in ("Estimated annual return",
@@ -1181,8 +1296,7 @@ def _method(res: dict):
             st.warning(n)
         n_ok, n_cert = len(front.ok_points), sum(p.certified for p in front.ok_points)
         st.markdown(
-            "The expected return of each title is **estimated** from the historical "
-            "(arithmetic) mean of its daily returns: an estimate from the past, not a forecast. "
+            f"Expected return estimator: **{res['inputs'].get('mk_estimator', 'Historical')}**. Estimates are assumptions, not guaranteed forecasts. "
             f"This result: {len(front.points)} frontier points (max-Sharpe portfolio included), "
             f"{n_ok} computed, {n_cert} with the optimality (KKT) conditions verified. "
             "**Formulas and assumptions** are in the README tab "
