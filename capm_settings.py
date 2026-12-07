@@ -1,12 +1,12 @@
 """Lightweight CAPM defaults and saved-settings validation; no network or solver."""
-from indices import GLOBAL_BENCHMARK as GLOBAL
+from indices import GLOBAL_BENCHMARK as GLOBAL, LOCAL_BENCHMARKS as LOCAL
 import math
 SAMPLE = "Historical sample"
 LEDOIT_WOLF = "Ledoit–Wolf"
-LOCAL = {'S&P 100': 'OEF', 'DAX 40': 'EXS1.DE', 'FTSE MIB': 'IMIB.MI', 'FTSE 100': 'ISF.L'}
+
 DEFAULTS = {'mk_estimator': 'Historical', 'mk_capm_mode': 'Global',
             'mk_capm_global': GLOBAL, 'mk_capm_years': 5,
-            'mk_capm_frequency': 'Daily', 'mk_capm_premium_mode': 'Manual',
+            'mk_capm_frequency': 'Weekly', 'mk_capm_premium_mode': 'Historical',
             'mk_cov_estimator': SAMPLE, 'mk_capm_beta_adjusted': False,
             'mk_capm_beta_shrinkage': 100/3, 'mk_capm_alpha': 50.0, 'mk_capm_compare': False, **{f'mk_capm_local_{i}': t for i,t in enumerate(LOCAL.values())}}
 KEYS = tuple(DEFAULTS) + ('mk_capm_mapping', 'mk_capm_premiums')

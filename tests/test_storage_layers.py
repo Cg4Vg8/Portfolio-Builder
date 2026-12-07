@@ -34,6 +34,7 @@ def layers(tmp_path, monkeypatch):
     monkeypatch.setattr(cs, "SEED_DIR", seed)
     monkeypatch.delenv("OHLCV_NO_SEED", raising=False)
     monkeypatch.setattr(cs, "YAHOO_MIN_INTERVAL", 0.0)
+    monkeypatch.setattr(cs, "YAHOO_SLOW_INTERVAL", 0.0)
     return shared, seed
 
 

@@ -15,8 +15,7 @@ all, so on closed days no request is made and no observation is created.
 
 Per ticker: incremental download (cache_store.get_data: only the missing
 sessions, duplicates removed, today's incomplete bar never stored, atomic
-writes), up to RETRIES attempts with exponential backoff, a pause between
-tickers (rate limit). On failure the last valid data is kept. The outcome is
+writes), up to RETRIES attempts with exponential backoff and provider-side pacing. On failure the last valid data is kept. The outcome is
 written to a status JSON shown in the Cache tab.
 """
 from __future__ import annotations
@@ -35,7 +34,7 @@ ROME = ZoneInfo("Europe/Rome")
 RUN_HOUR = 16                      # local time in Rome, every day
 RETRIES = 3
 BACKOFF_S = 2.0                    # 2 s, 4 s, ...
-PAUSE_S = 0.3                      # between tickers
+PAUSE_S = 0.0                      # provider requests already use the shared Yahoo gate
 STATUS_NAME = "_update_status.json"
 
 
@@ -159,13 +158,16 @@ def update(tickers: list, retries: int = RETRIES, backoff: float = BACKOFF_S,
     started = dt.datetime.now(ROME)
     out = {k: [] for k in OUTCOMES if k != "failed"}
     failed = {}
+    from catalog import bulk_download_info
+    hints = bulk_download_info(tickers)
     for i, tk in enumerate(tickers, 1):
         before = _last_date(tk)
         err = None
         cs.LAST_ERRORS.pop(tk, None)
         for attempt in range(retries):
             try:
-                df, src = cs.get_data(tk, extras=True, start=start, end=end, add=add)
+                df, src = cs.get_data(tk, extras=True, start=start, end=end, add=add,
+                                      info_hint=hints.get(tk))
                 if df is not None and not df.empty and tk not in cs.LAST_ERRORS:
                     if not (df.index.is_monotonic_increasing and df.index.is_unique):
                         raise ValueError("dates not increasing or duplicated")

@@ -319,6 +319,50 @@ def test_a_failed_calculation_shows_the_reason_next_to_the_inputs(app):
     assert app.button(key="btn_frontier").disabled
 
 
+@pytest.mark.parametrize("titles,remaining", [
+    (("AAPL", "MSFT", "ENI.MI"), ["ENI.MI"]),
+    (("AAPL", "MSFT"), []),
+])
+def test_remove_ineligible_assets_updates_selection(app, titles, remaining):
+    ready(app, titles=titles, fx=False)
+    app.button(key="btn_mk_remove_ineligible").click().run()
+    assert not app.exception
+    assert app.session_state["mk_assets"] == remaining
+    assert app.session_state["mk_uni_sel"] == set(remaining)
+    assert all(button.key != "btn_mk_remove_ineligible" for button in app.button)
+    assert app.button(key="btn_frontier").disabled
+
+
+def test_remove_ineligible_keeps_hidden_eligible_titles_and_user_data(app):
+    import cache_store as cs
+    import watchlists as wl
+    import workspace as ws
+    titles = ("AAPL", "MSFT", "ENI.MI", "UNI.MI")
+    ready(app, titles=titles, fx=False)                 # USD titles: no USD→EUR rate
+    wl.save("Mixed", list(titles))
+    app.session_state["mk_missing"] = {"source": "watchlist 'Mixed'", "tickers": ["GONE"]}
+    app.session_state["mk_uni_f_Currency"] = ["USD"]    # hides both eligible titles
+    app.run()
+    assert not app.exception, app.exception
+    button = app.button(key="btn_mk_remove_ineligible")
+    assert button.label == "Remove ineligible assets from selection (2)"
+    before = (cs.cached_tickers(), ws.assets(), app.session_state["mk_missing"])
+    button.click().run()
+    assert not app.exception
+    assert sorted(app.session_state["mk_assets"]) == ["ENI.MI", "UNI.MI"]
+    assert app.session_state["mk_uni_sel"] == {"ENI.MI", "UNI.MI"}
+    assert any("Selected: **2** · Eligible: **2** · Excluded: **0**" in c.value
+               for c in app.caption)
+    assert all(b.key != "btn_mk_remove_ineligible" for b in app.button)
+    assert wl.load("Mixed")["tickers"] == list(titles)   # only the selection changed
+    assert (cs.cached_tickers(), ws.assets(), app.session_state["mk_missing"]) == before
+    app.session_state["mk_missing"] = None
+    app.session_state["mk_uni_f_Currency"] = []
+    app.run()
+    calculate(app)
+    assert app.session_state["mk_frontier"]["panel"].titles == ["ENI.MI", "UNI.MI"]
+
+
 def test_every_table_is_autofitted(app):
     calculate(ready(app))
     for d in app.dataframe:

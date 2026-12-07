@@ -1,6 +1,6 @@
 """
-Rebuild seed/ with the core data only (indices.core_tickers(): the 9
-exchange rates, risk-free rates and ACWI benchmark proxy): download (or update) them into the local
+Rebuild seed/ with the core data only (indices.core_tickers(): the 13
+exchange rates, risk-free rates and five benchmark ETFs): download (or update) them into the local
 cache/ (incremental: the current seed/ is the starting point), then write them
 to seed/ (ZSTD Parquet). Single stocks are not shipped: they are in the catalog
 (tools/build_catalog.py) and downloaded on demand.
@@ -37,6 +37,8 @@ def main():
         if tk not in failed:
             for path in cs._read_paths(tk):
                 staged[path.name] = path.read_bytes()
+    if failed:
+        raise SystemExit(f"Seed rebuild incomplete: {failed}; existing seed retained")
     for f in list(SEED.glob("*.parquet")) + list(SEED.glob("*.json")):   # old histories out
         if not f.name.startswith("_"):           # keep the update status and the lists
             f.unlink()

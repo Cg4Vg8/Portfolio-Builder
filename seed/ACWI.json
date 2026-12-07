@@ -6,8 +6,8 @@
   "exchange": "NGM"
  },
  "schema": 3,
- "last_checked": "2026-12-07 10:56:44",
- "last_full_download": "2026-12-07 10:52:48",
+ "last_checked": "2026-12-07 16:03:51",
+ "last_full_download": "2026-12-07 16:03:51",
  "full_download_reason": "new ticker",
  "rows": 4703,
  "from": "2008-03-28",
@@ -22,6 +22,6 @@
   "Volume",
   "Dividends"
  ],
- "digest": "b531a1f19ba9b97b",
- "saved": "2026-12-07T09:52:48.027280Z"
+ "digest": "5a4c2effd36ef43c",
+ "saved": "2026-12-07T15:03:51.728604Z"
 }

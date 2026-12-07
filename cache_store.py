@@ -2,8 +2,8 @@
 Local OHLCV cache for Yahoo Finance data.
 
 Storage, same file layout everywhere (<TICKER>.parquet + <TICKER>.json):
-  seed/                 core data shipped with the app, READ ONLY (9 series:
-                        FX, risk-free rates, ACWI proxy; tools/build_seed.py)
+  seed/                 core data shipped with the app, READ ONLY (13 series:
+                        FX, risk-free rates, five benchmark ETFs; tools/build_seed.py)
   cache/                SHARED public histories downloaded from Yahoo / ECB / BoE:
                         one physical copy, whoever downloaded it
   users/<space>/imported/   PRIVATE CSV imports of one user (workspace.py)
@@ -1066,8 +1066,12 @@ class _ErrorCatcher(logging.Handler):
 # (each new ticker costs several requests: history, info, search, metadata).
 # Every Yahoo call goes through _yahoo_gate (a minimum interval between calls);
 # a rate-limited history download is retried after RATE_LIMIT_WAITS seconds,
-# and the optional info calls are skipped for INFO_COOLDOWN_S seconds.
-YAHOO_MIN_INTERVAL = 0.6
+# and the optional info calls are skipped for INFO_COOLDOWN_S seconds. The
+# interval is adaptive: YAHOO_MIN_INTERVAL normally (measured on 300 tickers:
+# no 429 at this pace), YAHOO_SLOW_INTERVAL for INFO_COOLDOWN_S seconds after
+# any rate-limit answer.
+YAHOO_MIN_INTERVAL = 0.25
+YAHOO_SLOW_INTERVAL = 1.0
 RATE_LIMIT_WAITS = (5.0, 15.0, 30.0)
 INFO_COOLDOWN_S = 120.0
 _YAHOO = {"last": 0.0, "info_off_until": 0.0}
@@ -1076,7 +1080,8 @@ _clock = time.monotonic
 
 
 def _yahoo_gate():
-    wait = _YAHOO["last"] + YAHOO_MIN_INTERVAL - _clock()
+    interval = YAHOO_SLOW_INTERVAL if _info_paused() else YAHOO_MIN_INTERVAL
+    wait = _YAHOO["last"] + interval - _clock()
     if wait > 0:
         _sleep(wait)
     _YAHOO["last"] = _clock()
@@ -1346,7 +1351,7 @@ def covers(ticker: str, start, end=None) -> bool:
     return True
 
 
-def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None):
+def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None, info_hint=None):
     """The whole history from meta["history_start"] (none: everything the
     provider has) to meta["history_end"] (none: the last completed session).
     One download, so Adjusted Close is on a single adjustment basis."""
@@ -1354,7 +1359,10 @@ def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None)
     new = download(ticker, start=start, now=now, extras=extras, end=end)
     if new.empty:
         return None
-    info = fetch_info(ticker)
+    # The catalog describes public instruments only. Prefer existing provider
+    # metadata when present; explicit forced refresh still consults Yahoo.
+    info = ({**info_hint, **(meta.get("info") or {})}
+            if info_hint and reason != "forced" else fetch_info(ticker))
     # keep: Yahoo info already known (if this fetch fails) and the stored range
     meta = {k: v for k, v in meta.items()
             if k in ("currency", "exchange", "info", "history_start", "history_end")}
@@ -1366,7 +1374,7 @@ def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None)
 
 
 def get_data(ticker: str, force: bool = False, extras: bool = False, now=None,
-             start=None, end=None, add: bool = True):
+             start=None, end=None, add: bool = True, info_hint=None):
     """
     Return (df, source) and, when `add`, put the instrument in the current
     user's cache (workspace). `extras=True` also fetches Adj Close + Dividends
@@ -1385,7 +1393,7 @@ def get_data(ticker: str, force: bool = False, extras: bool = False, now=None,
     "redownloaded" (Yahoo re-adjusted the history: split/dividend), "empty".
     """
     with _fetch_lock(ticker):
-        df, src = _get_data(ticker, force, extras, now, start, end)
+        df, src = _get_data(ticker, force, extras, now, start, end, info_hint)
     if add and df is not None and not df.empty and not is_private(ticker) \
             and not _in_seed(ticker):
         import workspace as ws
@@ -1393,7 +1401,7 @@ def get_data(ticker: str, force: bool = False, extras: bool = False, now=None,
     return df, src
 
 
-def _get_data(ticker, force, extras, now, start, end):
+def _get_data(ticker, force, extras, now, start, end, info_hint=None):
     df, meta = load_cache(ticker)
 
     if meta.get("imported") and df is not None and not df.empty:
@@ -1442,7 +1450,7 @@ def _get_data(ticker, force, extras, now, start, end):
                   else "history extended" if longer
                   else "pre-2002 history from an older version" if pre_euro
                   else "Adj Close & Dividends requested")
-        new = _full_download(ticker, meta, reason, keep_extras, now)
+        new = _full_download(ticker, meta, reason, keep_extras, now, info_hint)
         if new is None:
             return (df, "cache") if cached else (None, "empty")
         if cached and not force and not pre_euro:
@@ -1479,7 +1487,7 @@ def _get_data(ticker, force, extras, now, start, end):
     meta.pop("empty_check", None)
 
     if _adjusted_since_cache(df, new):
-        full = _full_download(ticker, meta, "split/dividend adjustment", keep_extras, now)
+        full = _full_download(ticker, meta, "split/dividend adjustment", keep_extras, now, info_hint)
         if full is not None:
             return full, "redownloaded"
 

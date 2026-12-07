@@ -673,6 +673,25 @@ def test_yahoo_calls_are_spaced(monkeypatch):
     assert waits == [pytest.approx(0.6)]
 
 
+def test_yahoo_calls_slow_down_after_a_rate_limit(monkeypatch):
+    t = {"now": 100.0}
+    waits = []
+    monkeypatch.setattr(cs, "_clock", lambda: t["now"])
+    monkeypatch.setattr(cs, "_sleep", lambda s: (waits.append(s), t.__setitem__("now", t["now"] + s)))
+    monkeypatch.setattr(cs, "YAHOO_MIN_INTERVAL", 0.25)
+    monkeypatch.setattr(cs, "YAHOO_SLOW_INTERVAL", 1.0)
+    monkeypatch.setitem(cs._YAHOO, "last", 0.0)
+    monkeypatch.setitem(cs._YAHOO, "info_off_until", 0.0)
+    cs._yahoo_gate()
+    cs._yahoo_gate()                                    # normal pace
+    cs._pause_info()                                    # a 429 was answered
+    cs._yahoo_gate()                                    # slow pace for the cooldown
+    t["now"] += cs.INFO_COOLDOWN_S
+    cs._yahoo_gate()
+    cs._yahoo_gate()                                    # back to the normal pace
+    assert waits == [pytest.approx(0.25), pytest.approx(1.0), pytest.approx(0.25)]
+
+
 def test_info_is_skipped_while_rate_limited(monkeypatch):
     calls = []
     monkeypatch.setattr(cs.yf, "Ticker", lambda t: calls.append(t))

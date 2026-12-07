@@ -89,7 +89,7 @@ def var_report(r_daily: pd.Series, confidence: float = 0.95, horizon: int = 1,
     CVaR >= VaR. A value above 1 is a loss larger than the capital (short
     positions, leverage): negative net worth; exactly 1 is a total loss.
 
-    historical  empirical quantile / tail mean of the returns
+    historical  linear sample quantile / mean over the worst exact tail mass
     parametric  normal with the sample mean and standard deviation:
                 VaR = -(m + z_a s), CVaR = -(m - s phi(z_a) / a)
     horizon     'overlapping': compounded h-day returns over rolling windows
@@ -128,9 +128,13 @@ def var_report(r_daily: pd.Series, confidence: float = 0.95, horizon: int = 1,
         var, cvar = -q, -(m - sd * _N.pdf(z) / a)
     else:
         q = float(x.quantile(a))
-        tail = x[x <= q]
+        # Empirical expected shortfall integrates exactly alpha of the sample.
+        ordered = np.sort(x.to_numpy())
+        mass = a * len(ordered)
+        whole = int(mass)
+        boundary = (mass - whole) * ordered[whole]
         var = -q
-        cvar = -float(tail.mean()) if not tail.empty else var
+        cvar = -float((ordered[:whole].sum() + boundary) / mass)
     if h > 1 and horizon_method == "sqrt":
         var, cvar, q = (scale_to_horizon(var, h), scale_to_horizon(cvar, h),
                         -scale_to_horizon(-q, h))

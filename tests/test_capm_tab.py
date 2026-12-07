@@ -33,7 +33,10 @@ def test_historical_default_never_requests_a_benchmark(app, yahoo):
 
 
 def test_capm_expected_returns_and_frontier(app, yahoo):
-    at = calculate(_capm(app, yahoo))
+    at = _capm(app, yahoo)
+    assert at.selectbox(key="mk_capm_frequency").value == "Weekly"
+    at.radio(key="mk_capm_premium_mode").set_value("Manual").run()
+    at = calculate(at)
     res = at.session_state["mk_frontier"]
     rows, rf = res["capm_rows"], res["rf"].rate
     assert set(rows) == set(TITLES) and {r["benchmark"] for r in rows.values()} == {"ACWI"}
@@ -47,6 +50,7 @@ def test_capm_expected_returns_and_frontier(app, yahoo):
     assert not at.exception and not at.error, [e.value for e in at.error]
     saved = analyses.load_allocation(analyses.find("capm run"))
     assert saved["settings"]["mk_estimator"] == "CAPM"
+    assert saved["settings"]["mk_capm_frequency"] == "Weekly"
     assert saved["settings"]["mk_capm_mapping"] == {t: "ACWI" for t in TITLES}
 
 
@@ -109,3 +113,49 @@ def test_historical_ledoit_wolf_save_invalidate_and_reopen(app, yahoo):
     assert at.session_state["mk_cov_estimator"] == LEDOIT_WOLF
     again = at.session_state["mk_frontier"]                              # recalculated on load
     np.testing.assert_allclose(again["frontier"].sigma, res["frontier"].sigma)
+
+
+@pytest.mark.parametrize("estimator", ["CAPM", "Hybrid"])
+def test_weekly_is_the_default_beta_frequency(app, yahoo, estimator):
+    at = _capm(app, yahoo, estimator)
+    box = at.selectbox(key="mk_capm_frequency")
+    assert box.value == "Weekly" and set(box.options) == {"Daily", "Weekly", "Monthly"}
+
+
+@pytest.mark.parametrize("frequency", ["Daily", "Weekly", "Monthly"])
+def test_saved_beta_frequency_is_restored(app, yahoo, frequency):
+    from conftest import open_tab
+    at = _capm(app, yahoo)
+    at.selectbox(key="mk_capm_frequency").set_value(frequency).run()
+    res = calculate(at).session_state["mk_frontier"]
+    assert res["inputs"]["mk_capm_frequency"] == frequency
+    at.text_input(key="mk_save_name").set_value(f"freq {frequency}").run()
+    at.button(key="btn_save_portfolio").click().run()
+    stem = analyses.find(f"freq {frequency}")
+    assert analyses.load_allocation(stem)["settings"]["mk_capm_frequency"] == frequency
+    other = "Monthly" if frequency != "Monthly" else "Daily"
+    at.selectbox(key="mk_capm_frequency").set_value(other).run()
+    open_tab(at, "Saved")
+    at.session_state[f"pf_open_{stem}"] = True
+    at.run()
+    at.button(key=f"btn_load_{stem}").click().run()
+    assert not at.exception, at.exception
+    assert at.selectbox(key="mk_capm_frequency").value == frequency
+    again = at.session_state["mk_frontier"]                 # recalculated on load
+    assert {r["observations"] for r in again["capm_rows"].values()} == \
+        {r["observations"] for r in res["capm_rows"].values()}
+
+
+@pytest.mark.parametrize("estimator", ["CAPM", "Hybrid"])
+def test_historical_is_the_default_market_premium(app, yahoo, estimator):
+    import capm
+    at = _capm(app, yahoo, estimator)
+    radio = at.radio(key="mk_capm_premium_mode")
+    assert radio.value == "Historical" and list(radio.options) == ["Manual", "Historical"]
+    assert not [n for n in at.number_input if str(n.key).startswith("mk_capm_erp_")]
+    res = calculate(at).session_state["mk_frontier"]
+    rows = res["capm_rows"]
+    premium = {r["premium"] for r in rows.values()}
+    assert len(premium) == 1 and premium != {0.05}      # one estimated value for ACWI
+    assert res["inputs"]["mk_capm_premium_mode"] == "Historical"
+    assert capm.DEFAULTS["mk_capm_premium_mode"] == "Historical"

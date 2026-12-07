@@ -107,7 +107,7 @@ def test_core_data_are_protected_and_usage_is_reported(yahoo, wdir):
 def test_seed_holds_core_data_only():
     seed = cs.SEED_DIR
     stems = {cs.ticker_of(p.stem) for p in Path(seed).glob("*.parquet")}
-    assert stems == set(indices.core_tickers()) and len(stems) == 9   # FX, risk-free and ACWI
+    assert stems == set(indices.core_tickers())
     size = sum(p.stat().st_size for p in Path(seed).iterdir()) / 1e6
     assert size < 5                                                    # MB
     import pyarrow.parquet as pq
@@ -240,3 +240,16 @@ def test_earlier_group_names_in_a_session_are_read_as_the_new_ones(yahoo, wdir):
                                                           "FTSE 100"]
     open_tab(app, "Markowitz")                          # the source runs with its tab
     assert app.session_state["mk_uni_src"] == "Manual selection"
+
+
+def test_default_beta_benchmarks_ship_usable_offline():
+    import numpy as np
+    for ticker in [indices.GLOBAL_BENCHMARK, *indices.LOCAL_BENCHMARKS.values()]:
+        root = Path(cs.SEED_DIR)
+        frame = pd.read_parquet(root / f'{ticker}.parquet', columns=['Adj Close'])
+        meta = json.loads((root / f'{ticker}.json').read_text())
+        assert meta['rows'] == len(frame) and meta['info']['currency']
+        assert meta['info']['type'] == 'ETF'
+        assert frame.index.is_unique and frame.index.is_monotonic_increasing
+        assert np.isfinite(frame['Adj Close']).all() and (frame['Adj Close'] > 0).all()
+        assert frame.index.max() >= frame.index.min() + pd.DateOffset(years=5)

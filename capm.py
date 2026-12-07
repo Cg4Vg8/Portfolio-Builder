@@ -27,6 +27,17 @@ def returns_from_prices(p, frequency):
     return p.pct_change(fill_method=None).loc[np.r_[False, np.diff(periods.asi8)==1]].dropna() if len(p) else p
 
 
+def historical_premium(prices, returns, frequency, rf):
+    if frequency == "Daily":
+        span = (prices.index[-1] - prices.index[0]).days
+        per_year = len(returns) * 365.25 / span if span > 0 else 0
+        # Same density bounds used by the Markowitz alignment diagnostics.
+        if not 0.85 * 252 <= per_year <= 1.1 * 252:
+            raise ValueError(f"Daily benchmark sample has {per_year:.0f} returns per year; "
+                             "check missing sessions before annualizing.")
+    return float(returns.mean() * FREQUENCIES[frequency] - rf)
+
+
 def pair_estimate(prices, asset, benchmark, frequency, rf, premium=None, beta_shrinkage=0.):
     """Use synchronized price endpoints, not independently aligned return dates.
     Premium and rf are annual arithmetic decimals in the portfolio currency.
@@ -43,7 +54,7 @@ def pair_estimate(prices, asset, benchmark, frequency, rf, premium=None, beta_sh
     m = r[benchmark]; a = r[asset]; var = float(m.var())
     if not np.isfinite(var) or var <= 1e-14: raise ValueError('Benchmark variance too small')
     beta = float(a.cov(m)/var)
-    erp = float(m.mean()*FREQUENCIES[frequency]-rf if premium is None else premium)
+    erp = float(historical_premium(p, m, frequency, rf) if premium is None else premium)
     beta_used = adjusted_beta(beta, beta_shrinkage)
     mu = rf+beta_used*erp
     if not np.isfinite([beta,erp,mu]).all(): raise ValueError('Non-finite CAPM estimate')
@@ -80,7 +91,10 @@ def estimate_cached(tickers, end, base, rf, historical, settings):
             rr = returns_from_prices(bp, "Daily")
             if len(rr) < 60:
                 raise fr.DataError("Insufficient benchmark history", {b:"Insufficient returns for historical premium"})
-            estimated_premiums[b] = float(rr[b].mean()*252-rf)
+            try:
+                estimated_premiums[b] = historical_premium(bp, rr[b], "Daily", rf)
+            except ValueError as exc:
+                raise fr.DataError("Invalid benchmark history:", {b: str(exc)}) from exc
     for t in tickers:
         b = mapping[t]
         try:

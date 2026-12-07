@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "iShares Core FTSE 100 UCITS ETF GBP (Dist)",
+  "type": "ETF",
+  "currency": "GBp",
+  "exchange": "LSE"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-07 16:03:57",
+ "last_full_download": "2026-12-07 16:03:57",
+ "full_download_reason": "new ticker",
+ "rows": 4529,
+ "from": "2009-01-02",
+ "to": "2026-12-04",
+ "last_close": 1072.4000244140625,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "9af2d9b068b52439",
+ "saved": "2026-12-07T15:03:57.764928Z"
+}

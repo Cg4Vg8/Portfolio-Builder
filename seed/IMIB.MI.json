@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "iShares FTSE MIB UCITS ETF EUR (Dist)",
+  "type": "ETF",
+  "currency": "EUR",
+  "exchange": "MIL"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-07 16:03:56",
+ "last_full_download": "2026-12-07 16:03:56",
+ "full_download_reason": "new ticker",
+ "rows": 4623,
+ "from": "2008-01-02",
+ "to": "2026-12-04",
+ "last_close": 30.325000762939453,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "a90e069473e7a51d",
+ "saved": "2026-12-07T15:03:56.515416Z"
+}

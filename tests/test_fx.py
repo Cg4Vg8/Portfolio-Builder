@@ -1,6 +1,7 @@
 """Tests for fx.py and the closed-form frontier."""
 import numpy as np
 import pandas as pd
+import pytest
 
 import fx
 
@@ -86,3 +87,46 @@ def test_conversion_arithmetic_overflow_is_rejected():
     out, info = fx.convert_prices(px, {'A':'USD'}, 'EUR', {'USDEUR=X':rate}.get)
     assert not np.isinf(out.to_numpy()).any()
     assert not info.loc['A','In base']
+
+
+def test_cross_checks_each_leg_on_the_valuation_date():
+    idx = pd.to_datetime(['2026-01-08', '2026-01-15'])
+    price = pd.DataFrame({'A': [100., 100.]}, index=idx)
+    rates = {'GBPUSD=X': pd.Series([1.25], index=idx[:1]),
+             'USDCHF=X': pd.Series([.8], index=pd.to_datetime(['2026-01-01']))}
+    converted, _ = fx.convert_prices(price, {'A': 'GBP'}, 'CHF', rates.get)
+    assert converted.A.iloc[0] == 100
+    assert pd.isna(converted.A.iloc[1])
+
+
+def test_cross_rate_dates_in_allocation_prices():
+    import allocation
+    idx = pd.to_datetime(['2026-01-08', '2026-01-15'])
+    rates = {'GBPUSD=X': pd.Series([1.25], index=idx[:1]),
+             'USDCHF=X': pd.Series([.8], index=pd.to_datetime(['2026-01-01']))}
+    close = pd.DataFrame({'A': [100., np.nan]}, index=idx)          # last Close on the 8th
+    got = allocation.end_prices(close, idx[1], {'A': 'GBP'}, 'CHF', rates.get)
+    assert got.table.loc['A', 'Price'] == pytest.approx(100.) and not got.missing
+    close = pd.DataFrame({'A': [100., 100.]}, index=idx)            # last Close on the 15th
+    got = allocation.end_prices(close, idx[1], {'A': 'GBP'}, 'CHF', rates.get)
+    assert 'A' in got.missing and got.table.empty                   # USD/CHF 14 days old
+
+
+def test_cross_rate_dates_in_black_litterman_capitalizations(monkeypatch):
+    import datetime as dt
+
+    import frontier as fr
+    import tab_black_litterman as tbl
+    today = pd.Timestamp(dt.date.today())
+    caps = [{'Ticker': t, 'Amount': 1e9, 'Currency': c, 'Issuer': t}
+            for t, c in (('A', 'GBP'), ('B', 'CHF'))]
+
+    def weights(usdchf_day):
+        rates = {'GBPUSD=X': pd.Series([1.25], index=[today]),
+                 'USDCHF=X': pd.Series([.8], index=[usdchf_day])}
+        monkeypatch.setattr(fr, 'cache_rate', rates.get)
+        return tbl._reference(['A', 'B'], tbl.REFS[0], None, None, .02, caps, None, None,
+                              'CHF', dt.date.today())
+    assert weights(today - pd.Timedelta(days=7)) == pytest.approx([.5, .5])  # 1e9 GBP = 1e9 CHF
+    with pytest.raises(ValueError, match='stale'):
+        weights(today - pd.Timedelta(days=14))

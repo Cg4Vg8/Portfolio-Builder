@@ -8,7 +8,7 @@ ABDN.L,Aberdeen Group Plc,Stock,FTSE 100,Financial Services,Asset Management,Uni
 ABF.L,Associated British Foods plc,Stock,FTSE 100,Consumer Defensive,Packaged Foods,United Kingdom,LSE,GBp,1988-07-01
 ABT,Abbott Laboratories,Stock,S&P 100,Healthcare,Medical Devices,United States,NYQ,USD,1980-03-17
 ACN,Accenture plc,Stock,S&P 100,Technology,Information Technology Services,United States,NYQ,USD,2001-07-19
-ACWI,iShares MSCI ACWI ETF (global benchmark proxy),ETF,,,,United States,NGM,USD,2008-03-28
+ACWI,iShares MSCI ACWI ETF,ETF,,,,United States,NGM,USD,2008-03-28
 ADBE,Adobe Inc.,Stock,S&P 100,Technology,Software - Application,United States,NMS,USD,1986-08-13
 ADM.L,Admiral Group plc,Stock,FTSE 100,Financial Services,Insurance - Property & Casualty,United Kingdom,LSE,GBp,2004-09-23
 ADS.DE,adidas AG,Stock,DAX 40,Consumer Cyclical,Footwear & Accessories,Germany,GER,EUR,2002-01-01
@@ -104,6 +104,7 @@ EOAN.DE,E.ON SE,Stock,DAX 40,Utilities,Utilities - Diversified,Germany,GER,EUR,2
 ESTR,€STR — euro short-term rate,Risk-free,,,,,ECB,EUR,2019-10-01
 EURUSD=X,EUR/USD,Currency,,,,,CCY,USD,2003-12-01
 EXPN.L,Experian plc,Stock,FTSE 100,Industrials,Consulting Services,Ireland,LSE,GBp,2006-10-09
+EXS1.DE,iShares Core DAX UCITS ETF (DE) EUR (Acc),ETF,,,,,GER,EUR,2008-01-02
 EZJ.L,easyJet plc,Stock,FTSE 100,Industrials,Airlines,United Kingdom,LSE,GBp,2000-11-15
 FBK.MI,FinecoBank Banca Fineco S.p.A.,Stock,FTSE MIB,Financial Services,Banks - Regional,Italy,MIL,EUR,2014-07-02
 FCIT.L,F&C Investment Trust,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,1968-12-31
@@ -151,11 +152,13 @@ IHG.L,InterContinental Hotels Group PLC,Stock,FTSE 100,Consumer Cyclical,Lodging
 III.L,3i Group Ord,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,1994-07-18
 IMB.L,Imperial Brands PLC,Stock,FTSE 100,Consumer Defensive,Tobacco,United Kingdom,LSE,GBp,1996-10-01
 IMI.L,IMI plc,Stock,FTSE 100,Industrials,Specialty Industrial Machinery,United Kingdom,LSE,GBp,1988-07-01
+IMIB.MI,iShares FTSE MIB UCITS ETF EUR (Dist),ETF,,,,,MIL,EUR,2008-01-02
 INF.L,Informa plc,Stock,FTSE 100,Communication Services,Publishing,United Kingdom,LSE,GBp,1998-12-22
 INTC,Intel Corporation,Stock,S&P 100,Technology,Semiconductors,United States,NMS,USD,1980-03-17
 INTU,Intuit Inc.,Stock,S&P 100,Technology,Software - Application,United States,NMS,USD,1993-03-12
 INVP.L,Investec Group,Stock,FTSE 100,Financial Services,Capital Markets,South Africa,LSE,GBp,2002-07-22
 INW.MI,Infrastrutture Wireless Italiane S.p.A.,Stock,FTSE MIB,Real Estate,Real Estate Services,Italy,MIL,EUR,2015-06-22
+ISF.L,iShares Core FTSE 100 UCITS ETF GBP (Dist),ETF,,,,,LSE,GBp,2009-01-02
 ISP.MI,Intesa Sanpaolo S.p.A.,Stock,FTSE MIB,Financial Services,Banks - Regional,Italy,MIL,EUR,2002-01-01
 ISRG,"Intuitive Surgical, Inc.",Stock,S&P 100,Healthcare,Medical Instruments & Supplies,United States,NMS,USD,2000-06-16
 ITH.L,Ithaca Energy plc,Stock,FTSE 100,Energy,Oil & Gas E&P,United Kingdom,LSE,GBp,2022-11-09
@@ -206,6 +209,7 @@ NOW,"ServiceNow, Inc.",Stock,S&P 100,Technology,Software - Application,United St
 NVDA,NVIDIA Corporation,Stock,S&P 100,Technology,Semiconductors,United States,NMS,USD,1999-01-22
 NWG.L,NatWest Group plc,Stock,FTSE 100,Financial Services,Banks - Regional,United Kingdom,LSE,GBp,1988-07-01
 NXT.L,NEXT plc,Stock,FTSE 100,Consumer Cyclical,Apparel Retail,United Kingdom,LSE,GBp,1988-07-01
+OEF,iShares S&P 100 ETF,ETF,,,,,PCX,USD,2000-10-27
 ORCL,Oracle Corporation,Stock,S&P 100,Technology,Software - Infrastructure,United States,NYQ,USD,1986-03-12
 PANW,"Palo Alto Networks, Inc.",Stock,S&P 100,Technology,Software - Infrastructure,United States,NMS,USD,2012-07-20
 PCT.L,Polar Capital Technology Trust,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,1996-12-16

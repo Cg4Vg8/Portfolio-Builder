@@ -65,13 +65,14 @@ FX = ["EURUSD=X", "GBPUSD=X", "GBPEUR=X", "GBPCHF=X", "GBPJPY=X"]
 RATES = ["ESTR", "^IRX", "SONIA"]
 # Tradable total-return proxy for MSCI ACWI (not the official index level).
 GLOBAL_BENCHMARK = "ACWI"
+LOCAL_BENCHMARKS = {'S&P 100': 'OEF', 'DAX 40': 'EXS1.DE', 'FTSE MIB': 'IMIB.MI', 'FTSE 100': 'ISF.L'}
 
 
 def core_tickers() -> list:
     """The core data shipped in seed/ and always updated: exchange rates and
-    risk-free rates and the ACWI ETF proxy (9 series). Other stocks, ETFs and index levels are
+    risk-free rates and the five default beta benchmark ETFs. Other stocks, ETFs and index levels are
     in the catalog or added as custom tickers, and downloaded on demand."""
-    return FX + RATES + [GLOBAL_BENCHMARK]
+    return FX + RATES + [GLOBAL_BENCHMARK, *LOCAL_BENCHMARKS.values()]
 
 
 def catalog_tickers() -> list:

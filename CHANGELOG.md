@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-07 — Beta benchmarks shipped, CAPM defaults, faster downloads
+
+- The five default beta benchmarks (ACWI, OEF, EXS1.DE, IMIB.MI, ISF.L in GBp)
+  are core series: real histories in seed/ (13 core series), updated by the
+  scheduled job, usable offline on first start without "Fetch benchmark
+  histories". IMIB.MI has no Yahoo sessions from 2025-05-21 to 2026-03-05
+  (provider gap, not filled).
+- New CAPM/Hybrid analyses default to weekly beta returns and the historical
+  market risk premium; Daily/Monthly and Manual stay selectable, and saved
+  analyses reopen with their own settings.
+- "Remove ineligible assets from selection" in Markowitz; historical CVaR with an
+  exact tail mass; weekly data rejected by the daily historical premium; cross
+  FX rates checked leg by leg on the valuation date.
+- Downloads: catalog metadata reused for multi-ticker loads (no Yahoo info
+  request per known instrument); adaptive Yahoo pacing (0.25 s between
+  requests, 1 s for two minutes after a rate-limit answer; retry waits
+  unchanged). Measured on 300 tickers: first download 425 s -> 157 s,
+  incremental update 180 s -> 87 s, same coverage.
+
 ## 2026-12-07 — Optional shrinkage estimators (Markowitz)
 
 - Ledoit–Wolf covariance (scaled-identity target, intensity estimated from the

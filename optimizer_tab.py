@@ -177,7 +177,7 @@ def _universe_block(titles: list, start, end, base: str) -> list:
     """Investment Universe: the source, the selectable table (filters keep the
     selection), and the eligibility of the selected titles. Returns the
     selected eligible titles: the only ones the optimizer uses."""
-    from ui import pick
+    from ui import pick, set_selection
     ss = st.session_state
     st.markdown("**Investment Universe**")
     _universe_source(titles)
@@ -185,7 +185,6 @@ def _universe_block(titles: list, start, end, base: str) -> list:
     # mk_assets set elsewhere (saved settings, a restored backup...) replaces the
     # table selection; otherwise the table (ticks, Select all, Clear) decides
     if "mk_uni_sel" not in ss or ss.get("_mk_uni_synced") != ss.get("mk_assets", []):
-        from ui import set_selection
         set_selection("mk_uni", ss.get("mk_assets", []))
     selected = pick(_universe_table(titles), "mk_uni", height=240,
                     filters=("Index", "Country", "Currency", "Sector", "Type", "Coverage",
@@ -218,6 +217,10 @@ def _universe_block(titles: list, start, end, base: str) -> list:
     st.caption(f"Available: **{len(titles)}** · Selected: **{len(selected)}** · "
                f"Eligible: **{len(ok)}** · Excluded: **{len(bad)}** · Missing data: "
                f"**{missing}** — only the eligible selected titles are optimised.")
+    if not bad.empty:
+        st.button(f"Remove ineligible assets from selection ({len(bad)})",
+                  key="btn_mk_remove_ineligible", on_click=set_selection,
+                  args=("mk_uni", ok))
     notes = stat[stat["Reason"] != ""]
     if not notes.empty:
         with st.expander(f"Eligibility of the selected titles ({len(bad)} excluded, "
@@ -379,11 +382,16 @@ def _capm_block(selected, start, end):
                 if sum(t in ts for ts in indices.INDICES.values()) != 1:
                     overrides[t] = st.text_input(f"Benchmark for {t}", key=f"mk_capm_override_{t}").strip().upper()
         years = st.selectbox("Beta estimation period (years)", [1,3,5,10,20], index=2, key="mk_capm_years")
-        freq = st.selectbox("Beta return frequency", list(capm.FREQUENCIES), key="mk_capm_frequency")
+        frequencies = list(capm.FREQUENCIES)
+        freq = st.selectbox("Beta return frequency", frequencies,
+                            index=frequencies.index(capm.DEFAULTS["mk_capm_frequency"]),
+                            key="mk_capm_frequency")
         adjusted = st.checkbox("Adjusted beta (shrink toward 1)", key="mk_capm_beta_adjusted")
         beta_weight = st.number_input("Weight on beta = 1 (%)", min_value=0., max_value=100.,
                                       value=100/3, format="%.4f", key="mk_capm_beta_shrinkage") if adjusted else 100/3
-        pm = st.radio("Market risk premium", ["Manual", "Historical"], key="mk_capm_premium_mode", horizontal=True)
+        premium_modes = ["Manual", "Historical"]
+        pm = st.radio("Market risk premium", premium_modes, key="mk_capm_premium_mode", horizontal=True,
+                      index=premium_modes.index(capm.DEFAULTS["mk_capm_premium_mode"]))
         alpha = st.slider("CAPM weight (%)", 0.0,100.0,50.0, key="mk_capm_alpha") if method=="Hybrid" else 100.0
         try:
             mapping = capm.benchmark_map(selected,mode,g,local,overrides)
@@ -395,7 +403,8 @@ def _capm_block(selected, start, end):
         if pm == "Manual":
             for b in benchmarks:
                 premiums[b] = st.number_input(f"{b} annual arithmetic excess return (%)", min_value=-100.0,max_value=100.0,value=5.0,key=f"mk_capm_erp_{b}")
-        if benchmarks and st.button("Fetch benchmark histories", key="btn_mk_capm_fetch"):
+        if benchmarks and st.button("Fetch benchmark histories", key="btn_mk_capm_fetch",
+                                    help="Default benchmark ETFs are shipped with the app. Use this to refresh data or fetch a custom benchmark."):
             for b in benchmarks:
                 try:
                     df, src = cs.get_data(b, extras=True, start=pd.Timestamp(end)-pd.DateOffset(years=years), end=pd.Timestamp(end) if end < datetime.date.today() else None, add=False)

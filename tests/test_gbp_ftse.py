@@ -31,7 +31,7 @@ def test_universe_lists_are_consistent():
     core, every = indices.core_tickers(), indices.catalog_tickers()
     assert len(every) == len(set(every)) and set(core) <= set(every) and set(top) <= set(every)
     assert core == ["EURUSD=X", "GBPUSD=X", "GBPEUR=X", "GBPCHF=X", "GBPJPY=X",
-                    "ESTR", "^IRX", "SONIA", "ACWI"]              # nine core series
+                    "ESTR", "^IRX", "SONIA", "ACWI", "OEF", "EXS1.DE", "IMIB.MI", "ISF.L"]
     assert "^FTSE" not in every                                    # no benchmark index
     assert not {"EURGBP=X", "USDEUR=X"} & set(core)                # inverses: derived, not stored
     assert not set(top) & set(core)                                # stocks: on demand only
@@ -162,4 +162,6 @@ def test_earlier_group_names_still_select_the_same_components():
         assert set(catalog.filter_frame(cat, "", Index=[old])["Ticker"]) ==             set(catalog.filter_frame(cat, "", Index=[new])["Ticker"]) == set(indices.INDICES[new])
     assert not cat["Index"].str.contains("top 50|MIB 40").any()
     assert "^FTSE" not in set(cat["Ticker"])
-    assert len(cat[cat["Ticker"].str.endswith(".L")]) == 100      # full UK index
+    uk = cat[cat["Ticker"].str.endswith(".L")]
+    assert len(uk[uk["Type"] == "Stock"]) == 100                  # full UK index
+    assert set(uk[uk["Type"] != "Stock"]["Ticker"]) == {"ISF.L"}  # + the FTSE 100 beta ETF

@@ -58,11 +58,11 @@ def end_prices(close: pd.DataFrame, end, currencies: dict, base: str | None,
             if ccy is None:
                 missing[t] = "currency unknown"
                 continue
-            series, sym = fx.resolve_rate(ccy, base, load_rate)
+            series, sym = fx.resolve_rate(ccy, base, load_rate, dates=pd.DatetimeIndex([day]))
             if series is None:
                 missing[t] = sym
                 continue
-            r = fx.as_of(series, pd.DatetimeIndex([day])).iloc[0]
+            r = series.iloc[0]
             if not np.isfinite(r):
                 missing[t] = f"no {sym} rate within {fx.FFILL_DAYS} days before {day.date()}"
                 continue

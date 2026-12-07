@@ -45,3 +45,11 @@ def test_sqrt_time_documented_as_approximation():
     assert risk.scale_to_horizon(0.02, 4) == pytest.approx(0.04)
     doc = risk.scale_to_horizon.__doc__
     assert "APPROXIMATION" in doc and "NORMAL" in doc and "Independence alone" in doc
+
+
+def test_expected_shortfall_exact_tail_mass():
+    losses = pd.Series([-.5] + [0.] * 99)
+    rep = risk.var_report(losses, .95)
+    assert rep.var == pytest.approx(0.) and rep.cvar == pytest.approx(.10)
+    # Worst 1.5 observations, including half the second order statistic.
+    assert risk.var_report(pd.Series([-.3, -.1] + [0.] * 8), .85).cvar == pytest.approx(.35 / 1.5)

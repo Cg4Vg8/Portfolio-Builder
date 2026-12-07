@@ -154,3 +154,15 @@ def test_failed_download_with_cached_fallback_is_a_failure(yahoo, monkeypatch):
     monkeypatch.setattr(cs, "get_data", fallback)
     s = mu.update(["AAPL"], retries=2, pause=0, sleep=lambda x: None)
     assert s["failed"] == {"AAPL": "timeout"} and not s["unchanged"] and s["status"] == "failed"
+
+
+def test_bulk_catalog_prices_skip_redundant_info_calls(yahoo, monkeypatch):
+    def unexpected(ticker):
+        raise AssertionError(f'Unnecessary metadata fetch for {ticker}')
+
+    monkeypatch.setattr(cs, 'fetch_info', unexpected)
+    status = mu.update(['AAPL', 'MSFT'], retries=1)
+    assert not status['failed']
+    for ticker in ('AAPL', 'MSFT'):
+        assert cs.asset_info(ticker)['currency'] == 'USD'
+        assert cs.load_cache(ticker)[0] is not None

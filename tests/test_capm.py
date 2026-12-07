@@ -77,7 +77,7 @@ def test_benchmark_mapping():
 
 
 def settings(method='CAPM',alpha=50.,premium_mode='Manual'):
-    return {**cfg.DEFAULTS,'mk_estimator':method,'mk_capm_alpha':alpha,
+    return {**cfg.DEFAULTS,'mk_capm_frequency':'Daily','mk_estimator':method,'mk_capm_alpha':alpha,
             'mk_capm_premium_mode':premium_mode,'mk_capm_mapping':{'A':'M','B':'M'},
             'mk_capm_premiums':{'M':6.}}
 
@@ -148,9 +148,17 @@ def test_saved_and_backup_settings_roundtrip():
 def test_catalog_count_and_global_core_configuration():
     import market_update
     assert len(indices.FTSE100)==len(set(indices.FTSE100))==100
-    assert len(indices.catalog_tickers())==290
+    assert len(indices.catalog_tickers())==294
     assert set(catalog.load().Ticker)==set(indices.catalog_tickers())
-    assert len(indices.core_tickers())==9 and cs.is_core('ACWI')
+    assert len(indices.core_tickers())==13 and cs.is_core('ACWI')
     assert 'ACWI' in market_update.tickers_to_update(personal=False)
-    assert not set(cfg.LOCAL.values()) & set(indices.core_tickers())
+    assert set(cfg.LOCAL.values()) <= set(market_update.tickers_to_update(personal=False))
     assert '^FTSE' not in indices.core_tickers()
+
+
+def test_weekly_source_cannot_supply_daily_historical_erp(monkeypatch):
+    p = prices().iloc[::5]
+    monkeypatch.setattr(fr, 'load_adjusted', lambda ts: (p[ts], {t: 'USD' for t in ts}, {}))
+    with pytest.raises(fr.DataError, match='Invalid benchmark history'):
+        capm.estimate_cached(['A', 'B'], p.index[-1], 'USD', .03, pd.Series({'A': 0., 'B': 0.}),
+                             settings(premium_mode='Historical'))

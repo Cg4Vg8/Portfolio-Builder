@@ -1,0 +1,27 @@
+{
+ "info": {
+  "name": "iShares S&P 100 ETF",
+  "type": "ETF",
+  "currency": "USD",
+  "exchange": "PCX"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-07 16:03:53",
+ "last_full_download": "2026-12-07 16:03:53",
+ "full_download_reason": "new ticker",
+ "rows": 6564,
+ "from": "2000-10-27",
+ "to": "2026-12-04",
+ "last_close": 354.7200012207031,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "3f4f400a7492ae80",
+ "saved": "2026-12-07T15:03:53.535515Z"
+}

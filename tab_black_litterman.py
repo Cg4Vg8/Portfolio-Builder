@@ -166,10 +166,10 @@ def _reference(titles, ref, hist, S, rf, caps, custom, saved_data, base, end):
                 raise ValueError('Positive capitalization, currency and issuer required for every asset.')
             issuers.append(issuer)
             if currency != base:
-                rate, why = fx.resolve_rate(currency, base, fr.cache_rate)
+                rate, why = fx.resolve_rate(currency, base, fr.cache_rate, dates=pd.DatetimeIndex([pd.Timestamp(end)]))
                 if rate is None:
                     raise ValueError(str(why))
-                value *= float(fx.as_of(rate, pd.DatetimeIndex([pd.Timestamp(end)])).iloc[0])
+                value *= float(rate.iloc[0])
             if not np.isfinite(value) or value <= 0:
                 raise ValueError(f"{row['Ticker']}: missing, stale or non-finite converted capitalization.")
             amounts.append(value)

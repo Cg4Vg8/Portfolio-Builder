@@ -31,7 +31,7 @@ CAPM=10.2%, hybrid=12.1%. Alpha endpoints recover the corresponding estimates.
   not a single-market CAPM equilibrium. The market-group labels are the catalog
   groups, not claims about the issuer's domicile.
 - Beta window ends at the analysis end date, default five years. Daily,
-  weekly or monthly paired returns; match adjusted price endpoints first,
+  weekly (default) or monthly paired returns; match adjusted price endpoints first,
   after causal FX conversion to the analysis currency. Weekly/monthly use the
   last jointly available price per calendar bucket and skip gaps in bucket
   sequence. Boundary buckets may be partial; daily gaps can span multiple
@@ -39,14 +39,16 @@ CAPM=10.2%, hybrid=12.1%. Alpha endpoints recover the corresponding estimates.
   Minimum matched observations: 60 daily, 26 weekly, 12 monthly. No future
   prices or filled-forward asset prices. Missing data, invalid prices and
   degenerate benchmark variance are errors, never silent zero betas.
-- Manual ERP default 5% is an editable modeling assumption, not a forecast.
-  Historical ERP is one value per benchmark: 252 times its own daily mean
+- Market risk premium: Historical by default (new CAPM/Hybrid analyses);
+  Manual stays selectable, with an editable 5% per benchmark (a modeling
+  assumption, not a forecast). Historical ERP is one value per benchmark: 252 times its own daily mean
   (in the beta window) less the arithmetic risk-free rate. Historical ERP is
   not tied to each asset's shorter matched sample; beta frequency does not
   change this annualization. Negative premiums and negative betas are allowed.
 - All prices and FX histories are cache-first. Fetch benchmark histories is
-  explicit. ACWI is the ninth core series, updated by the existing workflow.
-  Local benchmark proxies are not included in the seed or updated by default.
+  explicit for custom symbols. All five default benchmark ETFs ship in seed/ and
+  are updated by the existing workflow. Historical daily ERP requires an observed
+  density within 85% to 110% of 252 returns per year.
 - Changing estimator, benchmark, premium, frequency, window or weight
   invalidates the result. Benchmark/FX fingerprints invalidate stale results.
   Saved results store estimator settings, asset expected returns and CAPM

@@ -66,7 +66,7 @@ def _ok(s):
     return s is not None and not clean_rate(s).empty
 
 
-def resolve_rate(ccy: str, base: str, load_rate: Callable[[str], pd.Series | None]):
+def resolve_rate(ccy: str, base: str, load_rate: Callable[[str], pd.Series | None], dates=None):
     """Daily rate BASE per 1 CCY, trying in order:
       1. direct     CCYBASE=X
       2. inverse    1 / BASECCY=X
@@ -89,19 +89,17 @@ def resolve_rate(ccy: str, base: str, load_rate: Callable[[str], pd.Series | Non
 
     s, how = leg(ccy, base)
     if s is not None:
-        return s, how
+        return (s if dates is None else as_of(s, dates)), how
     if "USD" not in (ccy, base):
         s1, h1 = leg(ccy, "USD")
         s2, h2 = leg("USD", base)
         if s1 is not None and s2 is not None:
-            s1 = s1[~s1.index.duplicated(keep="last")]
-            s2 = s2[~s2.index.duplicated(keep="last")]
-            # the USD->base leg on the dates of the first leg: past values only,
-            # at most FFILL_DAYS old (no unlimited filling)
+            at = s1.index.union(s2.index) if dates is None else dates
             with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-                cross = clean_rate(s1 * as_of(s2, s1.index))
-            if not cross.empty:
-                return cross, f"{h1} × {h2}"
+                cross = as_of(s1, at) * as_of(s2, at)
+            valid = clean_rate(cross)
+            if not valid.empty or (dates is not None and cross.isna().all()):
+                return valid.reindex(at), f"{h1} × {h2}"
     return None, f"no Yahoo rate for {ccy}→{base} (direct, inverse or via USD)"
 
 
@@ -135,13 +133,13 @@ def convert_prices(prices: pd.DataFrame, currencies: dict, base: str,
             out[col] = px
             rows.append((col, ccy, "", "already in " + base, True))
         else:
-            rate, sym = resolve_rate(ccy, base, load_rate)
-            if rate is None or rate.dropna().empty:
+            rate, sym = resolve_rate(ccy, base, load_rate, dates=px.index)
+            if rate is None:
                 out[col] = px
                 rows.append((col, ccy, "", f"not converted: {sym}", False))
                 continue
             with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-                conv = px * as_of(rate, px.index)
+                conv = px * rate
             bad = conv.notna() & (~np.isfinite(conv) | ((px > 0) & (conv <= 0)))
             if bad.any():
                 out[col] = conv.mask(bad)
@@ -154,7 +152,7 @@ def convert_prices(prices: pd.DataFrame, currencies: dict, base: str,
                 last = clean_rate(rate).index.max()
                 note += (f" ({lost} date{'s' if lost != 1 else ''} without a rate within "
                          f"{FFILL_DAYS} days: no price there"
-                         + (f"; latest rate {last.date()}" if last < px.dropna().index.max()
+                         + (f"; latest rate {last.date()}" if pd.notna(last) and last < px.dropna().index.max()
                             - pd.Timedelta(days=FFILL_DAYS) else "") + ")")
             rows.append((col, ccy, sym, note, True))
     info = pd.DataFrame(rows, columns=["Ticker", "Currency", "FX rate", "Status", "In base"]) \

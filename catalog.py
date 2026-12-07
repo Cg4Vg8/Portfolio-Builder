@@ -3,7 +3,7 @@ Asset catalog: every instrument the app knows (catalog/assets.csv), metadata
 only — ticker, name, type, index membership, sector, industry, country,
 exchange, trading currency and the first date Yahoo has. No price history is
 needed to browse it; histories are downloaded on demand (Catalog tab) into
-cache/. The core data (exchange rates, risk-free rates, global benchmark proxy) ship
+cache/. The core data (exchange rates, risk-free rates, five default benchmark ETFs) ship
 in seed/.
 
 Rebuild the file after changing the index lists in indices.py (see
@@ -34,6 +34,19 @@ def load() -> pd.DataFrame:
         df = pd.read_csv(CATALOG, keep_default_na=False, dtype=str)
         _MEMO.update(stamp=stamp, df=df[COLUMNS])
     return _MEMO["df"]
+
+
+def bulk_download_info(tickers):
+    """Reuse shipped instrument metadata only for multi-symbol price requests."""
+    if len(tickers) < 2:
+        return {}
+    fields = ("Name", "Type", "Currency", "Industry", "Sector", "Country", "Exchange")
+    rows = load()
+    result = {}
+    for row in rows[rows.Ticker.isin(tickers)].to_dict("records"):
+        if all(row[k] for k in ("Name", "Type", "Currency")):
+            result[row["Ticker"]] = {k.lower(): row[k] for k in fields if row[k]}
+    return result
 
 
 STATUSES = ("Core", "In my cache", "More history needed", "Stale", "Update failed",

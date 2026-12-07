@@ -9,6 +9,7 @@ import pandas as pd
 import streamlit as st
 
 import cache_store as cs
+import catalog
 import ui
 from csv_import import (
     detect_csv_extras,
@@ -44,7 +45,6 @@ def _catalog_block(start, end, period: str, search_text=None):
     """Browse the catalog (metadata only), select instruments, add them to my
     cache (from the shared storage when possible, else downloaded) or to a
     watchlist."""
-    import catalog
     from ui import PICK_FILTERS, pick
     cat = catalog.with_status(start=start, end=end).rename(columns={"Type": "Asset class"})
     filters = tuple("Asset class" if f == "Type" else f for f in PICK_FILTERS)
@@ -147,6 +147,7 @@ def render():
         failed = [(t, FAIL_REASONS["invalid"]) for t in invalid]   # (ticker, why)
         t0 = time.perf_counter()
         bar = st.progress(0.0) if len(tickers_in) > 1 else None
+        hints = catalog.bulk_download_info(tickers_in)
         for n, ticker in enumerate(tickers_in, start=1):
             # only data here: no chart, table or statistic between two downloads,
             # and no history kept in memory after it is saved
@@ -157,7 +158,7 @@ def render():
                         else contextlib.nullcontext())
                 with spin:
                     df, source = cs.get_data(ticker, force=force, extras=want_ext,
-                                             start=start, end=end)
+                                             start=start, end=end, info_hint=hints.get(ticker))
                 ok = df is not None
             except Exception as e:
                 failed.append((ticker, f"download error: {e}"))
