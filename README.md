@@ -13,8 +13,8 @@ Live app: https://portfolio-builder-v1-0-0.streamlit.app
   FTSE 100 — all 100 members — plus core series); histories are downloaded on
   demand, or imported from your own CSV files (kept private).
 - **Cache** — one shared copy of each public history, updated incrementally only
-  when a new trading day is available; daily automatic update at 16:00
-  Europe/Rome (GitHub Actions).
+  when a new trading day is available; automatic update every day at 16:00
+  and 22:45 Europe/Rome, after the European and the New York close (GitHub Actions).
 - **Markowitz optimization** — efficient frontier, global minimum variance,
   maximum Sharpe ratio and capital market line for a risk-free rate (€STR, ^IRX,
   SONIA or custom); weight limits and short selling (Clarabel QP); VaR / CVaR;

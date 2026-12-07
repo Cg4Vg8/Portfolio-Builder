@@ -3,7 +3,7 @@ Daily market-data update: the shipped histories (indices, exchange rates,
 risk-free rates) brought up to the last COMPLETED session.
 
 Used by
-  - tools/update_seed.py, run by GitHub Actions every day at 16:00
+  - tools/update_seed.py, run by GitHub Actions every day at 16:00 and 22:45
     Europe/Rome (.github/workflows/update-data.yml): updates seed/ and commits
     it with the status file;
   - the "Update market data now" button of the Cache tab: updates cache/.
@@ -31,7 +31,9 @@ import cache_store as cs
 import workspace as ws
 
 ROME = ZoneInfo("Europe/Rome")
-RUN_HOUR = 16                      # local time in Rome, every day
+# local times in Rome, every day: after the European close, and after the New
+# York close (16:30 ET = 22:30 Rome) for US-quoted series, exchange rates and ^IRX
+RUN_SLOTS = (dt.time(16, 0), dt.time(22, 45))
 RETRIES = 3
 BACKOFF_S = 2.0                    # 2 s, 4 s, ...
 PAUSE_S = 0.0                      # provider requests already use the shared Yahoo gate
@@ -39,26 +41,30 @@ STATUS_NAME = "_update_status.json"
 
 
 def next_scheduled(now: dt.datetime | None = None) -> dt.datetime:
-    """Next 16:00 Europe/Rome, every day (CET or CEST, whichever applies)."""
+    """Next run slot in Europe/Rome (16:00 or 22:45, CET or CEST)."""
     now = (now or dt.datetime.now(ROME)).astimezone(ROME)
     day = now.date()
     while True:
-        slot = dt.datetime.combine(day, dt.time(RUN_HOUR), ROME)
-        if slot > now:
-            return slot
+        for t in RUN_SLOTS:
+            slot = dt.datetime.combine(day, t, ROME)
+            if slot > now:
+                return slot
         day += dt.timedelta(days=1)
 
 
 def is_due(now: dt.datetime | None = None, status: dict | None = None) -> bool:
-    """16:00 or later in Rome (any day) and no completed run since today's
-    16:00: the job is triggered several times in the afternoon (UTC cron,
-    CET/CEST, scheduler delays) and only the first trigger after 16:00 Rome
-    does the update. A run started before 16:00 (e.g. by hand in the morning)
-    does not count, and a failed run is retried at the next trigger."""
+    """A run slot of today has passed in Rome (16:00 for the European close,
+    22:45 for the New York close) and no completed run since that slot: the
+    job is triggered several times (UTC cron, CET/CEST, scheduler delays) and
+    only the first trigger after each slot does the update. A run started
+    before the slot (e.g. by hand) does not count, and a failed run is retried
+    at the next trigger."""
     now = (now or dt.datetime.now(ROME)).astimezone(ROME)
-    slot = dt.datetime.combine(now.date(), dt.time(RUN_HOUR), ROME)
-    if now < slot:
+    passed = [dt.datetime.combine(now.date(), t, ROME) for t in RUN_SLOTS]
+    passed = [s for s in passed if s <= now]
+    if not passed:
         return False
+    slot = passed[-1]
     try:
         last = dt.datetime.fromisoformat((status or {}).get("started", "")).astimezone(ROME)
     except ValueError:

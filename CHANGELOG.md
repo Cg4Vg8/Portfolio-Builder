@@ -8,6 +8,9 @@
   SXRW.DE); catalog: 294. An analysis that uses one of them treats it as a
   custom benchmark, downloaded only with *Fetch benchmark histories*; it is
   never silently replaced by another ETF.
+- Second daily market-data update at 22:45 Rome, after the New York close
+  (16:30 ET): exchange rates and ^IRX no longer show as stale every evening
+  until the next afternoon run. Triggers at minutes 23 and 53, 14-22 UTC.
 
 ## 2026-12-07 — Private labels after loading, accumulating benchmarks
 

@@ -406,7 +406,7 @@ back as it was if anything fails (also after a crash, at the next start). With
 *Replace* off nothing existing is overwritten or deleted: a name already in use
 (ignoring upper/lower case) is restored as "name (restored)", "name (restored
 2)"… (portfolios "name (2)"…), and your cache preferences and CSV imports are
-kept. With *Replace* on, the item with the same name is replaced. The daily GitHub Actions update (16:00 Rome) covers the core
+kept. With *Replace* on, the item with the same name is replaced. The daily GitHub Actions update (16:00 and 22:45 Rome) covers the core
 data in `seed/`; the histories you added are updated by the *Update* buttons —
 or, on a computer where `users/` persists, by `python tools/update_cache.py`.
 For a single-user local install set `OHLCV_USER_SPACE` (e.g. `local`) so your
@@ -683,17 +683,17 @@ exceptions are saved with the portfolio and restored by *Load*. Short positions
 are theoretical: share quantities are computed only for long-only portfolios;
 long, short, net and gross exposures are shown.
 
-**Daily market-data update.** Every day (weekends included) at 16:00
-Europe/Rome a GitHub Actions job (`.github/workflows/update-data.yml`) brings
+**Daily market-data update.** Every day (weekends included) at 16:00 and
+22:45 Europe/Rome — after the European and the New York close — a GitHub Actions job (`.github/workflows/update-data.yml`) brings
 the shipped histories, every other history stored in `seed/` and the public
 symbols listed in `seed/extra_tickers.txt` (never portfolios or personal data)
 up to the last completed session of each market — a history already up to date
 (e.g. on a weekend or holiday) is not requested and no observation is created —
 incremental, with retries and backoff, today's incomplete session never stored
 — and commits `seed/` and its status file. GitHub's cron is in UTC and can run
-late or drop runs, so the job is triggered every hour from 14:23 to 22:23 UTC and works only
-on the first trigger at or after 16:00 in Rome (CEST or CET) without a completed
-run that day; a failed run is retried at the next trigger. Each history ends as
+late or drop runs, so the job is triggered at minutes 23 and 53 from 14:23 to 22:53 UTC and
+works only on the first trigger at or after each slot in Rome (CEST or CET)
+without a completed run since that slot; a failed run is retried at the next trigger. Each history ends as
 *updated*, *up to date*, *stale* (no error but the last session is missing) or
 *failed* (old data kept); the run is *ok*, *partial* or *failed*. The **Cache**
 tab shows the last successful update, the last attempt, the next one and these

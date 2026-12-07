@@ -183,7 +183,7 @@ def confirm_delete_dialog(tickers: list):
 
 
 def _market_data_monitor(overview):
-    """Automatic daily update (GitHub Actions, 16:00 Europe/Rome) of the core
+    """Automatic daily update (GitHub Actions, 16:00 and 22:45 Europe/Rome) of the core
     data: last run, next run, outcome, freshness; and "Update my cache now"."""
     import market_update as mu
     exp = st.expander("🕓 Market data updates", key="cache_mon_open", on_change="rerun")
@@ -213,7 +213,8 @@ def _market_data_monitor(overview):
                 st.warning("Failed (last valid data kept): " + "; ".join(
                     f"{t} ({why})" for t, why in failed.items()))
         st.caption("**Core data** (exchange rates, risk-free rates): updated "
-                   "every day at 16:00 Europe/Rome by a scheduled GitHub Actions job, "
+                   "every day at 16:00 and 22:45 Europe/Rome (after the European and the New "
+                   "York close) by a scheduled GitHub Actions job, "
                    "independent of this app; closed markets are not requested. **Your "
                    "instruments**: this server has no scheduler and no private persistent "
                    "storage, so they are updated when you press the button below (only those "

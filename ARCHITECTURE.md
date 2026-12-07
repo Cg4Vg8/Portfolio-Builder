@@ -181,8 +181,9 @@ Streamlit secrets — not introduced without authorisation.
   risk-free rates, five benchmark ETFs) plus the symbols listed in
   `seed/extra_tickers.txt` (empty by default). GitHub Actions
   (`.github/workflows/update-data.yml`), every day at
-  16:00 Europe/Rome (cron hourly at :23, 14–22 UTC; `market_update.is_due` runs the first
-  trigger at or after 16:00 Rome, CET or CEST, once a day; a failed run is retried
+  16:00 and 22:45 Europe/Rome — after the European and the New York close (cron
+  at :23 and :53, 14–22 UTC; `market_update.is_due` runs the first trigger at or
+  after each slot, CET or CEST; a failed run is retried
   at the next trigger; concurrency group against overlapping runs; a lock file
   against a manual run in the same checkout). It updates `seed/` and commits it with
   the status file (ok / partial / failed; each series updated, up to date, stale or
@@ -195,8 +196,8 @@ Streamlit secrets — not introduced without authorisation.
   updated in the background: the app does not present them as automatic there.
 * **Inactive assets** — catalog-only instruments are never requested.
 
-Scheduling: a run started before 16:00 Rome (e.g. by hand in the morning) does not
-count for the day; a failed run is retried at the next trigger; CET/CEST is handled
+Scheduling: a run started before a slot (e.g. by hand in the morning) does not
+count for that slot; a failed run is retried at the next trigger; CET/CEST is handled
 by computing the slot in Europe/Rome. Every run writes a status report, also when it
 stops on an unexpected error (`failed_status`; the workflow commits it with
 `if: always()`). Outcome per series: *Updated* · *Up to date* · *Market closed* (no

@@ -25,10 +25,13 @@ def test_schedule_follows_cet_and_cest():
     assert not mu.is_due(dt.datetime(2026, 12, 1, 14, 0, tzinfo=dt.timezone.utc), None)
     sat = dt.datetime(2026, 12, 5, 15, 0, tzinfo=dt.timezone.utc)      # every day, weekends too
     assert mu.is_due(sat, None)
-    nxt = mu.next_scheduled(sat)
+    nxt = mu.next_scheduled(sat)                                       # the evening slot
+    assert (nxt.day, nxt.hour, nxt.minute) == (5, 22, 45) and nxt.tzinfo == ROME
+    nxt = mu.next_scheduled(nxt)
     assert nxt.weekday() == 6 and nxt.day == 6 and nxt.hour == 16 and nxt.tzinfo == ROME
-    assert mu.next_scheduled(dt.datetime(2026, 12, 1, 10, 0, tzinfo=ROME)).day == 1
-    assert mu.next_scheduled(dt.datetime(2026, 12, 1, 16, 30, tzinfo=ROME)).day == 2
+    assert mu.next_scheduled(dt.datetime(2026, 12, 1, 10, 0, tzinfo=ROME)).hour == 16
+    assert mu.next_scheduled(dt.datetime(2026, 12, 1, 16, 30, tzinfo=ROME)).hour == 22
+    assert mu.next_scheduled(dt.datetime(2026, 12, 1, 23, 0, tzinfo=ROME)).day == 2
 
 
 def test_update_is_incremental_idempotent_and_reports(yahoo):
@@ -141,6 +144,20 @@ def test_due_after_16_rome_once_per_day_despite_delays():
     assert mu.is_due(late, {**done, "status": "failed"})                 # retried after a failure
     assert not mu.is_due(dt.datetime(2026, 7, 1, 13, 59, tzinfo=dt.timezone.utc), None)
     assert mu.is_due(dt.datetime(2026, 7, 1, 14, 0, tzinfo=dt.timezone.utc), None)   # CEST
+
+
+def test_evening_slot_after_the_new_york_close():
+    """The 16:00 Rome run cannot have the New York session of the day (closes
+    at 22:30 Rome): a second slot at 22:45 runs once more, in CET and CEST."""
+    afternoon = {"started": "2026-12-07T16:05:00+01:00", "status": "ok"}
+    assert not mu.is_due(dt.datetime(2026, 12, 7, 21, 23, tzinfo=dt.timezone.utc), afternoon)
+    for evening in (dt.datetime(2026, 12, 7, 21, 53, tzinfo=dt.timezone.utc),   # 22:53 CET
+                    dt.datetime(2026, 7, 7, 20, 53, tzinfo=dt.timezone.utc)):   # 22:53 CEST
+        done = {**afternoon, "started": evening.replace(hour=14).isoformat()}
+        assert mu.is_due(evening, done)                                  # second slot
+        assert not mu.is_due(evening, {"started": evening.isoformat(), "status": "ok"})
+    for t in ("EURUSD=X", "^IRX"):                                       # New York close
+        assert cs.expected_last_session(t, pd.Timestamp("2026-12-07 21:45", tz="UTC")) ==             pd.Timestamp("2026-12-07")
 
 
 def test_failed_download_with_cached_fallback_is_a_failure(yahoo, monkeypatch):

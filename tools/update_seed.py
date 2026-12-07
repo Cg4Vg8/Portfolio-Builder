@@ -1,9 +1,9 @@
 """
 Bring the shipped histories in seed/ up to the last completed session
 (market_update.update with seed/ as the store). Run by GitHub Actions on
-every day at 16:00 Europe/Rome; can also be run by hand:
+every day at 16:00 and 22:45 Europe/Rome; can also be run by hand:
 
-    python tools/update_seed.py            # only from 16:00 Rome, once a day
+    python tools/update_seed.py            # once per slot (16:00, 22:45 Rome)
     python tools/update_seed.py --now      # at any time
 
 Exit code 0 also when some tickers failed (their last valid data is kept);
@@ -25,7 +25,7 @@ SEED = ROOT / "seed"
 
 def main(argv):
     if "--now" not in argv and not mu.is_due(status=mu.read_status(SEED / mu.STATUS_NAME)):
-        print("Not due (before 16:00 Rome, or already done today): nothing to do.")
+        print("Not due (no new 16:00 / 22:45 Rome slot since the last run): nothing to do.")
         return 0
     lock = SEED / "_update.lock"
     try:
