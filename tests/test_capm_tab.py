@@ -159,3 +159,20 @@ def test_historical_is_the_default_market_premium(app, yahoo, estimator):
     assert len(premium) == 1 and premium != {0.05}      # one estimated value for ACWI
     assert res["inputs"]["mk_capm_premium_mode"] == "Historical"
     assert capm.DEFAULTS["mk_capm_premium_mode"] == "Historical"
+
+
+def test_an_earlier_benchmark_is_a_custom_one_fetched_on_request(app, yahoo):
+    """ACWI, OEF, IMIB.MI and ISF.L are no longer shipped: an analysis that uses
+    one (e.g. saved before) downloads it only with Fetch benchmark histories,
+    then computes as before; nothing is silently swapped for another ETF."""
+    import cache_store as cs
+    assert not cs.is_core("ACWI") and "ACWI" not in cs.cached_tickers()
+    ready(app, TITLES)
+    app.selectbox(key="mk_estimator").set_value("CAPM").run()
+    app.text_input(key="mk_capm_global").set_value("ACWI").run()
+    yahoo.calls.clear()
+    app.button(key="btn_mk_capm_fetch").click().run()
+    assert not app.exception and not app.error, [e.value for e in app.error]
+    assert [c for c in yahoo.calls if c[0] == "ACWI"]
+    rows = calculate(app).session_state["mk_frontier"]["capm_rows"]
+    assert {r["benchmark"] for r in rows.values()} == {"ACWI"}

@@ -71,8 +71,6 @@ BENCHMARK_MARKETS = {
     "EXS1.DE": ("Germany", "EUR"), "MIBA.MI": ("Italy", "EUR"),
     "SXRW.DE": ("United Kingdom", "EUR"),
 }
-# Existing saved analyses can still read their original benchmark offline.
-LEGACY_BENCHMARKS = ["ACWI", "OEF", "IMIB.MI", "ISF.L"]
 LOCAL_BENCHMARKS = {'S&P 100': 'SXR8.DE', 'DAX 40': 'EXS1.DE', 'FTSE MIB': 'MIBA.MI', 'FTSE 100': 'SXRW.DE'}
 
 
@@ -80,7 +78,7 @@ def core_tickers() -> list:
     """The core data shipped in seed/ and always updated: exchange rates and
     risk-free rates and the five default beta benchmark ETFs. Other stocks, ETFs and index levels are
     in the catalog or added as custom tickers, and downloaded on demand."""
-    return FX + RATES + [GLOBAL_BENCHMARK, *LOCAL_BENCHMARKS.values()] + LEGACY_BENCHMARKS
+    return FX + RATES + [GLOBAL_BENCHMARK, *LOCAL_BENCHMARKS.values()]
 
 
 def catalog_tickers() -> list:

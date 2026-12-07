@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-07 — Earlier benchmarks no longer shipped
+
+- ACWI, OEF, IMIB.MI and ISF.L are removed from the core series, seed/ and
+  the catalog: the core data are 13 series (5 exchange rates, 3 risk-free
+  rates, the five accumulating benchmarks IUSQ.DE, SXR8.DE, EXS1.DE, MIBA.MI,
+  SXRW.DE); catalog: 294. An analysis that uses one of them treats it as a
+  custom benchmark, downloaded only with *Fetch benchmark histories*; it is
+  never silently replaced by another ETF.
+
 ## 2026-12-07 — Private labels after loading, accumulating benchmarks
 
 - Labels are set after loading, never before: the "Edit my labels before

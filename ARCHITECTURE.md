@@ -62,8 +62,8 @@ indices.py              index lists and core tickers
 capm.py                 CAPM/hybrid expected-return estimation (lazy)
 capm_settings.py        benchmark defaults and saved-settings validation
 catalog/assets.csv      catalog metadata (public)
-seed/                   core data (public), 17 series: EURUSD, GBPUSD, GBPEUR, GBPCHF,
-                        GBPJPY, ESTR, ^IRX, SONIA, five accumulating benchmarks and four legacy series; status file, extra_tickers.txt
+seed/                   core data (public), 13 series: EURUSD, GBPUSD, GBPEUR, GBPCHF,
+                        GBPJPY, ESTR, ^IRX, SONIA and five accumulating benchmarks; status file, extra_tickers.txt
 tools/                  update_seed.py (GitHub Actions), update_cache.py (local),
                         build_seed.py, build_catalog.py
 cache/                  shared public histories (ignored by git)
@@ -177,7 +177,7 @@ Streamlit secrets — not introduced without authorisation.
 
 ## 5. Automatic updates
 
-* **Core data** — the 17 series of `indices.core_tickers()` (5 exchange rates, 3
+* **Core data** — the 13 series of `indices.core_tickers()` (5 exchange rates, 3
   risk-free rates, five benchmark ETFs) plus the symbols listed in
   `seed/extra_tickers.txt` (empty by default). GitHub Actions
   (`.github/workflows/update-data.yml`), every day at

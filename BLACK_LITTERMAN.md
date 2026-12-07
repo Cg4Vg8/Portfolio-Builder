@@ -10,7 +10,7 @@ Given a covariance matrix Σ and a nonnegative reference vector w summing to one
 
 - Reference expected return: λ = (E[R_ref] − r_f)/(wᵀΣw).
 - Manual λ.
-- External benchmark: λ = (E[R_b] − r_f)/Var(R_b). ACWI is an optional US-listed ETF proxy, not the official MSCI index or a mandatory holding. Its price history is converted to the portfolio currency. This method does not force the reference portfolio's implied return to equal the external benchmark's return.
+- External benchmark: λ = (E[R_b] − r_f)/Var(R_b). The default IUSQ.DE (accumulating MSCI ACWI UCITS ETF) is an ETF proxy, not the official MSCI index or a mandatory holding. Its price history is converted to the portfolio currency. This method does not force the reference portfolio's implied return to equal the external benchmark's return.
 - Anchor asset: λ = (E[R_i] − r_f)/(Σw)_i. This is the alternative calibration discussed in section 15.6.
 
 Market capitalization, historical Maximum Sharpe, historical GMV, equal weights, saved weights and custom weights are distinct reference choices. Market-cap weights within a selected subset are not the global market. Historical Maximum Sharpe and GMV are hypothetical references. If the historical tangency solution is unconstrained, regular and has positive excess return, calibration using its own historical return can reconstruct the original historical return vector; this is not a robust alternative estimator by itself. With binding constraints this identity need not hold.

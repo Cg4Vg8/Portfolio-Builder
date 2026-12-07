@@ -148,10 +148,13 @@ def test_saved_and_backup_settings_roundtrip():
 def test_catalog_count_and_global_core_configuration():
     import market_update
     assert len(indices.FTSE100)==len(set(indices.FTSE100))==100
-    assert len(indices.catalog_tickers())==298
+    assert len(indices.catalog_tickers())==294
     assert set(catalog.load().Ticker)==set(indices.catalog_tickers())
-    assert len(indices.core_tickers())==17 and cs.is_core('ACWI')
-    assert 'ACWI' in market_update.tickers_to_update(personal=False)
+    assert len(indices.core_tickers())==13 and cs.is_core('IUSQ.DE')
+    assert 'IUSQ.DE' in market_update.tickers_to_update(personal=False)
+    for old in ('ACWI', 'OEF', 'IMIB.MI', 'ISF.L'):     # earlier benchmarks: not shipped
+        assert not cs.is_core(old) and old not in set(catalog.load().Ticker)
+        assert old not in market_update.tickers_to_update(personal=False)
     assert set(cfg.LOCAL.values()) <= set(market_update.tickers_to_update(personal=False))
     assert '^FTSE' not in indices.core_tickers()
 

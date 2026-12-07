@@ -2,7 +2,7 @@
 Local OHLCV cache for Yahoo Finance data.
 
 Storage, same file layout everywhere (<TICKER>.parquet + <TICKER>.json):
-  seed/                 core data shipped with the app, READ ONLY (17 series:
+  seed/                 core data shipped with the app, READ ONLY (13 series:
                         FX, risk-free rates, five benchmark ETFs; tools/build_seed.py)
   cache/                SHARED public histories downloaded from Yahoo / ECB / BoE:
                         one physical copy, whoever downloaded it

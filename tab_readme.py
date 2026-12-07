@@ -642,9 +642,10 @@ industry, country, exchange, currency, first date) lists the 290 known
 instruments — the market groups S&P 100, DAX 40, FTSE MIB and FTSE 100 (all 100
 constituents) and the core series — and is browsed, filtered and
 selected in the **Catalog** tab without reading any history. The **core data**
-are 9 series: the exchange rates EURUSD, GBPUSD, GBPEUR, GBPCHF, GBPJPY
-(inverses and USD crosses are derived) and the risk-free rates €STR, ^IRX,
-SONIA, plus ACWI (iShares MSCI ACWI ETF proxy), read in place from the read-only
+are 13 series: the exchange rates EURUSD, GBPUSD, GBPEUR, GBPCHF, GBPJPY
+(inverses and USD crosses are derived), the risk-free rates €STR, ^IRX,
+SONIA and the five accumulating beta benchmark ETFs IUSQ.DE, SXR8.DE, EXS1.DE,
+MIBA.MI, SXRW.DE, read in place from the read-only
 `seed/` folder. No individual stock is shipped: select stocks in the Catalog and press *Add to
 my cache* (an index level such as ^FTSE: *Add custom ticker*; default 10
 years; 1, 3, 5, 20 years, the full history or a custom date range; an earlier

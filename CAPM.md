@@ -72,5 +72,4 @@ https://en.wikipedia.org/wiki/FTSE_100_Index#Constituents ; official index:
 https://www.londonstockexchange.com/en/indices/ftse-100/constituents .
 The December review announced on 2 December 2026 becomes effective 21 December:
 https://www.lseg.com/en/media-centre/press-releases/ftse-russell/2026/ftse-uk-index-series-quarterly-review-december-2026 .
-IMIB listing: https://www.ishares.com/uk/individual/en/products/251805/ishares-ftse-mib-ucits-etf-inc-fund .
 Provider symbol mappings and descriptive metadata need live verification before release.

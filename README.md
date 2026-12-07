@@ -32,9 +32,9 @@ Live app: https://portfolio-builder-v1-0-0.streamlit.app
 
 ## Core data
 
-`seed/` ships 17 read-only core series: 5 exchange rates (EURUSD, GBPUSD,
+`seed/` ships 13 read-only core series: 5 exchange rates (EURUSD, GBPUSD,
 GBPEUR, GBPCHF, GBPJPY), 3 risk-free rates (€STR, ^IRX, SONIA) and five ETF benchmarks
-(IUSQ.DE, SXR8.DE, EXS1.DE, MIBA.MI and SXRW.DE; four legacy series are retained). Everything else is downloaded when you ask for it.
+(IUSQ.DE, SXR8.DE, EXS1.DE, MIBA.MI and SXRW.DE). Everything else is downloaded when you ask for it.
 
 ## Run locally
 
