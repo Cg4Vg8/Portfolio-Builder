@@ -1,7 +1,7 @@
 # Expected returns in Markowitz
 
 The existing optimizer takes an annual expected return vector and historical
-sample covariance matrix. Historical arithmetic mean (252 times daily mean)
+sample covariance matrix by default. Optional Ledoit–Wolf covariance and adjusted beta are documented in SHRINKAGE.md. Historical arithmetic mean (252 times daily mean)
 remains the default. CAPM and Hybrid Historical–CAPM are alternative inputs;
 they do not change the covariance estimator, return panel, constraints, solver,
 capital allocation or historical VaR/CVaR.

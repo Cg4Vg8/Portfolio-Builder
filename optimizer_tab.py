@@ -44,8 +44,8 @@ LIMIT_KEYS = ("mk_cons_on", "mk_short", "mk_lo", "mk_lo_s", "mk_hi", "mk_gross",
 def assumptions(base: str) -> str:
     return (f"Long-only, fully invested portfolio of the chosen titles (Σw = 1, w ≥ 0) · "
             f"Adjusted Close prices from the local cache, converted to {base} · expected "
-            "returns and covariances estimated from daily returns on the dates common to all "
-            "titles, annualised ×252 · optimal portfolio = maximum Sharpe ratio for the "
+            "returns and covariances estimated using the selected models, annualised ×252; covariance "
+            "uses daily returns on dates common to all titles · optimal portfolio = maximum Sharpe ratio for the "
             "risk-free rate below.")
 
 
@@ -282,6 +282,10 @@ def _data_block(titles: list):
         selected = _universe_block(titles, start, end, base)
         rf, rf_txt, sel, manual = _rf_block(base, end)
         capm_settings, capm_ready = _capm_block(selected, start, end)
+        from shrinkage import SAMPLE, LEDOIT_WOLF
+        capm_settings["mk_cov_estimator"] = st.selectbox(
+            "Covariance estimation", [SAMPLE, LEDOIT_WOLF], key="mk_cov_estimator",
+            help="Ledoit–Wolf automatically shrinks the daily covariance toward a scaled identity matrix. The historical sample is the original estimator.")
         limits = _limits_block(list(selected))
         st.caption(assumptions(base) if limits is None or limits.is_default
                    else assumptions(base).replace(
@@ -376,6 +380,9 @@ def _capm_block(selected, start, end):
                     overrides[t] = st.text_input(f"Benchmark for {t}", key=f"mk_capm_override_{t}").strip().upper()
         years = st.selectbox("Beta estimation period (years)", [1,3,5,10,20], index=2, key="mk_capm_years")
         freq = st.selectbox("Beta return frequency", list(capm.FREQUENCIES), key="mk_capm_frequency")
+        adjusted = st.checkbox("Adjusted beta (shrink toward 1)", key="mk_capm_beta_adjusted")
+        beta_weight = st.number_input("Weight on beta = 1 (%)", min_value=0., max_value=100.,
+                                      value=100/3, format="%.4f", key="mk_capm_beta_shrinkage") if adjusted else 100/3
         pm = st.radio("Market risk premium", ["Manual", "Historical"], key="mk_capm_premium_mode", horizontal=True)
         alpha = st.slider("CAPM weight (%)", 0.0,100.0,50.0, key="mk_capm_alpha") if method=="Hybrid" else 100.0
         try:
@@ -398,9 +405,9 @@ def _capm_block(selected, start, end):
                         st.write(f"{b}: {src}; {df.index.min().date()} – {df.index.max().date()}")
                 except Exception as e:
                     st.error(f"{b}: {e}")
-        compare = st.checkbox("Compare with historical frontier", key="mk_capm_compare")
+        compare = st.checkbox("Compare with historical frontier", key="mk_capm_compare", help="Compare historical mean returns using the same selected covariance estimator.")
         st.caption("Betas use matched price endpoints in the portfolio currency. Historical premiums use each benchmark’s own daily sample (arithmetic ×252); local benchmarks are a multi-market heuristic, not a single-market CAPM. ETF returns are proxies.")
-        settings = {"mk_estimator":method,"mk_capm_mode":mode,"mk_capm_global":g,"mk_capm_years":years,"mk_capm_frequency":freq,"mk_capm_premium_mode":pm,"mk_capm_alpha":alpha,"mk_capm_compare":compare,"mk_capm_mapping":mapping,"mk_capm_premiums":premiums, **{f"mk_capm_local_{i}":local[group] for i,group in enumerate(capm.LOCAL)}}
+        settings = {"mk_estimator":method,"mk_capm_mode":mode,"mk_capm_global":g,"mk_capm_years":years,"mk_capm_frequency":freq,"mk_capm_premium_mode":pm,"mk_capm_alpha":alpha,"mk_capm_compare":compare,"mk_capm_beta_adjusted":adjusted,"mk_capm_beta_shrinkage":beta_weight,"mk_capm_mapping":mapping,"mk_capm_premiums":premiums, **{f"mk_capm_local_{i}":local[group] for i,group in enumerate(capm.LOCAL)}}
         # Saved/backup settings are JSON-compatible; dynamic widgets keep their own keys.
         ss["mk_capm_mapping"] = mapping
         ss["mk_capm_premiums"] = premiums
@@ -555,7 +562,16 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
             raise fr.DataError("The start date must be before the end date.")
         with st.spinner("Estimating μ and Σ and computing the frontier..."):
             panel = fr.build_panel(tickers, start, end, base)
-            mu, sigma = fr.estimate(panel.R)
+            from shrinkage import SAMPLE, LEDOIT_WOLF, ledoit_wolf
+            covariance_method = (capm_settings or {}).get("mk_cov_estimator", SAMPLE)
+            if covariance_method == LEDOIT_WOLF:
+                mu = panel.R.mean() * fr.PPY
+                sigma, intensity = ledoit_wolf(panel.R, fr.PPY)
+            elif covariance_method == SAMPLE:
+                mu, sigma = fr.estimate(panel.R)
+                intensity = None
+            else:
+                raise ValueError("Unknown covariance estimator.")
             capm_rows, capm_ccys = {}, []
             historical_mu = mu.copy()
             if capm_settings and capm_settings["mk_estimator"] != "Historical":
@@ -575,6 +591,7 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
         st.session_state["mk_frontier"] = {
             "deps": deps, "fp": cs.fingerprint(deps),
             "capm_rows": capm_rows, "historical_mu": historical_mu,
+            "covariance_method": covariance_method, "covariance_shrinkage": intensity,
             "capm_comparison": comparison, "capm_comparison_error": comparison_error,
             "sig": sig, "panel": panel, "frontier": front, "rf": rf, "rf_txt": rf_txt,
             "tag": __import__("uuid").uuid4().hex[:12],
@@ -873,8 +890,10 @@ def saved_report(res: dict, p, sel_kind: str, capital: float, alloc,
                         else "Risky portfolio with weight limits: " + res["limits"].describe(),
                         "Rest of the capital at r_f (negative = borrowing)."
                         if abs(cash) > ZERO_W else "No position at r_f."],
-        "estimation": ("μ = 252 × mean, Σ = 252 × sample covariance (T − 1) of daily Adjusted Close returns on common dates"
-                       if not res.get("capm_rows") else res["inputs"]["mk_estimator"] + " expected returns; historical sample covariance ×252"),
+        "estimation": (res["inputs"].get("mk_estimator", "Historical") + " expected returns; "
+                       + res.get("covariance_method", "Historical sample") + " covariance ×252"),
+        "covariance_estimator": res.get("covariance_method", "Historical sample"),
+        "covariance_shrinkage": res.get("covariance_shrinkage"),
         "capm_diagnostics": res.get("capm_rows", {}),
         "asset_expected_returns": {k: float(v) for k, v in front.mu.items()},
         "asset_volatilities": {k: float(np.sqrt(front.sigma.at[k, k]))
@@ -1281,13 +1300,16 @@ def _method(res: dict):
             diag = pd.DataFrame.from_dict(res["capm_rows"], orient="index")
             diag["historical_expected_return"] = res["historical_mu"]
             diag["optimization_expected_return"] = front.mu
-            show_df(diag, width="stretch", column_config={c: pct_col() for c in ("premium", "expected_return", "historical_expected_return", "optimization_expected_return")})
+            show_df(diag, width="stretch", column_config={c: pct_col() for c in ("premium", "beta_shrinkage", "expected_return", "historical_expected_return", "optimization_expected_return")})
         st.write("**Estimated return and volatility per title**")
         show_df(per, hide_index=True, width="stretch", column_config={
             **{c: pct_col() for c in ("Estimated annual return",
                                       "Estimated annual volatility")},
             "Sharpe ratio": st.column_config.NumberColumn(format="%.2f")})
         st.write("**Annualised covariance matrix Σ**")
+        st.caption("Estimator: " + res.get("covariance_method", "Historical sample"))
+        if res.get("covariance_shrinkage") is not None:
+            st.caption(f"Ledoit–Wolf estimated shrinkage intensity: {res['covariance_shrinkage']:.2%}")
         show_df(front.sigma, width="stretch", column_config={
             c: st.column_config.NumberColumn(format="%.6f") for c in front.sigma.columns})
         st.caption("Decimals per year (return²); the diagonal holds the estimated annual "

@@ -58,3 +58,54 @@ def test_hybrid_endpoints(app, yahoo, alpha):
     mu, hist = res["frontier"].mu, res["historical_mu"]
     capm_mu = np.array([res["capm_rows"][t]["expected_return"] for t in mu.index])
     assert np.allclose(mu.to_numpy(), hist.to_numpy() if alpha == 0 else capm_mu, atol=1e-12)
+
+
+def test_optional_shrinkage_ui(app, yahoo):
+    from shrinkage import LEDOIT_WOLF, ledoit_wolf
+    at = _capm(app, yahoo)
+    at.selectbox(key='mk_cov_estimator').set_value(LEDOIT_WOLF).run()
+    at.checkbox(key='mk_capm_beta_adjusted').check().run()
+    at.number_input(key='mk_capm_beta_shrinkage').set_value(25.).run()
+    res = calculate(at).session_state['mk_frontier']
+    expected, a = ledoit_wolf(res['panel'].R)
+    np.testing.assert_allclose(res['frontier'].sigma, expected)
+    assert res['covariance_shrinkage'] == pytest.approx(a)
+    for row in res['capm_rows'].values():
+        assert row['beta_used'] == pytest.approx(.75*row['beta']+.25)
+    at.text_input(key='mk_save_name').set_value('shrinkage run').run()
+    at.button(key='btn_save_portfolio').click().run()
+    assert not at.exception and not at.error
+    saved = analyses.load_allocation(analyses.find('shrinkage run'))
+    assert saved['settings']['mk_cov_estimator'] == LEDOIT_WOLF
+    assert saved['settings']['mk_capm_beta_shrinkage'] == 25.
+    at.checkbox(key='mk_capm_beta_adjusted').uncheck().run()
+    assert 'mk_frontier' not in at.session_state
+
+
+def test_historical_ledoit_wolf_save_invalidate_and_reopen(app, yahoo):
+    from conftest import open_tab
+    from shrinkage import LEDOIT_WOLF, SAMPLE, ledoit_wolf
+    at = ready(app, TITLES)
+    yahoo.calls.clear()
+    at.selectbox(key="mk_cov_estimator").set_value(LEDOIT_WOLF).run()
+    res = calculate(at).session_state["mk_frontier"]
+    assert not _benchmark_calls(yahoo) and not res["capm_rows"]
+    sigma, a = ledoit_wolf(res["panel"].R)
+    np.testing.assert_allclose(res["frontier"].sigma, sigma)
+    assert 0 < res["covariance_shrinkage"] == pytest.approx(a)
+    assert np.allclose(res["frontier"].mu, res["panel"].R.mean() * 252)   # μ unchanged
+    at.text_input(key="mk_save_name").set_value("lw run").run()
+    at.button(key="btn_save_portfolio").click().run()
+    assert not at.exception and not at.error
+    stem = analyses.find("lw run")
+    assert analyses.load_allocation(stem)["settings"]["mk_cov_estimator"] == LEDOIT_WOLF
+    at.selectbox(key="mk_cov_estimator").set_value(SAMPLE).run()       # other input: discarded
+    assert "mk_frontier" not in at.session_state
+    open_tab(at, "Saved")
+    at.session_state[f"pf_open_{stem}"] = True
+    at.run()
+    at.button(key=f"btn_load_{stem}").click().run()
+    assert not at.exception, at.exception
+    assert at.session_state["mk_cov_estimator"] == LEDOIT_WOLF
+    again = at.session_state["mk_frontier"]                              # recalculated on load
+    np.testing.assert_allclose(again["frontier"].sigma, res["frontier"].sigma)

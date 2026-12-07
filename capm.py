@@ -1,6 +1,7 @@
 """CAPM expected returns, separate from the historical covariance estimator."""
 import numpy as np
 import pandas as pd
+from shrinkage import adjusted_beta
 
 from capm_settings import GLOBAL, LOCAL, DEFAULTS, KEYS, FREQUENCIES, validate_settings
 
@@ -26,7 +27,7 @@ def returns_from_prices(p, frequency):
     return p.pct_change(fill_method=None).loc[np.r_[False, np.diff(periods.asi8)==1]].dropna() if len(p) else p
 
 
-def pair_estimate(prices, asset, benchmark, frequency, rf, premium=None):
+def pair_estimate(prices, asset, benchmark, frequency, rf, premium=None, beta_shrinkage=0.):
     """Use synchronized price endpoints, not independently aligned return dates.
     Premium and rf are annual arithmetic decimals in the portfolio currency.
     If premium is None this helper uses the matched sample. The application
@@ -43,9 +44,10 @@ def pair_estimate(prices, asset, benchmark, frequency, rf, premium=None):
     if not np.isfinite(var) or var <= 1e-14: raise ValueError('Benchmark variance too small')
     beta = float(a.cov(m)/var)
     erp = float(m.mean()*FREQUENCIES[frequency]-rf if premium is None else premium)
-    mu = rf+beta*erp
+    beta_used = adjusted_beta(beta, beta_shrinkage)
+    mu = rf+beta_used*erp
     if not np.isfinite([beta,erp,mu]).all(): raise ValueError('Non-finite CAPM estimate')
-    return {'beta':beta,'premium':erp,'expected_return':mu,'observations':len(r),
+    return {'beta':beta,'beta_used':beta_used,'beta_shrinkage':beta_shrinkage,'premium':erp,'expected_return':mu,'observations':len(r),
             'start':str(p.index[0].date()),'end':str(p.index[-1].date()),'benchmark':benchmark}
 
 
@@ -83,7 +85,9 @@ def estimate_cached(tickers, end, base, rf, historical, settings):
         b = mapping[t]
         try:
             premium = estimated_premiums[b] if settings['mk_capm_premium_mode']=='Historical' else premiums[b]/100
-            rows[t]=pair_estimate(conv,t,b,settings['mk_capm_frequency'],rf,premium)
+            rows[t]=pair_estimate(conv,t,b,settings['mk_capm_frequency'],rf,premium,
+                                  settings.get('mk_capm_beta_shrinkage', 100/3)/100
+                                  if settings.get('mk_capm_beta_adjusted', False) else 0.)
         except (ValueError,KeyError) as e: raise fr.DataError('CAPM estimation failed:',{t:str(e)}) from e
     mu = pd.Series({t:r['expected_return'] for t,r in rows.items()}).reindex(historical.index)
     alpha = settings['mk_capm_alpha']/100 if settings['mk_estimator']=='Hybrid' else 1

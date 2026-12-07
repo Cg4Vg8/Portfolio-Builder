@@ -63,3 +63,5 @@ Tests (Python 3.13, no network: Yahoo is faked):
 Estimates are model assumptions, not forecasts or investment advice. Market
 data come from Yahoo Finance, the ECB and the Bank of England and may contain
 errors or gaps.
+
+Optional Markowitz [shrinkage estimators](SHRINKAGE.md): Ledoit–Wolf covariance and adjusted CAPM beta (both opt-in).

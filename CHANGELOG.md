@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-07 — Optional shrinkage estimators (Markowitz)
+
+- Ledoit–Wolf covariance (scaled-identity target, intensity estimated from the
+  data, NumPy only) selectable next to the historical sample covariance, with
+  any expected-return estimator. Adjusted CAPM beta toward 1 (target weight 1/3
+  by default when enabled). Both off by default; Black-Litterman unchanged.
+- Settings, intensity and raw/used betas shown in Data and method, saved with
+  portfolios and backups and restored on reopen; changing them discards the
+  result. See `SHRINKAGE.md`. Ledoit–Wolf checked against scikit-learn in the
+  tests (dev only, not a production dependency).
+
 ## 2026-12-07 — CAPM and global benchmark
 
 - Add CAPM and hybrid expected-return estimation in Markowitz; historical mean and covariance remain the default. Global ACWI or configurable local ETF proxies, explicit benchmark fetch, beta diagnostics, optional comparison. Persist and validate inputs.

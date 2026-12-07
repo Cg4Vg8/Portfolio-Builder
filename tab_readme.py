@@ -413,10 +413,13 @@ data stay in one folder across sessions. No paid storage is used.
     )
     st.subheader("📊 Markowitz optimization — how it works", anchor="readme-markowitz")
     st.markdown("""**Expected returns estimation.** Historical arithmetic mean remains the default.
-CAPM and Hybrid Historical–CAPM change only the expected-return vector, not the historical covariance estimator or the solver.
+CAPM and Hybrid Historical–CAPM change only the expected-return vector. Covariance estimation is independently selectable (historical sample or Ledoit–Wolf); the solver is unchanged.
 Global benchmark (default ACWI, an ETF proxy for MSCI ACWI) or local benchmark proxies (OEF, EXS1.DE, IMIB.MI, ISF.L) may be selected and customised. CAPM betas use adjusted prices converted to the analysis currency before matching price endpoints; the beta period and frequency are independently configurable. A manual annual arithmetic market premium is an assumption; historical premiums are estimated per benchmark from its own daily sample. Local premiums are in the same analysis currency and represent a multi-market heuristic. The hybrid combines the historical and CAPM estimates. No benchmark download is automatic; explicit fetch only. Model estimates are not guaranteed forecasts.""")
     st.latex(r"\beta_i=\frac{\operatorname{Cov}(r_i,r_m)}{\operatorname{Var}(r_m)},\qquad \mu_i^{CAPM}=r_f+\beta_i ERP_m")
     st.latex(r"\mu_i^{hybrid}=(1-\alpha)\mu_i^{hist}+\alpha\mu_i^{CAPM}")
+    st.markdown("**Optional shrinkage estimators (Markowitz).** Ledoit–Wolf estimates the daily covariance using denominator T, then shrinks toward a scaled identity and annualises once. Adjusted beta shrinks the raw beta toward one; the target weight defaults to one third when enabled. Both are off by default. See SHRINKAGE.md for assumptions and references.")
+    st.latex(r"S=Y^\top Y/T,\quad \Sigma_{LW}=252[(1-\delta)S+\delta\,\operatorname{tr}(S)I/n]")
+    st.latex(r"\beta_{used}=(1-\gamma)\beta_{raw}+\gamma")
     st.caption("Example: arithmetic risk-free rate 3%, market premium 6%, beta 1.2 → CAPM 10.2%. With historical mean 14% and CAPM weight 50%, hybrid return 12.1%. See CAPM.md for details, assumptions and sources.")
     st.markdown(
         r"""
@@ -574,7 +577,7 @@ Moving the target only picks a point already computed.
              r"\Sigma = 252\cdot\frac{Y^\top Y}{T-1}, \\ Y = R - 1_T\,\bar r^\top"
              r"\end{gathered}")
     st.markdown("With the default estimator, the expected return $\\mu_i$ is **estimated** from the historical mean of "
-                "daily returns — an estimate from the past, not a forecast. CAPM and Hybrid replace the expected-return vector, retaining the same historical covariance. For weights $w$:")
+                "daily returns — an estimate from the past, not a forecast. CAPM and Hybrid replace the expected-return vector. Optionally select Ledoit–Wolf covariance independently. For weights $w$:")
     st.latex(r"\begin{gathered}\mu_p = w^\top\mu \quad\text{(estimated return)}, \\ "
              r"\sigma_p^2 = w^\top\Sigma w \quad\text{(variance)}, \\ "
              r"\sigma_p = \sqrt{w^\top\Sigma w} \quad\text{(volatility)}\end{gathered}")
