@@ -39,7 +39,7 @@ PORTFOLIO OPTIMIZER
 │   │   · category, coverage, stored range, freshness, last update,
 │   │     auto update
 │   ├── ⬇️ Ticker list: CSV, one column (tickers shown)
-│   ├── ✏️ My labels: name, type, currency and sector
+│   ├── ✏️ My labels: name, type, currency, country, sector and industry
 │   ├── Actions on the selected rows
 │   │   ├── 🔄 Update selected · 📜 Download full history · 📏 Extend history
 │   │   ├── 🗑️ Remove from my cache · ⭐ Add to watchlist
@@ -350,7 +350,7 @@ matter**. Names are case-insensitive:
   - **⭐ Add to watchlist**, **Enable / Disable auto update**, **⬇️ Export data**
     (one CSV, a ZIP with one CSV each, or a single CSV; built when you press
     *Prepare export*).
-- **✏️ My labels: name, type, currency and sector** (expander below the table, for the
+- **✏️ My labels: name, type, currency, country, sector and industry** (expander below the table, for the
   rows shown by the filters; save with *💾 Save changes*, or tick *Save
   automatically*, off by default): your values override Yahoo's and are kept when the
   ticker is updated and are private to you; clear a cell to go back to Yahoo's value. Use it e.g. to give
@@ -358,7 +358,9 @@ matter**. Names are case-insensitive:
   the currency conversion). Only labels: the ticker does not change, so the history
   keeps updating from Yahoo.
 - Name, type, currency and sector are downloaded from Yahoo with the history
-  (sector and industry for stocks); **Update** downloads them again.
+  (sector and industry for stocks); **Update** downloads them again. Labels are
+  set after loading, never before: in the Catalog tab below the summary of a
+  download or of a CSV import, and here at any time.
 - **🧨 Clear my cache** removes every personal and imported history from your
   cache (asks for confirmation); core data are kept.
 - Euro-area tickers are flagged with a note (history from 2002-01-01).
@@ -688,7 +690,7 @@ up to the last completed session of each market — a history already up to date
 (e.g. on a weekend or holiday) is not requested and no observation is created —
 incremental, with retries and backoff, today's incomplete session never stored
 — and commits `seed/` and its status file. GitHub's cron is in UTC and can run
-late, so the job is triggered every hour from 14:00 to 19:00 UTC and works only
+late or drop runs, so the job is triggered every hour from 14:23 to 22:23 UTC and works only
 on the first trigger at or after 16:00 in Rome (CEST or CET) without a completed
 run that day; a failed run is retried at the next trigger. Each history ends as
 *updated*, *up to date*, *stale* (no error but the last session is missing) or

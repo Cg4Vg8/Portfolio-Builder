@@ -91,10 +91,6 @@ def space() -> str:
     return ss[_SESSION_KEY]
 
 
-def is_anonymous() -> bool:
-    return space().startswith("s_")
-
-
 def root() -> Path:
     return Path(os.environ.get("OHLCV_USERS_DIR") or APP_DIR / "users")
 

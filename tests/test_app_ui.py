@@ -71,6 +71,41 @@ def test_adj_close_checkbox_is_on_by_default(app):
     assert app.checkbox(key="single_ext").value is True
 
 
+def test_restored_settings_win_without_a_widget_state_warning(yahoo, monkeypatch):
+    """A backup restore writes the saved settings in Session State before the
+    widgets exist: the saved values win over the widgets' defaults and the
+    app's .streamlit/config.toml keeps Streamlit from logging its "default
+    value but also set via the Session State API" warning for them."""
+    from streamlit import config
+    from streamlit.elements.lib import policies
+    logged = []
+    monkeypatch.setattr(policies, "_shown_default_value_warning", False)
+    monkeypatch.setattr(policies._LOGGER, "warning",
+                        lambda msg, *a, **k: logged.append(msg % a))
+    toml = (ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8")
+    assert "disableWidgetStateDuplicationWarning = true" in toml
+    assert config.get_option("global.disableWidgetStateDuplicationWarning") is True
+    at = AppTest.from_file(APP, default_timeout=180)
+    at.session_state["single_ext"] = False       # value=True widget
+    at.session_state["mk_short"] = True          # value=False widget
+    at.run()
+    assert not at.exception
+    assert at.checkbox(key="single_ext").value is False
+    assert not [m for m in logged if "Session State API" in m]
+
+
+def test_market_data_cron_avoids_minute_zero_and_covers_the_rome_evening():
+    """GitHub drops scheduled runs under load, above all at minute 0: the
+    hourly triggers start off the hour and run late enough to recover a day
+    whose first triggers were dropped (is_due keeps one update a day)."""
+    text = (ROOT / ".github/workflows/update-data.yml").read_text(encoding="utf-8")
+    cron = next(l.split('"')[1] for l in text.splitlines() if "cron:" in l)
+    minute, hours = cron.split()[:2]
+    first, last = (int(h) for h in hours.split("-"))
+    assert minute != "0"
+    assert first <= 14 and last >= 21           # 16:00 Rome in CEST is 14 UTC
+
+
 def test_cache_tab_add_adj_close_is_on_by_default(app):
     load(app, "AAPL")                       # the Cache tab needs a ticker
     open_tab(app, "Cache")
@@ -207,13 +242,18 @@ def test_readme_documents_fx_conversion(app):
     assert chr(12) not in formulas                      # no mangled \f escapes
 
 
-def test_manual_info_editor_in_download_and_cache_tabs(app):
-    load(app, "AAPL", details=True)
+@pytest.mark.parametrize("details", [False, True])
+def test_manual_info_editor_in_download_and_cache_tabs(app, details):
     labels = [e.label for e in app.expander]
-    assert any("Set name, type, currency or sector by hand" in l for l in labels)
+    assert not any("My labels of the loaded instruments" in l for l in labels)
+    load(app, "AAPL", details=details)                 # after loading, in both views
+    labels = [e.label for e in app.expander]
+    assert any("My labels of the loaded instruments: name, type, currency, country, "
+               "sector, industry" in l for l in labels)
     open_tab(app, "Cache")
     labels = [e.label for e in app.expander]
-    assert any("My labels: name, type, currency, country and sector" in l for l in labels)
+    assert any("My labels: name, type, currency, country, sector and industry" in l
+               for l in labels)
     assert not app.exception
 
 

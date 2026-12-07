@@ -361,7 +361,7 @@ def render():
         "Last close": ui.money_col(),
         "Rows": st.column_config.NumberColumn(format="%d")})
 
-    with st.expander("✏️ My labels: name, type, currency, country and sector"):
+    with st.expander("✏️ My labels: name, type, currency, country, sector and industry"):
         st.caption("Your values override Yahoo's for you only (other users keep Yahoo's) and "
                    "are **never overwritten by updates**. Clear a cell to go back to Yahoo's "
                    "value. Types, currencies and sectors are checked against Yahoo Finance. "

@@ -49,9 +49,6 @@ def bulk_download_info(tickers):
     return result
 
 
-STATUSES = ("Core", "In my cache", "More history needed", "Stale", "Update failed",
-            "Imported (private)", "Available (shared)", "Partially available",
-            "Not downloaded")
 MINE = ("Core", "In my cache", "Imported (private)")     # nothing to download for these
 
 
@@ -90,7 +87,9 @@ def status_of(ticker: str, mine: set, shared: set, core: set, start=None, end=No
 @ws.consistent_read
 def with_status(df: pd.DataFrame | None = None, start=None, end=None) -> pd.DataFrame:
     """The catalog plus the instruments only in my cache (added by me), with a
-    Cache column (see STATUSES). Only file names and metadata are read: no
+    Cache column (Core · In my cache · More history needed · Stale · Update
+    failed · Imported (private) · Available (shared) · Partially available · Not
+    downloaded). Only file names and metadata are read: no
     history."""
     import cache_store as cs
     cat = load() if df is None else df

@@ -131,7 +131,8 @@ id of its own the first time the folder is listed (idempotent, nothing deleted).
 deleted only when no workspace lists it any more; removing an asset from *my*
 cache only edits my `workspace.json`. CSV imports are private files
 (`users/<space>/imported/`) and are read before the shared copy, only by their
-owner. Labels (name, type, currency, sector) are per user; the shared metadata
+owner. Labels (name, type, currency, country, sector, industry) are per user and set
+after loading; the shared metadata
 keep the provider's values.
 
 **Streamlit Community Cloud.** Nothing simulates persistence that does not
@@ -180,7 +181,7 @@ Streamlit secrets — not introduced without authorisation.
   risk-free rates, five benchmark ETFs) plus the symbols listed in
   `seed/extra_tickers.txt` (empty by default). GitHub Actions
   (`.github/workflows/update-data.yml`), every day at
-  16:00 Europe/Rome (cron hourly 14–19 UTC; `market_update.is_due` runs the first
+  16:00 Europe/Rome (cron hourly at :23, 14–22 UTC; `market_update.is_due` runs the first
   trigger at or after 16:00 Rome, CET or CEST, once a day; a failed run is retried
   at the next trigger; concurrency group against overlapping runs; a lock file
   against a manual run in the same checkout). It updates `seed/` and commits it with

@@ -1374,7 +1374,7 @@ def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None,
 
 
 def get_data(ticker: str, force: bool = False, extras: bool = False, now=None,
-             start=None, end=None, add: bool = True, info_hint=None, private_labels=None):
+             start=None, end=None, add: bool = True, info_hint=None):
     """
     Return (df, source) and, when `add`, put the instrument in the current
     user's cache (workspace). `extras=True` also fetches Adj Close + Dividends
@@ -1394,8 +1394,6 @@ def get_data(ticker: str, force: bool = False, extras: bool = False, now=None,
     """
     with _fetch_lock(ticker):
         df, src = _get_data(ticker, force, extras, now, start, end, info_hint)
-    if private_labels and df is not None and not df.empty and ticker not in LAST_ERRORS:
-        set_user_info(ticker, **private_labels)
     if add and df is not None and not df.empty and not is_private(ticker) \
             and not _in_seed(ticker):
         import workspace as ws

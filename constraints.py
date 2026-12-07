@@ -350,7 +350,7 @@ def compute(mu: pd.Series, sigma: pd.DataFrame, lim: Limits, n_points: int, rf=N
     if not gmv.ok:
         raise fr.FrontierError("The minimum-variance portfolio under the weight limits could "
                                "not be computed: " + gmv.message)
-    m_max, w_top = max_return(m, lim)
+    m_max, _ = max_return(m, lim)
     notes = fr.structure_notes(sigma) + ["Weight " + lim.describe() + "."]
     if m_max is None or m_max - gmv.ret <= fr.RET_TOL:
         front = fr.Frontier(mu, sigma, [gmv], notes,

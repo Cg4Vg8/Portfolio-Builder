@@ -1,4 +1,4 @@
-"""Private labels set before a history enters the cache (Catalog tab: typed
+"""Private labels set after loading, never before (Catalog tab: typed
 tickers, catalog selection, CSV ticker list, CSV price history), the Cache
 tab's "My labels" editor following the table above, and the Markowitz
 Coverage default.
@@ -93,83 +93,118 @@ def _update_keeps_labels(ticker, labels):
     assert {k: info[k] for k in labels} == labels
 
 
-def test_typed_tickers_labels_before_loading(app, scripted, monkeypatch):
-    labels = {"Name": "My Apple", "Type": "Stock", "Currency": "USD", "Country": "WORLD",
-              "Sector": "Technology", "Industry": "Devices"}
-    scripted["edits"]["custom_labels_"] = {"AAPL": labels}
+LABELS = {"Name": "My Apple", "Type": "Stock", "Currency": "USD", "Country": "WORLD",
+          "Sector": "Technology", "Industry": "Devices"}
+COLUMNS = ["Ticker", "Name", "Type", "Currency", "Country", "Sector", "Industry",
+           "Yahoo Finance says"]
+
+
+def _no_editor_before_loading(app):
+    """No label editor and no "Edit my labels before loading" box before Load."""
+    assert not [c for c in app.checkbox if "before loading" in str(c.label)]
+    assert "custom_edit_labels" not in app.session_state
+    assert "catalog_edit_labels" not in app.session_state
+
+
+def _save(app, key):
+    app.button(key=f"btn_save_info_{key}").click().run()
+    assert not app.exception
+
+
+@pytest.mark.parametrize("details", [False, True])
+def test_typed_tickers_labels_after_loading(app, scripted, monkeypatch, details):
     open_tab(app, "Download")
+    if details:
+        app.checkbox(key="cat_show_details").check()
     app.text_area(key="multi_text").set_value("AAPL MSFT").run()
-    app.checkbox(key="custom_edit_labels").check().run()
-    shown = scripted["seen"]["custom_labels_"][-1]
-    assert list(shown["Ticker"]) == ["AAPL", "MSFT"]
-    assert list(shown.columns) == ["Ticker", "Name", "Type", "Currency", "Country",
-                                   "Sector", "Industry"]
+    _no_editor_before_loading(app)
+    assert "info_editor_dl" not in scripted["seen"]
     app.button(key="btn_single").click().run()
     assert not app.exception and not app.error, [e.value for e in app.error]
     assert {"AAPL", "MSFT"} <= set(ws.assets())
+    assert ws.labels("AAPL") == {}                        # nothing set before loading
+    scripted["edits"]["info_editor_dl"] = {"AAPL": LABELS}
+    app.run()
+    shown = scripted["seen"]["info_editor_dl"][-1]
+    assert list(shown["Ticker"]) == ["AAPL", "MSFT"] and list(shown.columns) == COLUMNS
+    _save(app, "dl")
+    assert not app.error, [e.value for e in app.error]
     info = cs.asset_info("AAPL")
-    assert info == {k.lower(): v for k, v in labels.items()}
+    assert info == {k.lower(): v for k, v in LABELS.items()}
+    assert set(ws.labels("AAPL")) <= {k.lower() for k in LABELS}
     assert ws.labels("MSFT") == {}                        # untouched row: no override
     _other_user_sees_provider_values(monkeypatch, "AAPL", "country")
-    _update_keeps_labels("AAPL", {k.lower(): v for k, v in labels.items()})
+    _update_keeps_labels("AAPL", {k.lower(): v for k, v in LABELS.items()})
 
 
-def test_invalid_label_is_rejected_and_nothing_is_loaded(app, scripted):
-    scripted["edits"]["custom_labels_"] = {"AAPL": {"Sector": "Not a sector"}}
+def test_invalid_label_after_loading_is_not_saved(app, scripted):
     open_tab(app, "Download")
     app.text_area(key="multi_text").set_value("AAPL").run()
-    app.checkbox(key="custom_edit_labels").check().run()
     app.button(key="btn_single").click().run()
-    assert not app.exception
-    assert "AAPL" not in ws.assets() and ws.labels("AAPL") == {}
-    assert [t for t, why in app.session_state["single_failed"]
-            if why.startswith("invalid label:") and "Not a sector" in why] == ["AAPL"]
+    assert "AAPL" in ws.assets()                          # the history is loaded anyway
+    scripted["edits"]["info_editor_dl"] = {"AAPL": {"Sector": "Not a sector"}}
+    app.run()
+    _save(app, "dl")
+    assert ws.labels("AAPL") == {}
+    assert any("Not a sector" in e.value for e in app.error)
 
 
-def test_catalog_selection_labels_before_loading(app, scripted, monkeypatch):
-    scripted["edits"]["catalog_labels_"] = {"MSFT": {"Country": "Ireland",
-                                                     "Industry": "Cloud"}}
+def test_catalog_selection_labels_after_loading(app, scripted, monkeypatch):
     open_tab(app, "Download")
     app.session_state["cat_sel"] = {"AAPL", "MSFT"}
     app.run()
-    app.checkbox(key="catalog_edit_labels").check().run()
-    shown = scripted["seen"]["catalog_labels_"][-1].set_index("Ticker")
-    assert shown.loc["MSFT", "Name"] and shown.loc["MSFT", "Country"] == "United States"
+    _no_editor_before_loading(app)
     app.button(key="btn_cat_dl").click().run()
     assert not app.exception and not app.error, [e.value for e in app.error]
     assert {"AAPL", "MSFT"} <= set(ws.assets())
+    scripted["edits"]["info_editor_dl"] = {"MSFT": {"Country": "Ireland",
+                                                    "Industry": "Cloud"}}
+    app.run()
+    shown = scripted["seen"]["info_editor_dl"][-1].set_index("Ticker")
+    assert set(shown.index) == {"AAPL", "MSFT"}
+    _save(app, "dl")
     assert ws.labels("MSFT") == {"country": "Ireland", "industry": "Cloud"}
     assert ws.labels("AAPL") == {}
     _other_user_sees_provider_values(monkeypatch, "MSFT", "country")
     _update_keeps_labels("MSFT", {"country": "Ireland", "industry": "Cloud"})
 
 
-def test_csv_ticker_list_labels_before_loading(app, scripted):
+def test_csv_ticker_list_labels_after_loading(app, scripted):
     scripted["uploads"]["multi_file"] = Upload(b"Ticker\nMSFT\nENI.MI\n", "list.csv")
-    scripted["edits"]["custom_labels_"] = {"ENI.MI": {"Country": "Europe",
-                                                      "Name": "Eni (mine)"}}
     open_tab(app, "Download")
-    app.checkbox(key="custom_edit_labels").check().run()
-    assert list(scripted["seen"]["custom_labels_"][-1]["Ticker"]) == ["MSFT", "ENI.MI"]
+    _no_editor_before_loading(app)
     app.button(key="btn_single").click().run()
     assert not app.exception and not app.error, [e.value for e in app.error]
     assert {"MSFT", "ENI.MI"} <= set(ws.assets())
+    scripted["edits"]["info_editor_dl"] = {"ENI.MI": {"Country": "Europe",
+                                                      "Name": "Eni (mine)"}}
+    app.run()
+    assert list(scripted["seen"]["info_editor_dl"][-1]["Ticker"]) == ["MSFT", "ENI.MI"]
+    _save(app, "dl")
     assert ws.labels("ENI.MI") == {"country": "Europe", "name": "Eni (mine)"}
     assert ws.labels("MSFT") == {}
 
 
-def test_csv_history_import_with_labels(app, scripted, monkeypatch):
+def test_csv_history_import_labels_after_importing(app, scripted, monkeypatch):
     days = pd.bdate_range("2020-01-01", periods=400)
     csv = "Date,Close\n" + "\n".join(f"{d.date()},{100 + i * .1:.2f}"
                                     for i, d in enumerate(days))
     scripted["uploads"]["imp_files"] = [Upload(csv.encode(), "MYFUND.csv")]
-    scripted["edits"]["imp_plan_"] = {0: {"Name": "My balanced fund", "Type": "Fund",
-                                          "Currency": "EUR", "Country": "Italy",
-                                          "Industry": "Balanced"}}
+    scripted["edits"]["imp_plan_"] = {}                  # only to see the plan
     open_tab(app, "Download")
+    plan = scripted["seen"]["imp_plan_"][-1]
+    assert list(plan.columns) == ["File", "Ticker", "Adj Close", "Dividends"]
     app.button(key="btn_import").click().run()
     assert not app.exception and not app.error, [e.value for e in app.error]
     assert app.session_state["imp_results"] == ["MYFUND"]
+    assert ws.labels("MYFUND") == {}
+    scripted["edits"]["info_editor_imp"] = {"MYFUND": {
+        "Name": "My balanced fund", "Type": "Fund", "Currency": "EUR",
+        "Country": "Italy", "Industry": "Balanced"}}
+    app.run()
+    assert list(scripted["seen"]["info_editor_imp"][-1]["Ticker"]) == ["MYFUND"]
+    _save(app, "imp")
+    assert not app.error, [e.value for e in app.error]
     info = cs.asset_info("MYFUND")
     assert (info["name"], info["type"], info["currency"], info["country"],
             info["industry"]) == ("My balanced fund", "Fund", "EUR", "Italy", "Balanced")

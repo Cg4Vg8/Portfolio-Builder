@@ -1,12 +1,21 @@
 # Changelog
 
-## 2026-12-07 — Private labels before loading, accumulating benchmarks
+## 2026-12-07 — Private labels after loading, accumulating benchmarks
 
-- Name, type, currency, country, sector and industry can be set before a
-  history enters the cache (typed tickers, catalog selection, CSV ticker list,
-  CSV price history). Labels are private to the user, validated like the Cache
-  editor (an invalid one is reported and the ticker is not loaded) and kept by
-  updates. Country is now an editable label everywhere.
+- Labels are set after loading, never before: the "Edit my labels before
+  loading" editors (typed tickers, catalog selection, CSV ticker list, CSV
+  price history) are removed. After a download, in both the compact and the
+  detailed view, and after a CSV history import, an editor of the instruments
+  just loaded sets name, type, currency, country, sector and industry; the
+  Cache tab's "My labels" does the same at any time. Labels are private to the
+  user, validated against Yahoo Finance and kept by updates; country and
+  industry are editable everywhere.
+- The scheduled market-data update triggers at minute 23, 14:23-22:23 UTC
+  (GitHub dropped the 14-19 UTC runs at minute 0, leaving histories stale).
+- No Streamlit "default value but also set via the Session State API" warning
+  when a backup or saved analysis restores settings (.streamlit/config.toml).
+- Dead code removed: workspace.is_anonymous, watchlists.duplicate,
+  catalog.STATUSES.
 - Cache tab: "My labels" follows the search, filters and sort of the table
   above, with its own search; the editor is rebuilt when the rows change, so an
   autosaved edit always goes to the ticker shown.

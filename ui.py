@@ -274,7 +274,7 @@ def edit_df(data, **kw):
 
 
 def info_editor(tickers: list, key: str):
-    """Editable Name / Type / Currency / Sector for `tickers` (user values over
+    """Editable Name / Type / Currency / Country / Sector / Industry for `tickers` (user values over
     Yahoo's, kept by updates). Values are checked against Yahoo Finance before
     being saved: types and sectors from Yahoo's lists, currencies Yahoo quotes."""
     if not tickers:
@@ -284,6 +284,7 @@ def info_editor(tickers: list, key: str):
         eff, auto = cs.asset_info(t), cs.asset_info(t, auto_only=True)
         rows.append({"Ticker": t, "Name": eff["name"] or "", "Type": eff["type"],
                      "Currency": eff["currency"], "Country": eff["country"] or "", "Sector": eff["sector"],
+                     "Industry": eff["industry"] or "",
                      "Yahoo Finance says": " · ".join(
                          x for x in (auto["type"], auto["currency"], auto["sector"]) if x)
                      or "—"})
@@ -307,7 +308,7 @@ def info_editor(tickers: list, key: str):
             "Sector": st.column_config.SelectboxColumn(
                 "Sector", options=cs.YF_SECTORS, help="Yahoo Finance sectors (stocks)."),
         }))
-    edit_cols = ["Name", "Type", "Currency", "Sector", "Country"]
+    edit_cols = ["Name", "Type", "Currency", "Country", "Sector", "Industry"]
     changed = not edited[edit_cols].fillna("").astype(str).equals(
         src[edit_cols].fillna("").astype(str))
     clicked = False if autosave else st.button("💾 Save changes", key=f"btn_save_info_{key}")
@@ -318,7 +319,8 @@ def info_editor(tickers: list, key: str):
             eff, auto = cs.asset_info(tk), cs.asset_info(tk, auto_only=True)
             upd = {}
             for f, col in (("name", "Name"), ("type", "Type"),
-                           ("currency", "Currency"), ("sector", "Sector"), ("country", "Country")):
+                           ("currency", "Currency"), ("country", "Country"), ("sector", "Sector"),
+                           ("industry", "Industry")):
                 new = row[col] if isinstance(row[col], str) else ""
                 new = new.strip()
                 if new == (eff[f] or ""):

@@ -74,47 +74,6 @@ def _catalog_block(start, end, period: str, search_text=None):
     return picked, need
 
 
-LABEL_COLUMNS = ("Name", "Type", "Currency", "Country", "Sector", "Industry")
-
-
-def _label_config():
-    return {
-        "Type": st.column_config.SelectboxColumn("Type", options=cs.ASSET_TYPES),
-        "Currency": st.column_config.SelectboxColumn("Currency", options=cs.CURRENCY_CHOICES),
-        "Sector": st.column_config.SelectboxColumn("Sector", options=cs.YF_SECTORS),
-    }
-
-
-def _label_changes(row, original):
-    changes = {}
-    for column in LABEL_COLUMNS:
-        field = column.lower()
-        value = row[column].strip() if isinstance(row[column], str) else ""
-        if value != original.get(column, ""):
-            valid, reason = cs.validate_info(row["Ticker"], field, value)
-            if not valid:
-                raise ValueError(reason)
-            changes[field] = value
-    return changes
-
-
-def _preview_labels(batch, key):
-    drafts = {}
-    original = {}
-    if batch and st.checkbox("Edit my labels before loading", key=f"{key}_edit_labels"):
-        known = catalog.load().set_index("Ticker")
-        for ticker in batch:
-            info = cs.asset_info(ticker)
-            original[ticker] = {c: info.get(c.lower()) or
-                                (known.at[ticker, c] if ticker in known.index else "")
-                                for c in LABEL_COLUMNS}
-        frame = pd.DataFrame([{"Ticker": t, **original[t]} for t in batch])
-        draft = edit_df(frame, hide_index=True, width="stretch", disabled=["Ticker"],
-                        column_config=_label_config(), key=f"{key}_labels_{hash(tuple(batch))}")
-        drafts = {r["Ticker"]: r for r in draft.to_dict("records")}
-    return original, drafts
-
-
 def render():
     from ui import add_to_watchlist, coverage_input
     with st.expander("📚 Asset catalog — browse, select, add to my cache", expanded=True):
@@ -132,7 +91,6 @@ def render():
                  "and details (each built only when you open it). Applies to *Add to my "
                  "cache*, *Load* and the CSV import; charts stay available in the Cache "
                  "tab.")
-        catalog_labels = _preview_labels(picked, "catalog")
         p1, p2 = st.columns([1, 1], vertical_alignment="bottom")
         if p1.button(f"Add to my cache ({len(picked)})", key="btn_cat_dl",
                      type="primary", disabled=not picked or start is None, width="stretch",
@@ -166,8 +124,6 @@ def render():
                           + (f" · {len(file_invalid)} not valid" if file_invalid else ""))
             # the file's tickers are simply appended to the typed text
             ticker_text = "\n".join([ticker_text] + file_tickers + file_invalid)
-        batch, _ = cs.normalize_tickers(ticker_text)
-        original, drafts = _preview_labels(batch, "custom")
         ck = ui.flow_row("medium")
         want_ext = ck.checkbox(
             "Also download Adj Close & Dividends", value=True, key="single_ext",
@@ -185,7 +141,6 @@ def render():
     cat_load = st.session_state.pop("_cat_load", None)
     if cat_load:
         load_clicked, ticker_text = True, " ".join(cat_load)
-        original, drafts = catalog_labels
     if load_clicked and ticker_text.strip():
         tickers_in, invalid = cs.normalize_tickers(ticker_text)
         results = []                                      # (ticker, source)
@@ -199,18 +154,11 @@ def render():
             if bar is not None:
                 bar.progress((n - 1) / len(tickers_in), text=f"{n}/{len(tickers_in)} {ticker}")
             try:
-                changes = (_label_changes(drafts[ticker], original[ticker])
-                           if ticker in drafts else {})
-            except ValueError as e:                  # a label Yahoo does not use: not loaded
-                failed.append((ticker, f"invalid label: {e}"))
-                continue
-            try:
                 spin = (st.spinner(f"Fetching data for {ticker}...") if bar is None
                         else contextlib.nullcontext())
                 with spin:
                     df, source = cs.get_data(ticker, force=force, extras=want_ext,
-                                             start=start, end=end, info_hint=hints.get(ticker),
-                                             private_labels=changes)
+                                             start=start, end=end, info_hint=hints.get(ticker))
                 ok = df is not None
             except Exception as e:
                 failed.append((ticker, f"download error: {e}"))
@@ -236,6 +184,9 @@ def render():
     if not st.session_state.get("cat_show_details", False):
         _compact_summary(st.session_state.get("single_results", []), _failed,
                          st.session_state.get("single_time"))
+        have = set(cs.cached_tickers())            # file names only: no history read
+        _labels_after_load([t for t, _ in st.session_state.get("single_results", [])
+                            if t in have])
         return _render_csv_import(want_ext)
 
     _results = [(t, s_) for t, s_ in st.session_state.get("single_results", [])]
@@ -252,14 +203,23 @@ def render():
             df = cs.load_cache(t)[0]
             if df is not None:
                 show_ticker(t, df, src, extended=want_ext, key="single")
-    if _loaded:
-        with st.expander("✏️ Set name, type, currency or sector by hand (optional)"):
-            st.caption("By default they come from Yahoo Finance. Values you set here are "
-                       "checked against Yahoo Finance, override Yahoo's and are never "
-                       "overwritten by updates (also editable later in the Cache tab).")
-            info_editor([t for t, _, _ in _loaded], "dl")
+    _labels_after_load([t for t, _, _ in _loaded])
 
     _render_csv_import(want_ext)
+
+
+def _labels_after_load(tickers: list):
+    """My labels of the instruments just loaded: set after the download, never
+    before (also editable later in the Cache tab)."""
+    if not tickers:
+        return
+    with st.expander("✏️ My labels of the loaded instruments: name, type, currency, "
+                     "country, sector, industry (optional)"):
+        st.caption("By default they come from Yahoo Finance. Values you set here are "
+                   "private to you, checked against Yahoo Finance, override Yahoo's and "
+                   "are never overwritten by updates (also editable later in the Cache "
+                   "tab).")
+        info_editor(tickers, "dl")
 
 
 def _compact_summary(results: list, failed: list, seconds):
@@ -295,13 +255,12 @@ def _render_csv_import(want_ext: bool):
             for fobj in imp_files:
                 has_a, has_d = detect_csv_extras(fobj.getvalue())
                 rows.append({"File": fobj.name, "Ticker": ticker_from_filename(fobj.name),
-                             "Adj Close": has_a, "Dividends": has_d, **dict.fromkeys(LABEL_COLUMNS, "")})
+                             "Adj Close": has_a, "Dividends": has_d})
             plan = edit_df(
                 pd.DataFrame(rows), hide_index=True, width="stretch",
                 disabled=["File"],
                 key="imp_plan_" + "_".join(f.file_id for f in imp_files),
                 column_config={
-                    **_label_config(),
                     "Ticker": st.column_config.TextColumn(
                         help="Name to save it as (letters, digits and . - ^ = &). A name "
                              "already in my cache is kept unless *Replace* is ticked."),
@@ -350,11 +309,7 @@ def _render_csv_import(want_ext: bool):
                         if hist.empty:
                             failed.append((fname, "no valid rows found"))
                             continue
-                        changes = _label_changes({**row.to_dict(), "Ticker": tk}, {})
-                        with ws.user_lock():
-                            cs.save_imported(tk, hist)
-                            if changes:
-                                cs.set_user_info(tk, **changes)
+                        cs.save_imported(tk, hist)
                         loaded.append(tk)
                     except ValueError as e:
                         failed.append((fname, str(e)))
@@ -376,7 +331,7 @@ def _render_csv_import(want_ext: bool):
                 if imp_failed:
                     st.caption(" · ".join(f"**{f}**: {why}" for f, why in imp_failed))
             if imp_ok:
-                st.write("**Name, type, currency and sector of the imported files**")
+                st.write("**My labels of the imported files: name, type, currency, country, sector, industry**")
                 st.caption("Not on Yahoo Finance, so set them here (the currency is needed "
                            "for the currency conversion in the Markowitz tab).")
                 info_editor(imp_ok, "imp")
@@ -398,7 +353,7 @@ def _render_csv_import(want_ext: bool):
                            f"{df.index.min().date()} → {df.index.max().date()}.")
                 show_ticker(t, df, src, extended=want_ext, key="imp")
         if imp_loaded:
-            st.write("**Name, type, currency and sector of the imported files**")
+            st.write("**My labels of the imported files: name, type, currency, country, sector, industry**")
             st.caption("Not on Yahoo Finance, so set them here (the currency is needed for "
                        "the currency conversion in the Markowitz tab).")
             info_editor([t for t, _, _ in imp_loaded], "imp")

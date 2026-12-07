@@ -125,14 +125,6 @@ def rename(old: str, new: str) -> dict:
     return data
 
 
-def duplicate(name: str, new: str) -> dict:
-    with ws.user_lock():
-        w = _find(name, fresh=True)
-        if w is None:
-            raise ValueError(f"No watchlist named '{name}'.")
-        return save(new, w["tickers"], overwrite=False)
-
-
 def delete(name: str):
     with ws.user_lock():
         w = _find(name, fresh=True)

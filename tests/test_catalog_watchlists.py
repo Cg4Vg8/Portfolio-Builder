@@ -138,7 +138,7 @@ def test_watchlist_crud_import_export(wdir):
         wl.save("Tech", ["X"], overwrite=False)
     wl.rename("Tech", "Big tech")
     assert wl.names() == ["Big tech"] and wl.load("Big tech")["created"] == a["created"]
-    wl.duplicate("Big tech", "Copy")
+    wl.save("Copy", wl.load("Big tech")["tickers"], overwrite=False)
     assert wl.names() == ["Big tech", "Copy"]
     name, tks = wl.parse_import(wl.export_json("Copy"), "Copy.json")
     assert (name, tks) == ("Copy", ["AAPL", "MSFT"])

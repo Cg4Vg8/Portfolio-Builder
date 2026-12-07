@@ -714,9 +714,10 @@ def test_newer_seed_wins_over_an_older_local_copy(seeded, yahoo):
     assert len(cs.load_cache("AAPL")[0]) == len(full)
 
 
-def test_download_labels_are_private_and_available_immediately(yahoo):
-    df, _ = cs.get_data("AAPL", private_labels={"country": "WORLD", "currency": "GBp"})
+def test_labels_set_after_download_are_private_and_available_immediately(yahoo):
+    df, _ = cs.get_data("AAPL")
     assert not df.empty
+    cs.set_user_info("AAPL", country="WORLD", currency="GBp")
     assert cs.asset_info("AAPL")["country"] == "WORLD"
     assert cs.ticker_currency("AAPL") == "GBp"
     assert cs.asset_info("AAPL", auto_only=True)["currency"] == "USD"

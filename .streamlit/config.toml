@@ -1,0 +1,8 @@
+# Restoring a workspace backup or a saved analysis writes the saved settings
+# into Session State before the widgets exist (backup.apply_pending,
+# optimizer_tab._apply_pending_load): the saved value is meant to win over the
+# widget's default, which is what Streamlit does. Its "created with a default
+# value but also had its value set via the Session State API" warning only
+# describes that intended behaviour, so it is turned off.
+[global]
+disableWidgetStateDuplicationWarning = true
