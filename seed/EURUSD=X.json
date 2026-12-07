@@ -6,13 +6,13 @@
   "exchange": "CCY"
  },
  "schema": 3,
- "last_checked": "2026-12-07 21:00:37",
- "last_full_download": "2026-12-02 11:34:32",
- "full_download_reason": "Adj Close & Dividends requested",
- "rows": 5971,
+ "last_checked": "2026-12-07 21:37:21",
+ "last_full_download": "2026-12-07 21:37:21",
+ "full_download_reason": "split/dividend adjustment",
+ "rows": 5972,
  "from": "2003-12-01",
- "to": "2026-12-04",
- "last_close": 1.0829542875289917,
+ "to": "2026-12-07",
+ "last_close": 1.0871928930282593,
  "columns": [
   "Open",
   "High",
@@ -21,5 +21,7 @@
   "Adj Close",
   "Volume",
   "Dividends"
- ]
+ ],
+ "digest": "26a46525e4a2b3b0",
+ "saved": "2026-12-07T21:37:21.634573Z"
 }
