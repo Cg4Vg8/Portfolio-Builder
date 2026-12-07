@@ -65,28 +65,160 @@ def cache_base_mask(overview: pd.DataFrame) -> pd.Series:
     return m
 
 
-def _cache_export_payload(selected: list, extended: bool, fmt: str):
-    """(bytes, file name, mime, button label) for the Cache-tab download."""
-    if len(selected) == 1:
-        tk = selected[0]
-        return cs.export_csv_bytes(tk, extended), f"{tk}.csv", "text/csv", f"⬇️ {tk}.csv"
-    if fmt.startswith("ZIP"):
+EXPORT_KINDS = {
+    "close": ("Close", "⬇️ Download Close"),
+    "adj": ("Adj Close", "⬇️ Download Adj Close"),
+    "full": ("OHLCV + Adj Close + Dividends", "⬇️ Download OHLCV + Adj + Div"),
+}
+EXPORT_FORMATS = ("Wide CSV (one column per ticker)", "ZIP (one CSV per ticker)")
+
+
+def data_version(selected) -> tuple:
+    """When each selected history was last saved: an export built for an older
+    version is not offered any more."""
+    return tuple(str(cs._read_meta_ro(t).get("saved") or cs._read_meta_ro(t).get("to") or "")
+                 for t in selected)
+
+
+def export_payload(selected: list, kind: str, fmt: str, today=None) -> dict:
+    """The file of one export of the Cache tab, built on request.
+
+    kind: close | adj | full. fmt: one of EXPORT_FORMATS (the full kind is
+    always one CSV per ticker). Adj Close is never replaced by Close: a ticker
+    without a stored Adj Close is left out of an Adj Close export and listed in
+    "missing" (use Fetch / repair Adj Close). Returns {data, name, mime, label,
+    included, missing} (data None when nothing can be exported)."""
+    stamp = pd.Timestamp(today or pd.Timestamp.today()).strftime("%Y%m%d")
+    col = {"close": "Close", "adj": "Adj Close"}.get(kind)
+    frames, missing = {}, []
+    for tk in selected:
+        f = cs.export_frame(tk, extended=kind != "close")
+        if f.empty or (col and col not in f.columns):
+            missing.append(tk)
+            continue
+        frames[tk] = f if kind == "full" else f[col]
+    out = {"included": list(frames), "missing": missing, "data": None, "name": "",
+           "mime": "", "label": ""}
+    if not frames:
+        return out
+    slug = {"close": "close", "adj": "adj_close", "full": "ohlcv_adj_div"}[kind]
+    if len(frames) == 1:
+        tk, f = next(iter(frames.items()))
+        f = f if kind == "full" else f.to_frame(col)
+        out.update(data=f.to_csv(date_format="%Y-%m-%d").encode("utf-8"),
+                   name=f"{tk}_{slug}_{stamp}.csv", mime="text/csv", label=f"💾 {tk} CSV")
+    elif kind == "full" or fmt == EXPORT_FORMATS[1]:
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-            for tk in selected:
-                zf.writestr(f"{tk}.csv", cs.export_csv_bytes(tk, extended))
-        return (buf.getvalue(), "cache_tickers.zip", "application/zip",
-                f"⬇️ ZIP ({len(selected)} files)")
-    price_col = "Adj Close" if extended else "Close"
-    prices = {}
+            for tk, f in frames.items():
+                f = f if kind == "full" else f.to_frame(col)
+                zf.writestr(f"{tk}_{slug}.csv", f.to_csv(date_format="%Y-%m-%d"))
+        out.update(data=buf.getvalue(), name=f"{slug}_{len(frames)}_tickers_{stamp}.zip",
+                   mime="application/zip", label=f"💾 ZIP ({len(frames)} files)")
+    else:
+        wide = pd.DataFrame(frames).sort_index()
+        wide.index.name = "Date"
+        out.update(data=wide.to_csv(date_format="%Y-%m-%d").encode("utf-8"),
+                   name=f"{slug}_{len(frames)}_tickers_{stamp}.csv", mime="text/csv",
+                   label=f"💾 Wide CSV ({len(frames)} tickers)")
+    return out
+
+
+def repair_plan(selected: list, overview: pd.DataFrame) -> dict:
+    """What Fetch / repair Adj Close does with each selected ticker:
+    fetch (missing, refetched from Yahoo), present (already stored),
+    imported (a CSV import: never touched), not_applicable (exchange and
+    risk-free rates: no adjusted series)."""
+    import indices
+    o = overview.set_index("Ticker")
+    plan = {"fetch": [], "present": [], "imported": [], "not_applicable": []}
     for tk in selected:
-        f = cs.export_frame(tk, True)
-        prices[tk] = f[price_col] if price_col in f else f["Close"]
-    prices = pd.DataFrame(prices).sort_index()
-    prices.index.name = "Date"
-    return (prices.to_csv(date_format="%Y-%m-%d").encode("utf-8"),
-            f"cache_{price_col.lower().replace(' ', '_')}_prices.csv", "text/csv",
-            f"⬇️ CSV ({len(selected)} tickers)")
+        row = o.loc[tk] if tk in o.index else None
+        if row is not None and (row.get("Category") == "Imported"
+                                or "import" in str(row.get("Source", "")).lower()):
+            plan["imported"].append(tk)
+        elif tk in indices.FX or tk in indices.RATES or tk in cs.CB_SERIES \
+                or (row is not None and row.get("Type") in ("Currency", "Risk-free")):
+            plan["not_applicable"].append(tk)
+        elif row is not None and bool(row.get("Adj Close")):
+            plan["present"].append(tk)
+        else:
+            plan["fetch"].append(tk)
+    return plan
+
+
+def _repair_adj_close(selected: list, overview: pd.DataFrame) -> str:
+    plan = repair_plan(selected, overview)
+    done, failed = [], []
+    bar = st.progress(0.0, text="Fetching Adj Close...") if plan["fetch"] else None
+    for n, tk in enumerate(plan["fetch"], start=1):
+        try:
+            df, _ = cs.get_data(tk, extras=True)
+            ok = df is not None and "Adj Close" in df.columns and df["Adj Close"].notna().any()
+        except Exception:                                            # noqa: BLE001
+            ok = False                     # reported as "not available from Yahoo"
+        (done if ok else failed).append(tk)
+        bar.progress(n / len(plan["fetch"]), text=f"{n}/{len(plan['fetch'])} {tk}")
+    if bar is not None:
+        bar.empty()
+    parts = []
+    if done:
+        parts.append(f"Adj Close fetched: {', '.join(done)}")
+    if failed:
+        parts.append(f"not available from Yahoo: {', '.join(failed)}")
+    if plan["present"]:
+        parts.append(f"already present: {', '.join(plan['present'])}")
+    if plan["imported"]:
+        parts.append(f"CSV imports left untouched: {', '.join(plan['imported'])}")
+    if plan["not_applicable"]:
+        parts.append(f"not applicable (exchange / risk-free rates): "
+                     f"{', '.join(plan['not_applicable'])}")
+    return "Fetch / repair Adj Close — " + "; ".join(parts) + "."
+
+
+def _export_block(selected: list, overview: pd.DataFrame):
+    """Visible export buttons; the file is built when a button is clicked and
+    offered only while the selection, kind, format and data are unchanged."""
+    ss = st.session_state
+    n_sel = len(selected)
+    x = ui.flow_row()
+    fmt = x.radio("Format (2+ assets)", EXPORT_FORMATS, key="cache_dl_fmt",
+                  horizontal=True, disabled=n_sel < 2,
+                  help="Wide: one Date column and one price column per ticker. ZIP: "
+                       "one CSV per ticker. OHLCV + Adj + Div is always one CSV per ticker.")
+    clicked = None
+    for kind, (what, label) in EXPORT_KINDS.items():
+        if x.button(f"{label} ({n_sel})", key=f"btn_cache_dl_{kind}", disabled=not n_sel,
+                    width="content", help=f"Prepare a file with {what} of the selection."):
+            clicked = kind
+    no_adj = repair_plan(selected, overview)["fetch"] if n_sel else []
+    if x.button(f"🛠️ Fetch / repair Adj Close ({len(no_adj)})", key="btn_cache_repair_adj",
+                disabled=not no_adj, width="content",
+                help="Downloads Adj Close & Dividends from Yahoo for the selected histories "
+                     "without them. CSV imports are never touched; exchange and risk-free "
+                     "rates have no adjusted series (not applicable)."):
+        ss["cache_msg"] = _repair_adj_close(selected, overview)
+        ss.pop("_cache_export", None)
+        st.rerun()
+    sig = (tuple(selected), fmt, data_version(selected))
+    if clicked:
+        ss["_cache_export"] = (sig, clicked, export_payload(selected, clicked, fmt))
+    prep = ss.get("_cache_export")
+    if not prep:
+        return
+    if prep[0] != sig:                       # selection, format or data changed
+        ss.pop("_cache_export", None)
+        return
+    kind, p = prep[1], prep[2]
+    if p["missing"]:
+        what = "Adj Close" if kind != "close" else "a history"
+        st.warning(f"Left out — no stored {what}: {', '.join(p['missing'])}. "
+                   + ("Use 🛠️ Fetch / repair Adj Close (CSV imports and rates excepted)."
+                      if kind != "close" else "")
+                   + ("" if p["data"] is not None else " Nothing to export."))
+    if p["data"] is not None:
+        st.download_button(p["label"] + f" · {EXPORT_KINDS[kind][0]}", data=p["data"],
+                           file_name=p["name"], mime=p["mime"], key="dl_cache_export")
 
 
 def _update_cached(selected: list, imported: set, full: bool, add_ext: bool,
@@ -442,25 +574,12 @@ def _actions(selected: list, overview: pd.DataFrame):
                    if stt["failed"] else ""))
             st.rerun()
 
-        with st.expander("⬇️ Export data / update options"):
-            o1, o2 = st.columns(2)
-            full = o1.checkbox("Full re-download on Update", key="cache_upd_full",
+        _export_block(selected, overview)
+        with st.expander("⚙️ Update options"):
+            full = st.checkbox("Full re-download on Update", key="cache_upd_full",
                                help="Ignore the stored history and download it again.")
-            add_ext = o1.checkbox("Add Adj Close & Dividends on Update", value=True,
+            add_ext = st.checkbox("Add Adj Close & Dividends on Update", value=True,
                                   key="cache_upd_ext")
-            extended = o2.checkbox("Export Adj Close & Dividends", value=True,
-                                   key="cache_dl_ext")
-            price_col = "Adj Close" if extended else "Close"
-            fmt = o2.radio("Format (2+ assets)", ["ZIP (one CSV each)",
-                                                  f"Single CSV ({price_col})"],
-                           key="cache_dl_fmt", disabled=n_sel < 2)
-            if has_sel and st.button(f"Prepare export ({n_sel})", key="btn_cache_prep"):
-                st.session_state["_cache_export"] = (tuple(selected),) + \
-                    _cache_export_payload(selected, extended, fmt)
-            prep = st.session_state.get("_cache_export")
-            if prep and prep[0] == tuple(selected):          # built on request, not per rerun
-                st.download_button(prep[4], data=prep[1], file_name=prep[2], mime=prep[3],
-                                   key="dl_cache_export")
         if upd:
             msg = _update_cached(selected, imported, full, add_ext)
             note = euro_note_text(selected)

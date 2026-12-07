@@ -21,3 +21,13 @@ experiments/results/*.parquet
 
 # Loose local files
 VFIAX.csv
+
+# Runtime lock and temporary files (any folder, seed/ included): never committed
+**/.locks/
+*.lock
+*.tmp
+
+# Local secrets and caches
+.streamlit/secrets.toml
+.ruff_cache/
+.env

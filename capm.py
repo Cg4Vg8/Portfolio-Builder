@@ -1,21 +1,106 @@
 """CAPM expected returns, separate from the historical covariance estimator."""
+from dataclasses import dataclass, field
+
 import numpy as np
 import pandas as pd
 from shrinkage import adjusted_beta
 
-from capm_settings import GLOBAL, LOCAL, DEFAULTS, KEYS, FREQUENCIES, validate_settings
+from capm_settings import (GLOBAL, LOCAL, DEFAULTS, KEYS, FREQUENCIES,  # noqa: F401
+                           local_key, migrate_settings, validate_settings)
 
 
-def benchmark_map(tickers, mode, global_ticker, local, overrides=None):
+SOURCES = {"override": "Manual", "self": "Itself (configured benchmark)",
+           "index": "Index membership", "global": "Global benchmark"}
+
+
+@dataclass
+class Resolution:
+    """The benchmark of every asset, how it was found, and what is missing."""
+    mapping: dict = field(default_factory=dict)       # ticker -> benchmark
+    source: dict = field(default_factory=dict)        # ticker -> key of SOURCES
+    groups: dict = field(default_factory=dict)        # ticker -> [group id] used
+    unresolved: dict = field(default_factory=dict)    # ticker -> message
+    candidates: dict = field(default_factory=dict)    # ticker -> [benchmarks] to choose from
+
+    @property
+    def ok(self) -> bool:
+        return not self.unresolved
+
+
+def _effective_groups(ticker):
+    import index_groups
+    return [g for g, _ in index_groups.groups_of(ticker)]
+
+
+def resolve_benchmarks(tickers, mode, global_ticker, local, overrides=None,
+                       groups_of=None, custom=None) -> Resolution:
+    """The one benchmark resolver, used by the Optimizer tab and the engine.
+
+    Global: every asset -> `global_ticker`. Local, in priority order:
+      1. a manual override of the asset (non-empty);
+      2. the asset IS a configured benchmark (the global one, a local one, a
+         custom group's or another asset's override) -> itself (beta = 1 by construction);
+      3. its index groups (official + mine, `groups_of`): one distinct
+         benchmark among them -> that one; several -> an explicit choice is
+         needed (candidates listed); groups without a benchmark -> message;
+      4. otherwise the asset needs a manual benchmark.
+    `local`: {group id or shipped display name: benchmark}; `custom`: {group
+    id: benchmark} of my groups (default: from my workspace)."""
     import indices
-    out = {}
+    overrides = {t: str(b).strip().upper() for t, b in (overrides or {}).items()
+                 if str(b or "").strip()}
+    loc = {}
+    for k, v in (local or {}).items():
+        loc[indices.id_of(k) or k] = str(v or "").strip().upper()
+    if custom is None:
+        import index_groups
+        custom = {g: v.get("benchmark", "") for g, v in index_groups.custom_groups().items()}
+    for g, b in custom.items():
+        loc.setdefault(g, str(b or "").strip().upper())
+    groups_of = groups_of or _effective_groups
+    configured = ({str(global_ticker or "").strip().upper()} | {b for b in loc.values() if b}
+                  | set(overrides.values()))
+    configured.discard("")
+    r = Resolution()
     for t in tickers:
-        if mode == 'Global': out[t] = global_ticker; continue
-        groups = [g for g, ts in indices.INDICES.items() if t in ts]
-        if t in (overrides or {}): out[t] = overrides[t]
-        elif len(groups)==1: out[t] = local[groups[0]]
-        else: raise ValueError(f'{t}: assign a local benchmark explicitly.')
-    return out
+        if mode == "Global":
+            r.mapping[t], r.source[t] = global_ticker, "global"
+            continue
+        if t in overrides:
+            r.mapping[t], r.source[t] = overrides[t], "override"
+            continue
+        if t in configured:
+            r.mapping[t], r.source[t] = t, "self"
+            continue
+        gids = list(groups_of(t))
+        with_b = [g for g in gids if loc.get(g)]
+        found = sorted({loc[g] for g in with_b})
+        if len(found) == 1:
+            r.mapping[t], r.source[t], r.groups[t] = found[0], "index", with_b
+        elif len(found) > 1:
+            r.candidates[t] = found
+            r.unresolved[t] = (f"{t}: its index groups use different benchmarks "
+                               f"({', '.join(found)}) — choose one.")
+        elif gids:
+            import index_groups
+            names = ", ".join(index_groups.name_of(g) for g in gids)
+            r.unresolved[t] = (f"{t}: its index group ({names}) has no benchmark — set one "
+                               "for the group or assign a benchmark to the asset.")
+        else:
+            r.unresolved[t] = (f"{t}: not in any index group — assign a local benchmark "
+                               "explicitly.")
+    return r
+
+
+def benchmark_map(tickers, mode, global_ticker, local, overrides=None, groups_of=None,
+                  custom=None):
+    """{ticker: benchmark} from resolve_benchmarks; ValueError if any asset
+    has none."""
+    r = resolve_benchmarks(tickers, mode, global_ticker, local, overrides, groups_of,
+                           custom)
+    if r.unresolved:
+        raise ValueError(" ".join(r.unresolved.values()))
+    return r.mapping
 
 
 def returns_from_prices(p, frequency):

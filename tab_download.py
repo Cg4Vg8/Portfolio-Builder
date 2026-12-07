@@ -3,11 +3,13 @@ and the CSV import of histories not on Yahoo."""
 from __future__ import annotations
 
 import contextlib
+import logging
 import time
 
 import pandas as pd
 import streamlit as st
 
+import app_logging as al
 import cache_store as cs
 import catalog
 import ui
@@ -25,6 +27,8 @@ from ui import (
     render_download_summary,
     show_ticker,
 )
+
+_LOG = al.get("download")
 
 KB_PER_YEAR = 7.0     # ZSTD-3 Parquet + metadata per instrument-year (measured ~9.8 with Snappy)
 
@@ -146,13 +150,20 @@ def render():
         results = []                                      # (ticker, source)
         failed = [(t, FAIL_REASONS["invalid"]) for t in invalid]   # (ticker, why)
         t0 = time.perf_counter()
+        cs.stats_reset()
+        al.event(_LOG, logging.INFO, "download.start", count=len(tickers_in),
+                 invalid=len(invalid), extras=want_ext, force=force)
         bar = st.progress(0.0) if len(tickers_in) > 1 else None
+        status = st.empty()
+        cs.set_status_hook(lambda text: status.caption(f"⏳ {text}"))
         hints = catalog.bulk_download_info(tickers_in)
         for n, ticker in enumerate(tickers_in, start=1):
             # only data here: no chart, table or statistic between two downloads,
             # and no history kept in memory after it is saved
             if bar is not None:
-                bar.progress((n - 1) / len(tickers_in), text=f"{n}/{len(tickers_in)} {ticker}")
+                bar.progress((n - 1) / len(tickers_in),
+                             text=f"{n}/{len(tickers_in)} · {ticker} · "
+                                  f"{len(results)} ready, {len(failed)} failed")
             try:
                 spin = (st.spinner(f"Fetching data for {ticker}...") if bar is None
                         else contextlib.nullcontext())
@@ -173,8 +184,11 @@ def render():
                                    "few minutes (the ones loaded are kept)")
                                for t in tickers_in[n:]]
                     break
+        cs.set_status_hook(None)
+        status.empty()
         if bar is not None:
             bar.empty()
+        _log_download(results, failed, time.perf_counter() - t0)
         # kept across reruns, so ticking boxes or downloading keeps the view
         st.session_state["single_results"] = results
         st.session_state["single_failed"] = failed
@@ -206,6 +220,30 @@ def render():
     _labels_after_load([t for t, _, _ in _loaded])
 
     _render_csv_import(want_ext)
+
+
+def _log_download(results: list, failed: list, seconds: float):
+    """download.summary (INFO) and download.timing (DEBUG): counts and where
+    the time went; tickers are public symbols, no user data."""
+    by = {}
+    for _, src in results:
+        by[src] = by.get(src, 0) + 1
+    n = len(results) + len(failed)
+    al.event(_LOG, logging.INFO, "download.summary", count=n, ok=len(results),
+             failed=len(failed), cache=by.get("cache", 0),
+             downloaded=by.get("downloaded", 0), updated=by.get("updated", 0),
+             other=len(results) - sum(by.get(k, 0) for k in ("cache", "downloaded", "updated")),
+             rate_limits=cs.STATS.get("rate_limits", 0),
+             duration_ms=round(seconds * 1000), avg_ms=round(seconds * 1000 / n) if n else 0)
+    al.event(_LOG, logging.DEBUG, "download.timing",
+             yahoo_calls=cs.STATS.get("yahoo_calls", 0),
+             history_ms=round(cs.STATS.get("history_s", 0) * 1000),
+             info_ms=round(cs.STATS.get("info_s", 0) * 1000),
+             write_ms=round(cs.STATS.get("write_s", 0) * 1000),
+             gate_wait_ms=round(cs.STATS.get("gate_wait_s", 0) * 1000),
+             retry_wait_ms=round(cs.STATS.get("retry_wait_s", 0) * 1000))
+    for t, why in failed:
+        al.event(_LOG, logging.DEBUG, "download.failed", ticker=t, reason=why)
 
 
 def _labels_after_load(tickers: list):

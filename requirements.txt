@@ -1,10 +1,13 @@
-# Versions the app is tested with (200 tests, Python 3.13); Streamlit Community
-# Cloud installs from this file. Lower bounds are in pyproject.toml.
+# The only runtime dependency manifest: exact versions the app is tested with
+# (Python 3.13). Streamlit Community Cloud, the devcontainer, CI and local
+# installs use this file; development tools are in requirements-dev.txt.
+# pyarrow 24.0.0: Streamlit Cloud replaces 26.0.1 with <25 at deploy time
+# (known segfault, apache/arrow#50471), so 24.0.0 is pinned here directly.
 streamlit==1.67.0
 pandas==3.1.1
 numpy==2.5.5
 scipy==1.18.1
 altair==6.3.0
 yfinance==1.8.0
-pyarrow==26.0.1
+pyarrow==24.0.0
 clarabel==0.11.1

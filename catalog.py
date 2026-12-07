@@ -113,6 +113,11 @@ def with_status(df: pd.DataFrame | None = None, start=None, end=None) -> pd.Data
         overrides = {t: v[field.lower()] for t, v in labels.items() if v.get(field.lower())}
         if overrides:
             out[field] = out["Ticker"].map(overrides).fillna(out[field])
+    # Index: official membership plus mine (" (mine)"), from the one resolver
+    import index_groups
+    data = ws.load()
+    if data.get("members") or data.get("groups"):
+        out["Index"] = [index_groups.label(t, data) for t in out["Ticker"]]
     out["Cache"] = [status_of(t, cached, shared, core, start, end) for t in out["Ticker"]]
     return out
 
@@ -130,17 +135,18 @@ def needs_download(ticker: str, status: str) -> bool:
 
 
 GROUP_LABEL = "Index"                 # the market-group filter, as its column
-GROUP_HELP = ("Market groups: S&P 100, DAX 40, FTSE MIB, FTSE 100. Instruments in any "
-              "of the chosen groups (an instrument in two groups is listed once); empty = "
+GROUP_HELP = ("Market groups: S&P 100, DAX 40, FTSE MIB, FTSE 100, and your own groups "
+              "(marked (mine) in the table). Instruments in any of the chosen groups (an instrument in two groups is listed once); empty = "
               "no restriction. A filter only: it selects, downloads or computes nothing.")
 
 
 def group_options(memberships=None) -> list:
     """The market groups, in the order of indices.INDICES, then any other
     membership found in `memberships` (comma-separated texts)."""
+    import index_groups
     out = list(indices.INDICES)
     if memberships is not None:
-        found = {indices.group_name(x.strip()) for v in memberships
+        found = {index_groups.plain_name(x) for v in memberships
                  for x in str(v).split(",")} - {"", "nan"}
         out += sorted(found - set(out))
     return out
@@ -151,9 +157,11 @@ def in_groups(memberships: pd.Series, groups) -> pd.Series:
     the current ones). No group = every row."""
     if not groups:
         return pd.Series(True, index=memberships.index)
-    want = {indices.group_name(g) for g in groups}
+    import index_groups
+    want = {index_groups.plain_name(g) for g in groups}
     return memberships.fillna("").astype(str).map(
-        lambda s: not want.isdisjoint(x.strip() for x in s.split(","))).astype(bool)
+        lambda s: not want.isdisjoint(index_groups.plain_name(x) for x in s.split(","))
+    ).astype(bool)
 
 
 def filter_frame(df: pd.DataFrame, text: str = "", **equals) -> pd.DataFrame:

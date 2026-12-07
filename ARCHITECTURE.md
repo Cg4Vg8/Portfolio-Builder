@@ -175,6 +175,54 @@ Streamlit secrets — not introduced without authorisation.
 
 `black_litterman.py` is a pure NumPy estimation layer. `tab_black_litterman.py` is dispatched lazily and uses the existing price panel, rate and constraint controls, solver, risk and allocation. State keys use `bl_` independently of `mk_`. Public historical data remains in the existing cache; fetched capitalization inputs are session-local (never shared). Saved results use the existing private portfolio storage. Saved results store the inputs (`settings.bl_inputs`) so they can be reopened in the form. Method: `BLACK_LITTERMAN.md`; validation: `LOCAL_VALIDATION.md`.
 
+## 4c. Index registry, my index groups, Local CAPM
+
+* `indices.REGISTRY` — one `IndexDef` per shipped index under a **stable id**
+  (`sp100`, `dax40`, `ftsemib`, `ftse100`): display name, constituents, region,
+  default benchmark (ticker, name, currency, exposure, distribution policy), the
+  index level on Yahoo (`alternative`, informational), earlier names (`aliases`)
+  and whether the benchmark is a core series. `INDICES`, `LEGACY_GROUPS`,
+  `LOCAL_BENCHMARKS`, `LOCAL_BY_ID`, `BENCHMARK_MARKETS` and `core_tickers()` are
+  derived from it. Adding an index = its constituents + one `IndexDef`.
+* CAPM settings store local benchmarks as `mk_capm_local_<id>`; the positional
+  keys of earlier versions (`mk_capm_local_0..3`) are renamed by
+  `capm_settings.migrate_settings` in saved portfolios, backups, restored
+  settings and the session (a new key already present wins).
+* `index_groups` — the one effective-membership resolver: official membership
+  (registry) + my groups and memberships (`workspace.json` keys `groups` and
+  `members`, private, in the backup). Used by the catalog and cache tables (Index
+  column, "(mine)" suffix for user-assigned), the Index filter and the CAPM.
+* `capm.resolve_benchmarks` — the one benchmark resolver of the Optimizer tab
+  and the engine: override › the asset is itself a configured benchmark (beta 1)
+  › its groups' benchmark (one distinct value; conflicts need a choice; a group
+  without a benchmark is reported) › an explicit benchmark is required.
+
+## 4d. Logging and diagnostics
+
+* `app_logging` — the `portfolio_builder` logger tree: one stderr handler
+  (idempotent, thread safe, no propagation to the root logger, so no duplicate
+  lines), UTC ISO timestamps, one `event key=value …` line per event, level from
+  `PORTFOLIO_LOG_LEVEL` (default INFO). Every line goes through `redact`: e-mail
+  addresses, `users/<space>` folders, `u_`/`s_` space ids, absolute paths (the
+  file name is kept) and `token=`/`password=`-like values.
+* Start (once per process, `_housekeeping`): `app.start`, `storage.summary`
+  (INFO: commit, seed, core, available, missing, mismatch, orphans, corrupt,
+  rebuilt metadata, stale, duration), `storage.problem` / `storage.missing` /
+  `storage.orphan` / `storage.rebuilt_metadata` (WARNING, ERROR for corrupt
+  files), `storage.series` (DEBUG, one per series), `app.housekeeping` (DEBUG,
+  timings). Every run: `app.run` (DEBUG: imports, housekeeping, backup
+  recovery, setup, tab and total ms).
+* `cache_store.storage_check` reads the **original** JSON metadata on disk (not
+  the copy rebuilt from the Parquet file) and compares it with the Parquet file
+  (first/last date, rows); `full=True` also reads the whole file and compares
+  columns and last close (the stored digest hashes the frame before it was
+  written, so it is compared only when reproducible).
+* Downloads: `download.start` / `download.summary` (INFO: counts by outcome,
+  rate limits, total and mean ms), `download.timing` (DEBUG: Yahoo calls, history,
+  metadata, write, throttle and retry-wait ms), `download.ticker` and
+  `download.failed` (DEBUG), `download.rate_limit` (WARNING, also shown in the
+  UI while the app waits).
+
 ## 5. Automatic updates
 
 * **Core data** — the 13 series of `indices.core_tickers()` (5 exchange rates, 3
@@ -299,6 +347,30 @@ With details on, a history is now read only when its panel is opened (the
 before, every history was read twice on each rerun. Charts: 0 in every batch
 (built when opened). Network figures (Yahoo latency, rate-limit pauses) are not
 in these numbers: they add the same time before and after.
+
+### 2026-12-08 — logging, storage check, Local CAPM (before = ed2936a)
+
+Startup, AppTest, no network, shipped seed, empty `cache/`, 5 runs each,
+alternated twice (median s): first run 0.98 / 2.73 before vs 1.14 / 1.10
+after; rerun 0.030 / 0.066 before vs 0.038 / 0.034 after. The spread between
+the two rounds (machine load) is larger than any difference: no measurable
+change. `storage_check` on the 13 core series: 113 ms cold, 10 ms warm (memoized
+reads); `full=True` 72 ms.
+
+Live Yahoo (this machine, 2026-12-08 00:05 Rome, temporary cache and user
+folder; the download code is unchanged apart from counters and log lines):
+
+| Scenario | Time | Yahoo calls | Notes |
+|---|---|---|---|
+| 10 uncached tickers (9 catalog + ASML.AS), Adj Close & Dividends | 5.85 s | 11 | history 5.05 s, metadata 0.48 s (custom ticker only), writes 0.22 s |
+| same 10 again (warm) | 1.29 s | 5 | 5 euro-area tickers re-checked: Yahoo had not published 7 Dec yet |
+| 5 tickers 3 sessions behind (incremental) | 0.77 s | 3 | 3 updated; 2 within the recheck pause of the warm run |
+| invalid ticker | 0.87 s | 1 | not_found, no retry |
+| 5 benchmark ETFs, empty cache | 1.29 s | 5 | |
+| metadata of a custom ticker | 0.42 s | | |
+
+No rate limit was provoked live (it would hammer Yahoo); the retry, the log line
+and the UI status are covered by a test with a simulated 429.
 
 ## 7. Quantitative equivalence
 

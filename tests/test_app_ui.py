@@ -276,7 +276,7 @@ def test_ticker_column_is_locked_in_info_editor():
     """Regression: the Ticker (editor index) could be edited."""
     src = src_of("ui")
     body = src[src.index("def info_editor("):src.index("def show_ticker(")]
-    assert 'disabled=["Ticker", "Yahoo Finance says"]' in body
+    assert 'disabled=["Ticker", "Index (official)", "Yahoo Finance says"]' in body
     assert "hide_index=True" in body and 'set_index("Ticker")' not in body
     assert 'tk = src.at[i, "Ticker"]' in body
 
@@ -304,9 +304,14 @@ def test_readme_has_table_of_contents(app):
 
 
 def test_cache_download_includes_adj_close_by_default(app):
+    """Adj Close is exported with its own visible button (no hidden option), and
+    the full export includes OHLCV, Adj Close and Dividends."""
     load(app, "AAPL")
     open_tab(app, "Cache")
-    assert app.checkbox(key="cache_dl_ext").value is True
+    labels = [b.label for b in app.button]
+    for prefix in ("⬇️ Download Close", "⬇️ Download Adj Close",
+                   "⬇️ Download OHLCV + Adj + Div"):
+        assert any(lab.startswith(prefix) for lab in labels), prefix
 
 
 def test_cache_message_shown_below_actions_box():

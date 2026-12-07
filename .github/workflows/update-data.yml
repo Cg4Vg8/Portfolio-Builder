@@ -44,7 +44,13 @@ jobs:
       - name: Commit changed data and the run report (also after a failure)
         if: always()
         run: |
-          git add seed/
+          # only the public data files and the run report: runtime locks and
+          # temporary files (seed/.locks/, *.lock, *.tmp) are never staged
+          git add -- 'seed/*.parquet' 'seed/*.json' seed/extra_tickers.txt
+          if git diff --cached --name-only | grep -E '(^|/)\.locks/|\.lock$|\.tmp$'; then
+            echo "Runtime lock or temporary files staged: refusing to commit."
+            exit 1
+          fi
           if git diff --cached --quiet -- seed/; then
             echo "Nothing ran or changed: no commit."
             exit 0
@@ -52,4 +58,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Market data update $(TZ=Europe/Rome date +%Y-%m-%d)"
-          git push
+          # a commit pushed meanwhile (code or another run): rebase, never force
+          for attempt in 1 2 3; do
+            git push && exit 0
+            git pull --rebase
+          done
+          exit 1

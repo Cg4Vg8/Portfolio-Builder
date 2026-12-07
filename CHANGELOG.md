@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026-12-08 — Dependencies, logging, storage check, Local CAPM, index groups, exports
+
+- Dependencies: `requirements.txt` is the only runtime manifest (the duplicate
+  `pyproject.toml` that made Streamlit Cloud warn is removed); `pyarrow==24.0.0`
+  (seed Parquet files read and written with it); devcontainer on Python 3.13
+  without a second Streamlit install. New *Tests* workflow: `pip check` + pytest
+  on every push and pull request.
+- Repository hygiene: `seed/.locks/` untracked and ignored (`**/.locks/`); the
+  data workflow adds only `seed/*.parquet`, `seed/*.json` and
+  `seed/extra_tickers.txt` and fails if a lock or temporary file is staged; push
+  retried after a rebase.
+- Logging: one `portfolio_builder` logger tree, UTC, no duplicate handlers,
+  privacy redaction, `PORTFOLIO_LOG_LEVEL`. Storage integrity summary at start
+  (original vs rebuilt metadata, mismatches, orphans, corrupt files, stale
+  series), startup timings, download summary / timing / rate-limit lines; the
+  download shows what it is waiting for during a Yahoo rate-limit pause.
+- Local CAPM: an asset that is itself a configured benchmark (e.g. MIBA.MI with
+  the FTSE MIB benchmark MIBA.MI) is its own benchmark (beta = 1) instead of
+  asking for "Benchmark for MIBA.MI"; one resolver for the tab and the engine
+  (override › itself › index groups › explicit); a compact Asset / Benchmark /
+  Assignment table; overrides optional (a choice list when the groups disagree).
+- Index registry with stable ids; CAPM local-benchmark settings stored as
+  `mk_capm_local_<id>` (earlier positional keys migrated in saved portfolios,
+  backups and the session).
+- My index groups: private groups (optional benchmark) and memberships, edited
+  after loading in the label editors and in Cache → My labels; "(mine)" in the
+  Index column and filter; in the workspace backup; never committed.
+- Cache: visible *Download Close*, *Download Adj Close*, *Download OHLCV + Adj +
+  Div* (wide CSV or ZIP) and *Fetch / repair Adj Close*. An Adj Close export no
+  longer silently uses Close for tickers without Adj Close: they are left out and
+  listed. A prepared file is dropped when the selection, format or data change.
+
 ## 2026-12-07 — Earlier benchmarks no longer shipped
 
 - ACWI, OEF, IMIB.MI and ISF.L are removed from the core series, seed/ and

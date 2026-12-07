@@ -60,8 +60,8 @@ def _apply_pending_load(titles: list):
     load = st.session_state.pop("_mk_load", None)
     if not load:
         return
-    s = load.get("settings", {}) or {}
     import capm
+    s = capm.migrate_settings(dict(load.get("settings", {}) or {}))
     for k in list(st.session_state):
         if str(k).startswith(("mk_capm_erp_", "mk_capm_override_")):
             st.session_state.pop(k, None)
@@ -370,19 +370,13 @@ def _capm_block(selected, start, end):
     with st.container(border=True):
         mode = st.radio("Market benchmark", ["Global", "Local"], key="mk_capm_mode", horizontal=True)
         g = capm.GLOBAL
-        local = dict(capm.LOCAL)
-        if mode == "Local":
-            st.caption("The S&P 100 group uses an accumulating S&P 500 proxy (SXR8.DE).")
+        local = dict(indices.LOCAL_BY_ID)                 # stable id -> benchmark
         overrides = {}
+        resolution = None
         if mode == "Global":
             g = st.text_input("Global benchmark ticker (IUSQ.DE = accumulating MSCI ACWI ETF)", value=capm.GLOBAL, key="mk_capm_global").strip().upper()
         else:
-            for i, (group, default) in enumerate(capm.LOCAL.items()):
-                if any(t in indices.INDICES[group] for t in selected):
-                    local[group] = st.text_input(f"{group} benchmark", value=default, key=f"mk_capm_local_{i}").strip().upper()
-            for t in selected:
-                if sum(t in ts for ts in indices.INDICES.values()) != 1:
-                    overrides[t] = st.text_input(f"Benchmark for {t}", key=f"mk_capm_override_{t}").strip().upper()
+            resolution, overrides, local = _local_benchmarks(selected, local)
         years = st.selectbox("Beta estimation period (years)", [1,3,5,10,20], index=2, key="mk_capm_years")
         frequencies = list(capm.FREQUENCIES)
         freq = st.selectbox("Beta return frequency", frequencies,
@@ -396,7 +390,10 @@ def _capm_block(selected, start, end):
                       index=premium_modes.index(capm.DEFAULTS["mk_capm_premium_mode"]))
         alpha = st.slider("CAPM weight (%)", 0.0,100.0,50.0, key="mk_capm_alpha") if method=="Hybrid" else 100.0
         try:
-            mapping = capm.benchmark_map(selected,mode,g,local,overrides)
+            if resolution is not None and not resolution.ok:
+                raise ValueError(" ".join(resolution.unresolved.values()))
+            mapping = (resolution.mapping if resolution is not None
+                       else capm.benchmark_map(selected, mode, g, local, overrides))
             benchmarks = sorted(set(mapping.values()))
             if any(not cs.is_valid_ticker(t) or cs.is_private(t) for t in benchmarks): raise ValueError("Enter valid public benchmark tickers.")
         except ValueError as e:
@@ -418,11 +415,75 @@ def _capm_block(selected, start, end):
                     st.error(f"{b}: {e}")
         compare = st.checkbox("Compare with historical frontier", key="mk_capm_compare", help="Compare historical mean returns using the same selected covariance estimator.")
         st.caption("Betas use matched price endpoints in the portfolio currency. Historical premiums use each benchmark’s own daily sample (arithmetic ×252); local benchmarks are a multi-market heuristic, not a single-market CAPM. ETF returns are proxies.")
-        settings = {"mk_estimator":method,"mk_capm_mode":mode,"mk_capm_global":g,"mk_capm_years":years,"mk_capm_frequency":freq,"mk_capm_premium_mode":pm,"mk_capm_alpha":alpha,"mk_capm_compare":compare,"mk_capm_beta_adjusted":adjusted,"mk_capm_beta_shrinkage":beta_weight,"mk_capm_mapping":mapping,"mk_capm_premiums":premiums, **{f"mk_capm_local_{i}":local[group] for i,group in enumerate(capm.LOCAL)}}
+        settings = {"mk_estimator":method,"mk_capm_mode":mode,"mk_capm_global":g,"mk_capm_years":years,"mk_capm_frequency":freq,"mk_capm_premium_mode":pm,"mk_capm_alpha":alpha,"mk_capm_compare":compare,"mk_capm_beta_adjusted":adjusted,"mk_capm_beta_shrinkage":beta_weight,"mk_capm_mapping":mapping,"mk_capm_premiums":premiums, **{capm.local_key(gid): local[gid] for gid in indices.LOCAL_BY_ID}}
         # Saved/backup settings are JSON-compatible; dynamic widgets keep their own keys.
         ss["mk_capm_mapping"] = mapping
         ss["mk_capm_premiums"] = premiums
         return settings, True
+
+
+def _local_benchmarks(selected, local):
+    """Local CAPM: benchmarks of the index groups used by the selection, the
+    resolved benchmark of every asset (a compact table) and optional per-asset
+    overrides. A configured benchmark held as an asset is its own benchmark."""
+    import capm
+    import index_groups
+    import indices
+    ss = st.session_state
+    st.caption("Each asset uses the benchmark of its index group; an asset that is "
+               "itself a configured benchmark uses itself (beta = 1). The S&P 100 group "
+               "uses an accumulating S&P 500 proxy (SXR8.DE).")
+    groups = {t: [gid for gid, _ in index_groups.groups_of(t)] for t in selected}
+    used = {gid for ids in groups.values() for gid in ids}
+    shipped = [d for d in indices.REGISTRY.values() if d.id in used]
+    if shipped:
+        cols = st.columns(min(len(shipped), 4))
+        for n, d in enumerate(shipped):
+            local[d.id] = cols[n % len(cols)].text_input(
+                f"{d.name} benchmark", value=d.benchmark, key=capm.local_key(d.id),
+                help=f"Default: {d.benchmark_name} ({d.benchmark}, "
+                     f"{d.benchmark_currency}, {d.policy.lower()})").strip().upper()
+    custom = {gid: v.get("benchmark", "") for gid, v in index_groups.custom_groups().items()}
+
+    def resolve(ovr):
+        return capm.resolve_benchmarks(selected, "Local", capm.GLOBAL, local, ovr,
+                                       groups_of=groups.get, custom=custom)
+
+    def current():
+        return {t: str(ss.get(f"mk_capm_override_{t}") or "").strip().upper()
+                for t in selected if str(ss.get(f"mk_capm_override_{t}") or "").strip()}
+
+    first = resolve(current())
+    with st.expander("Override benchmarks (optional)", expanded=not first.ok):
+        st.caption("Leave empty to use the assignment shown in the table.")
+        auto = resolve({})
+        for t in selected:
+            key = f"mk_capm_override_{t}"
+            if t in auto.candidates:
+                opts = ["", *auto.candidates[t]]
+                if ss.get(key) not in opts:
+                    ss.pop(key, None)
+                st.selectbox(f"Benchmark for {t}", opts, key=key,
+                             format_func=lambda x: x or "— choose —")
+            else:
+                st.text_input(f"Benchmark for {t}", key=key,
+                              placeholder=auto.mapping.get(t, "required"))
+    overrides = current()
+    r = resolve(overrides)
+    rows = []
+    for t in selected:
+        if t in r.mapping:
+            how = capm.SOURCES[r.source[t]]
+            if r.source[t] == "index":
+                how += f" ({', '.join(index_groups.name_of(gid) for gid in r.groups[t])})"
+            rows.append({"Asset": t, "Benchmark": r.mapping[t], "Assignment": how})
+        else:
+            rows.append({"Asset": t, "Benchmark": "—",
+                         "Assignment": "⚠ choose a benchmark" if t in r.candidates
+                         else "⚠ benchmark needed"})
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
+                 height=min(38 + 35 * len(rows), 300))
+    return r, overrides, local
 
 
 def _rf_block(base: str, end, prefix="mk"):

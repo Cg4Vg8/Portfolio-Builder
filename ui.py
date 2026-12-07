@@ -5,6 +5,7 @@ name / type / currency / sector.
 """
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -279,12 +280,21 @@ def info_editor(tickers: list, key: str):
     being saved: types and sectors from Yahoo's lists, currencies Yahoo quotes."""
     if not tickers:
         return
+    import index_groups
+    import indices
+    import workspace as ws
+    wsdata = ws.load()
+    group_ids = {g["name"]: g["id"] for g in index_groups.all_groups(wsdata)}
     rows = []
     for t in tickers:
         eff, auto = cs.asset_info(t), cs.asset_info(t, auto_only=True)
         rows.append({"Ticker": t, "Name": eff["name"] or "", "Type": eff["type"],
                      "Currency": eff["currency"], "Country": eff["country"] or "", "Sector": eff["sector"],
                      "Industry": eff["industry"] or "",
+                     "Index (official)": indices.membership(t),
+                     "My index groups": [index_groups.name_of(g, wsdata)
+                                         for g, src in index_groups.groups_of(t, wsdata)
+                                         if src == "user"],
                      "Yahoo Finance says": " · ".join(
                          x for x in (auto["type"], auto["currency"], auto["sector"]) if x)
                      or "—"})
@@ -297,7 +307,7 @@ def info_editor(tickers: list, key: str):
              "leave the cell. Off: changes are saved only with 💾 Save changes.")
     edited = edit_df(
         src, width="stretch", key=f"info_editor_{key}_{revision}_{hash(tuple(tickers))}", hide_index=True,
-        num_rows="fixed", disabled=["Ticker", "Yahoo Finance says"],
+        num_rows="fixed", disabled=["Ticker", "Index (official)", "Yahoo Finance says"],
         column_config=autofit_columns(src, index=False, config={
             "Ticker": st.column_config.TextColumn("Ticker", disabled=True),
             "Name": st.column_config.TextColumn("Name"),
@@ -307,10 +317,24 @@ def info_editor(tickers: list, key: str):
                 help="Currencies quoted by Yahoo Finance (GBp = pence)."),
             "Sector": st.column_config.SelectboxColumn(
                 "Sector", options=cs.YF_SECTORS, help="Yahoo Finance sectors (stocks)."),
+            "Index (official)": st.column_config.TextColumn(
+                "Index (official)", disabled=True,
+                help="Membership of the shipped indices (cannot be removed)."),
+            "My index groups": st.column_config.MultiselectColumn(
+                "My index groups", options=list(group_ids),
+                help="Your own index memberships (private): shipped indices or your "
+                     "groups (🏷️ Manage my index groups). Used by the Index filter and "
+                     "by the local CAPM benchmark."),
         }))
     edit_cols = ["Name", "Type", "Currency", "Country", "Sector", "Industry"]
+
+    def _groups(v):
+        return sorted(x for x in (list(v) if isinstance(v, (list, tuple, np.ndarray))
+                                  else []) if x)
     changed = not edited[edit_cols].fillna("").astype(str).equals(
-        src[edit_cols].fillna("").astype(str))
+        src[edit_cols].fillna("").astype(str)) or any(
+        _groups(a) != _groups(b) for a, b in zip(edited["My index groups"],
+                                                 src["My index groups"], strict=True))
     clicked = False if autosave else st.button("💾 Save changes", key=f"btn_save_info_{key}")
     if clicked or (autosave and changed):
         saved, notes, errors = [], [], []
@@ -333,9 +357,18 @@ def info_editor(tickers: list, key: str):
                     notes.append(msg)
                 # cleared or equal to Yahoo's value -> drop the override
                 upd[f] = "" if (not new or new == (auto[f] or "")) else new
+            new_groups = _groups(row["My index groups"])
+            if new_groups != _groups(src.at[i, "My index groups"]):
+                try:
+                    index_groups.set_members(tk, [group_ids[n] for n in new_groups
+                                                  if n in group_ids])
+                    saved.append(tk)
+                except ValueError as e:
+                    errors.append(f"{tk}: {e}")
             if upd:
                 cs.set_user_info(tk, **upd)
-                saved.append(tk)
+                if tk not in saved:
+                    saved.append(tk)
         st.session_state[f"info_msgs_{key}"] = (saved, notes, errors)
         st.session_state[f"info_rev_{key}"] = revision + 1
         st.rerun()
@@ -346,6 +379,41 @@ def info_editor(tickers: list, key: str):
         st.warning("Different from Yahoo Finance — " + n)
     for e in errors:
         st.error("Not saved — " + e)
+    index_groups_manager(key)
+
+
+def index_groups_manager(key: str):
+    """Create, rename, set the CAPM benchmark of, or delete my own index groups
+    (private to my workspace; in the backup)."""
+    import index_groups
+    with st.popover("🏷️ Manage my index groups"):
+        st.caption("Your own index groups (private). Assign instruments in the "
+                   "**My index groups** column. A group's benchmark is used by the local "
+                   "CAPM for its members; leave it empty to choose per asset.")
+        mine = index_groups.custom_groups()
+        opts = ["", *mine]
+        gid = st.selectbox("Group", opts, key=f"grp_sel_{key}",
+                           format_func=lambda g: "➕ New group" if not g else mine[g]["name"])
+        cur = mine.get(gid, {}) if gid else {}
+        c1, c2 = st.columns(2)
+        name = c1.text_input("Name", value=cur.get("name", ""), key=f"grp_name_{key}_{gid}")
+        bench = c2.text_input("Benchmark (optional)", value=cur.get("benchmark", ""),
+                              key=f"grp_bench_{key}_{gid}",
+                              help="A public Yahoo ticker, e.g. an accumulating index ETF.")
+        b1, b2 = st.columns(2)
+        if b1.button("💾 Save group", key=f"grp_save_{key}"):
+            try:
+                index_groups.save_group(name, bench, gid or None)
+                st.session_state[f"info_rev_{key}"] = st.session_state.get(
+                    f"info_rev_{key}", 0) + 1
+                st.rerun()
+            except ValueError as e:
+                st.error(str(e))
+        if gid and b2.button("🗑️ Delete group", key=f"grp_del_{key}"):
+            index_groups.delete_group(gid)
+            st.session_state.pop(f"grp_sel_{key}", None)
+            st.session_state[f"info_rev_{key}"] = st.session_state.get(f"info_rev_{key}", 0) + 1
+            st.rerun()
 
 
 CHART_POINTS = 1500

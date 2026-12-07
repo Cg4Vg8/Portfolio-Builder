@@ -1,14 +1,36 @@
 """Lightweight CAPM defaults and saved-settings validation; no network or solver."""
-from indices import GLOBAL_BENCHMARK as GLOBAL, LOCAL_BENCHMARKS as LOCAL
+from indices import GLOBAL_BENCHMARK as GLOBAL, LOCAL_BENCHMARKS as LOCAL, LOCAL_BY_ID  # noqa: F401
 import math
 SAMPLE = "Historical sample"
 LEDOIT_WOLF = "Ledoit–Wolf"
+
+def local_key(group_id: str) -> str:
+    """Settings key of the local benchmark of a shipped index (stable id)."""
+    return f'mk_capm_local_{group_id}'
+
+
+# Earlier versions stored the local benchmarks by position (mk_capm_local_0..3,
+# in the order S&P 100, DAX 40, FTSE MIB, FTSE 100): read as the stable ids.
+LEGACY_LOCAL_KEYS = {f'mk_capm_local_{i}': local_key(g)
+                     for i, g in enumerate(('sp100', 'dax40', 'ftsemib', 'ftse100'))}
+
+
+def migrate_settings(s):
+    """Rename legacy positional CAPM keys in place (a new key already present
+    wins); returns `s`. Used by saved portfolios, backups and the session."""
+    if isinstance(s, dict):
+        for old, new in LEGACY_LOCAL_KEYS.items():
+            if old in s:
+                v = s.pop(old)
+                s.setdefault(new, v)
+    return s
+
 
 DEFAULTS = {'mk_estimator': 'Historical', 'mk_capm_mode': 'Global',
             'mk_capm_global': GLOBAL, 'mk_capm_years': 5,
             'mk_capm_frequency': 'Weekly', 'mk_capm_premium_mode': 'Historical',
             'mk_cov_estimator': SAMPLE, 'mk_capm_beta_adjusted': False,
-            'mk_capm_beta_shrinkage': 100/3, 'mk_capm_alpha': 50.0, 'mk_capm_compare': False, **{f'mk_capm_local_{i}': t for i,t in enumerate(LOCAL.values())}}
+            'mk_capm_beta_shrinkage': 100/3, 'mk_capm_alpha': 50.0, 'mk_capm_compare': False, **{local_key(g): t for g, t in LOCAL_BY_ID.items()}}
 KEYS = tuple(DEFAULTS) + ('mk_capm_mapping', 'mk_capm_premiums')
 FREQUENCIES = {'Daily': 252, 'Weekly': 52, 'Monthly': 12}
 
@@ -18,6 +40,7 @@ def _in_range(v, low, high):
 
 
 def validate_settings(s, valid_ticker):
+    migrate_settings(s)
     for k in DEFAULTS:
         if k not in s:
             continue

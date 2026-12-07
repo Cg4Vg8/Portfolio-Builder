@@ -170,8 +170,9 @@ def test_no_single_group_selector_and_empty_filters_in_any_tab(app):
         cs.get_data(t)
     for tab in ("Catalog", "Cache", "Watchlists", "Markowitz"):
         open_tab(app, tab)
-        assert not [s for s in app.selectbox
-                    if "group" in s.label.lower() or s.label in ("Index", "Market group")]
+        # (the "Manage my index groups" editor picks a group to edit: not a filter)
+        assert not [s for s in app.selectbox if not str(s.key).startswith("grp_sel_")
+                    and ("group" in s.label.lower() or s.label in ("Index", "Market group"))]
         assert not [b for b in app.button if "entire index" in b.label.lower()
                     or b.label == "Use group"]
         # filters empty, except Markowitz Coverage (default 5-10 years by design)

@@ -74,3 +74,30 @@ expansion). OS locks coordinate one filesystem, not several hosts. The read
 guards isolate local operations from partial restores, not every separate UI
 request or a concurrent public market update. The BL form with live data was not
 exercised on a mobile browser (only the layout).
+
+## 2026-12-08 — dependencies, logging, storage check, Local CAPM, index groups, exports
+
+Checked locally (Windows, Python 3.13, `.venv-local`):
+
+- `pip check`: no broken requirements with `pyarrow==24.0.0`; the 13 seed
+  Parquet files read with it.
+- Full pytest suite (fake Yahoo, no network): 688 passed (654 before; 34 new
+  tests). ruff: no new finding compared with ed2936a.
+- New tests: `tests/test_local_capm_groups.py` (resolver priorities, MIBA.MI
+  self-assignment end to end in the Markowitz tab with beta = 1, conflicts,
+  custom groups, registry, legacy key migration in saved portfolios / backups /
+  restore, private groups and memberships, backup round trip, exports without
+  Close fallback, Repair Adj Close, invalidation) and
+  `tests/test_logging_storage.py` (levels, single handler, UTC, redaction,
+  storage check with mismatch / rebuilt / corrupt / orphan / missing files,
+  content check in full mode, download counters, rate-limit line and UI status,
+  batch summary, workflow and manifest hygiene).
+- Startup and live download measurements: ARCHITECTURE.md § 6 (2026-12-08).
+
+Found and fixed during validation: the stored digest hashes the frame before it
+is written, so recomputing it from the Parquet file differs for series written
+with another index resolution (10 of 13 seed files): the full check now compares
+the content (columns, last close) and reports the digest only when reproducible.
+
+Decision kept: labels and index memberships are edited only after loading (the
+earlier "edit before loading" editors stay removed, as requested).

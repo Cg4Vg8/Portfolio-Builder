@@ -319,22 +319,28 @@ def _read_json(path: Path, fresh: bool = False) -> dict:
 
 
 # --- the personal workspace file ----------------------------------------------------------
+_KEYS = ("assets", "labels", "groups", "members")
+
+
 def _path() -> Path:
     return folder() / WORKSPACE
 
 
 @consistent_read
 def load(fresh: bool = False) -> dict:
-    """{"assets": {ticker: prefs}, "labels": {ticker: {field: value}}} (read only)."""
+    """{"assets": {ticker: prefs}, "labels": {ticker: {field: value}},
+    "groups": {group id: {"name", "benchmark"}}, "members": {ticker: [group ids]}}
+    (read only). groups: my own index groups; members: my index memberships
+    (to my groups or to shipped indices), private to this workspace."""
     d = _read_json(_path(), fresh)
-    return {"assets": d.get("assets") or {}, "labels": d.get("labels") or {}}
+    return {k: d.get(k) or {} for k in _KEYS}
 
 
 def _update(fn):
     p = _path()
     with user_lock():
         d = load(fresh=True)
-        d = {"assets": dict(d["assets"]), "labels": dict(d["labels"])}
+        d = {k: dict(d[k]) for k in _KEYS}
         fn(d)
         d["version"] = 1
         d["modified"] = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")

@@ -7,7 +7,15 @@ tab_readme), imported and
 run only while its tab is open. Opening the app reads nothing from the
 network.
 """
+import time
+
+_RUN_T0 = time.perf_counter()
 import streamlit as st
+
+import app_logging as al
+
+_LOG = al.get("app")
+_IMPORT_S = time.perf_counter() - _RUN_T0
 
 ABOUT = """
 # 📘 Portfolio Optimizer
@@ -49,42 +57,46 @@ def _housekeeping():
     """Once an hour per server process (no network): folders of anonymous
     sessions older than workspace.ANON_TTL_DAYS are deleted; CSV imports left
     by older versions in the shared cache/ become private (users/local); a
-    single-user install (OHLCV_USER_SPACE) keeps the histories it had."""
+    single-user install (OHLCV_USER_SPACE) keeps the histories it had; the
+    storage check of the core series goes to the server log (Manage app →
+    logs; never shown in the app): one INFO summary, details at DEBUG."""
+    import logging
+
     import cache_store
     import workspace
-    workspace.prune_anonymous()
-    cache_store.migrate_legacy_imports()
-    cache_store.adopt_legacy_cache()
-    _log_storage(cache_store)
+    timings = {}
+    with al.Timer() as t:
+        pruned = workspace.prune_anonymous()
+    timings["anon_cleanup_ms"] = t.s * 1000
+    with al.Timer() as t:
+        moved = cache_store.migrate_legacy_imports()
+        adopted = cache_store.adopt_legacy_cache()
+    timings["migrations_ms"] = t.s * 1000
+    if moved or adopted:
+        al.event(_LOG, logging.INFO, "storage.recovery", legacy_imports_moved=moved,
+                 legacy_histories_adopted=adopted)
+    al.event(_LOG, logging.INFO, "app.start", commit=cache_store.running_commit())
+    report = cache_store.log_storage_check()
+    al.event(_LOG, logging.DEBUG, "app.housekeeping",
+             anonymous_pruned=pruned if isinstance(pruned, int) else "-",
+             storage_ms=round((report or {}).get("duration_s", 0) * 1000, 1),
+             **{k: round(v, 1) for k, v in timings.items()})
     return True
-
-
-def _log_storage(cache_store):
-    """Storage diagnostics in the server log (Manage app → logs): which file
-    of each core series is read and its last date. Never shown in the app."""
-    import logging
-    import sys
-    log = logging.getLogger("portfolio_builder.storage")
-    if not log.handlers:
-        h = logging.StreamHandler(sys.stderr)
-        h.setFormatter(logging.Formatter("%(asctime)s storage: %(message)s"))
-        log.addHandler(h)
-        log.setLevel(logging.INFO)
-        log.propagate = False
-    try:
-        for line in cache_store.storage_report():
-            (log.warning if "MISMATCH" in line else log.info)(line)
-    except Exception as e:                                           # noqa: BLE001
-        log.warning("report failed: %s", e)
 
 
 st.set_page_config(page_title="Portfolio Optimizer", page_icon="📊",
                    menu_items={"About": ABOUT})
-_housekeeping()
+_T = {"imports_ms": _IMPORT_S * 1000}
+with al.Timer() as _t:
+    _housekeeping()
+_T["housekeeping_ms"] = _t.s * 1000
 _keep_widget_state()
 import backup
 
-backup.recover()                         # a restore interrupted by a crash: rolled back
+with al.Timer() as _t:
+    if backup.recover():                 # a restore interrupted by a crash: rolled back
+        al.event(_LOG, al.logging.WARNING, "backup.recovered")
+_T["backup_recover_ms"] = _t.s * 1000
 import cache_store as cs
 
 for _old, _new in cs.migrate_core_imports().items():   # an import named like a new core series
@@ -105,6 +117,7 @@ st.write(
     "portfolio for the risk-free rate."
 )
 
+_T["setup_ms"] = (time.perf_counter() - _RUN_T0) * 1000
 _goto = st.session_state.pop("_goto_tab", None)          # e.g. after "Load" in Saved portfolios
 if _goto in TAB_LABELS:
     st.session_state["main_tab"] = _goto
@@ -139,3 +152,10 @@ elif tabs[6].open:
     with tabs[6]:
         import tab_readme
         tab_readme.render()
+
+_T["total_ms"] = (time.perf_counter() - _RUN_T0) * 1000
+_T["tab_ms"] = _T["total_ms"] - _T["setup_ms"]
+_first = not st.session_state.get("_app_ran")
+st.session_state["_app_ran"] = True
+al.event(_LOG, al.logging.DEBUG, "app.run", first=_first, tab=str(st.session_state.get("main_tab", ""))[:30]
+         .encode("ascii", "ignore").decode().strip(), **{k: round(v, 1) for k, v in _T.items()})

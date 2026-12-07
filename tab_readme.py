@@ -44,7 +44,9 @@ PORTFOLIO OPTIMIZER
 │   │   ├── 🔄 Update selected · 📜 Download full history · 📏 Extend history
 │   │   ├── 🗑️ Remove from my cache · ⭐ Add to watchlist
 │   │   ├── Enable / disable auto update
-│   │   └── ⬇️ Export data / update options (built on request)
+│   │   ├── ⬇️ Download Close · Adj Close · OHLCV + Adj + Div (wide CSV or ZIP)
+│   │   ├── 🛠️ Fetch / repair Adj Close
+│   │   └── ⚙️ Update options
 │   ├── Market data updates: last run, outcome per asset
 │   ├── 💾 Workspace Backup & Restore (JSON configuration · ZIP with my data)
 │   └── 🧨 Clear my cache (core data protected)
@@ -347,16 +349,25 @@ matter**. Names are case-insensitive:
   - **🗑️ Remove from my cache** — the instrument leaves *your* cache; the public
     history is deleted from the server only when no other user has it in theirs;
     your CSV imports are deleted. Core data cannot be removed.
-  - **⭐ Add to watchlist**, **Enable / Disable auto update**, **⬇️ Export data**
-    (one CSV, a ZIP with one CSV each, or a single CSV; built when you press
-    *Prepare export*).
+  - **⭐ Add to watchlist**, **Enable / Disable auto update**.
+  - **⬇️ Download Close / Adj Close / OHLCV + Adj + Div** — the file is built when
+    you press the button: a wide CSV (Date + one column per ticker) or a ZIP with
+    one CSV each (OHLCV + Adj + Div: always one CSV each). Adj Close is never
+    replaced by Close: tickers without a stored Adj Close are left out and listed.
+    A prepared file disappears when the selection, the format or the data change.
+  - **🛠️ Fetch / repair Adj Close** — downloads Adj Close & Dividends from Yahoo
+    for the selected histories that lack them; CSV imports are never touched;
+    exchange and risk-free rates have no adjusted series (not applicable).
 - **✏️ My labels: name, type, currency, country, sector and industry** (expander below the table, for the
   rows shown by the filters; save with *💾 Save changes*, or tick *Save
   automatically*, off by default): your values override Yahoo's and are kept when the
   ticker is updated and are private to you; clear a cell to go back to Yahoo's value. Use it e.g. to give
   `^892400-USD-STRD` a name, or to set the currency of an imported fund (needed for
   the currency conversion). Only labels: the ticker does not change, so the history
-  keeps updating from Yahoo.
+  keeps updating from Yahoo. **My index groups**: your own memberships (shipped
+  indices or your groups, created in *🏷️ Manage my index groups* with an optional
+  CAPM benchmark); shown as "(mine)" in the Index column and filter; official
+  membership (*Index (official)*) cannot be removed. Private, in the backup.
 - Name, type, currency and sector are downloaded from Yahoo with the history
   (sector and industry for stocks); **Update** downloads them again. Labels are
   set after loading, never before: in the Catalog tab below the summary of a
@@ -416,7 +427,7 @@ data stay in one folder across sessions. No paid storage is used.
     st.subheader("📊 Markowitz optimization — how it works", anchor="readme-markowitz")
     st.markdown("""**Expected returns estimation.** Historical arithmetic mean remains the default.
 CAPM and Hybrid Historical–CAPM change only the expected-return vector. Covariance estimation is independently selectable (historical sample or Ledoit–Wolf); the solver is unchanged.
-Global benchmark (default IUSQ.DE, an ETF proxy for MSCI ACWI) or local benchmark proxies (SXR8.DE (S&P 500 proxy for the S&P 100 group), EXS1.DE, MIBA.MI, SXRW.DE) may be selected and customised. CAPM betas use adjusted prices converted to the analysis currency before matching price endpoints; the beta period and frequency are independently configurable. A manual annual arithmetic market premium is an assumption; historical premiums are estimated per benchmark from its own daily sample. Local premiums are in the same analysis currency and represent a multi-market heuristic. The hybrid combines the historical and CAPM estimates. No benchmark download is automatic; explicit fetch only. Model estimates are not guaranteed forecasts.""")
+Global benchmark (default IUSQ.DE, an ETF proxy for MSCI ACWI) or local benchmark proxies (SXR8.DE (S&P 500 proxy for the S&P 100 group), EXS1.DE, MIBA.MI, SXRW.DE) may be selected and customised. In Local mode each asset takes, in order: its manual override; itself if it is a configured benchmark (e.g. MIBA.MI: beta = 1); the benchmark of its index groups (shipped or yours; different benchmarks need a choice); otherwise a benchmark must be entered. A table shows each asset's benchmark and how it was assigned. CAPM betas use adjusted prices converted to the analysis currency before matching price endpoints; the beta period and frequency are independently configurable. A manual annual arithmetic market premium is an assumption; historical premiums are estimated per benchmark from its own daily sample. Local premiums are in the same analysis currency and represent a multi-market heuristic. The hybrid combines the historical and CAPM estimates. No benchmark download is automatic; explicit fetch only. Model estimates are not guaranteed forecasts.""")
     st.latex(r"\beta_i=\frac{\operatorname{Cov}(r_i,r_m)}{\operatorname{Var}(r_m)},\qquad \mu_i^{CAPM}=r_f+\beta_i ERP_m")
     st.latex(r"\mu_i^{hybrid}=(1-\alpha)\mu_i^{hist}+\alpha\mu_i^{CAPM}")
     st.markdown("**Optional shrinkage estimators (Markowitz).** Ledoit–Wolf estimates the daily covariance using denominator T, then shrinks toward a scaled identity and annualises once. Adjusted beta shrinks the raw beta toward one; the target weight defaults to one third when enabled. Both are off by default. See SHRINKAGE.md for assumptions and references.")

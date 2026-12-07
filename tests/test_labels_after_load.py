@@ -96,7 +96,7 @@ def _update_keeps_labels(ticker, labels):
 LABELS = {"Name": "My Apple", "Type": "Stock", "Currency": "USD", "Country": "WORLD",
           "Sector": "Technology", "Industry": "Devices"}
 COLUMNS = ["Ticker", "Name", "Type", "Currency", "Country", "Sector", "Industry",
-           "Yahoo Finance says"]
+           "Index (official)", "My index groups", "Yahoo Finance says"]
 
 
 def _no_editor_before_loading(app):

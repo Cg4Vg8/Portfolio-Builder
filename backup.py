@@ -100,6 +100,7 @@ def export_config(state=None) -> dict:
     return {"schema": SCHEMA, "version": VERSION,
             "created": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
             "assets": w["assets"], "labels": w["labels"],
+            "groups": w.get("groups", {}), "members": w.get("members", {}),
             "watchlists": [{k: v for k, v in wl.load(n).items()} for n in wl.names()],
             "portfolios": pf, "settings": _settings(state or {}),
             "imported": cs.private_tickers()}
@@ -188,7 +189,8 @@ def _check_config(c) -> dict:
     if not isinstance(c.get("version"), int) or isinstance(c["version"], bool) \
             or c["version"] > VERSION:
         raise ValueError("made by a newer version of the app")
-    for k, typ in (("assets", dict), ("labels", dict), ("watchlists", list),
+    for k, typ in (("assets", dict), ("labels", dict), ("groups", dict), ("members", dict),
+                   ("watchlists", list),
                    ("portfolios", list), ("settings", dict), ("imported", list)):
         if not isinstance(c.get(k, typ()), typ):
             raise ValueError(f"'{k}' has the wrong type")
@@ -208,6 +210,8 @@ def _check_config(c) -> dict:
                 any(f not in cs.INFO_FIELDS or not isinstance(v, str) or len(v) > 200
                     for f, v in lab.items()):
             raise ValueError(f"invalid labels for {t!r}")
+    import index_groups
+    index_groups.check_backup(c.get("groups", {}), c.get("members", {}), cs.is_valid_ticker)
     for w in c.get("watchlists", []):
         if not (isinstance(w, dict) and isinstance(w.get("name"), str)
                 and isinstance(w.get("tickers"), list)):
@@ -447,7 +451,28 @@ def _apply(cfg, frames, portfolios, replace) -> dict:
         for t, lab in labels.items():
             if replace or not d["labels"].get(t):
                 d["labels"][t] = {k: v for k, v in lab.items() if v}
-    if assets or labels:
+        # my index groups: a group of the backup with the id or name of one of
+        # mine is kept as mine (replace: the backup's wins)
+        names = {v.get("name", "").casefold(): k for k, v in d["groups"].items()}
+        ids = {}
+        for k, v in groups.items():
+            mine = k if k in d["groups"] else names.get(v["name"].casefold())
+            if mine is not None and not replace:
+                ids[k] = mine
+                continue
+            key = mine or k
+            d["groups"][key] = {"name": v["name"], "benchmark": v.get("benchmark", "")}
+            ids[k] = key
+        for t, gids in members.items():
+            have = list(d["members"].get(t) or []) if not replace else []
+            for g in gids:
+                g = ids.get(g, g)
+                if g not in have:
+                    have.append(g)
+            if have:
+                d["members"][t] = have
+    groups, members = cfg.get("groups", {}), cfg.get("members", {})
+    if assets or labels or groups or members:
         ws._update(merge)
     existing = {n.casefold() for n in wl.names()}
     done = set()                                 # names restored by this backup
@@ -504,6 +529,8 @@ def apply_pending(state):
     s = state.pop(PENDING, None)
     if not s:
         return
+    import capm_settings
+    s = capm_settings.migrate_settings(dict(s))
     if any(k.startswith("mk_") for k in s):
         for k in list(state):
             if k in CAPM_KEYS or str(k).startswith(("mk_capm_erp_", "mk_capm_override_")):

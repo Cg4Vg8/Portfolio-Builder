@@ -4,6 +4,8 @@ Constituents of the indices shipped with the app (Yahoo symbols).
 Only core histories are shipped in seed/; the equity lists are catalog metadata.
 Lists as of December 2026. Individual equities are downloaded on demand.
 """
+from dataclasses import dataclass
+
 SP100 = [
     "AAPL", "ABBV", "ABT", "ACN", "ADBE", "AMAT", "AMD", "AMGN", "AMT", "AMZN",
     "ANET", "AVGO", "AXP", "BA", "BAC", "BKNG", "BLK", "BMY", "BNY", "BRK-B",
@@ -51,12 +53,58 @@ FTSE100 = [
     'SMIN.L', 'SPX.L', 'SDLF.L', 'STJ.L', 'BBOX.L', 'WEIR.L', 'WTB.L',
     'WPP.L',
 ]
-INDICES = {"S&P 100": SP100, "DAX 40": DAX40, "FTSE MIB": FTSEMIB40,
-           "FTSE 100": FTSE100}
+# --- the index registry ------------------------------------------------------------------
+# One entry per shipped index, under a stable id (settings, saved portfolios and
+# backups store the id, never a position or a display name). Everything else in
+# this module (INDICES, LOCAL_BENCHMARKS, BENCHMARK_MARKETS, core_tickers) is
+# derived from it. To add an index: add its constituents and one IndexDef.
+
+
+@dataclass(frozen=True)
+class IndexDef:
+    id: str                       # stable key: never renamed
+    name: str                     # display name (may change: aliases keep old ones)
+    constituents: tuple
+    region: str
+    benchmark: str                # default local CAPM benchmark (tradable proxy)
+    benchmark_name: str
+    benchmark_currency: str
+    exposure: str                 # geography of the benchmark's exposure
+    policy: str = "Accumulating"  # distribution policy of the benchmark listing
+    alternative: str = ""         # the index level on Yahoo (price index, not used for beta)
+    aliases: tuple = ()           # earlier display names
+    core: bool = True             # benchmark history shipped in seed/ and updated
+
+
+@dataclass(frozen=True)
+class BenchmarkDef:
+    ticker: str
+    name: str
+    currency: str
+    exposure: str
+    policy: str = "Accumulating"
+
+
+GLOBAL = BenchmarkDef("IUSQ.DE", "iShares MSCI ACWI UCITS ETF (Acc)", "EUR", "WORLD")
+
+REGISTRY = {d.id: d for d in (
+    IndexDef("sp100", "S&P 100", tuple(SP100), "United States", "SXR8.DE",
+             "iShares Core S&P 500 UCITS ETF (Acc)", "EUR", "United States",
+             alternative="^OEX"),
+    IndexDef("dax40", "DAX 40", tuple(DAX40), "Germany", "EXS1.DE",
+             "iShares Core DAX UCITS ETF (DE)", "EUR", "Germany", alternative="^GDAXI"),
+    IndexDef("ftsemib", "FTSE MIB", tuple(FTSEMIB40), "Italy", "MIBA.MI",
+             "iShares FTSE MIB UCITS ETF EUR (Acc)", "EUR", "Italy",
+             alternative="FTSEMIB.MI", aliases=("FTSE MIB 40",)),
+    IndexDef("ftse100", "FTSE 100", tuple(FTSE100), "United Kingdom", "SXRW.DE",
+             "iShares Core FTSE 100 UCITS ETF (Acc)", "EUR", "United Kingdom",
+             alternative="^FTSE", aliases=("FTSE 100 (top 50)", "FTSE 100 Top 50")),
+)}
+
+INDICES = {d.name: list(d.constituents) for d in REGISTRY.values()}
 # group names used by earlier versions (session filters, selections): read as the
 # current name
-LEGACY_GROUPS = {"FTSE 100 (top 50)": "FTSE 100", "FTSE 100 Top 50": "FTSE 100",
-                 "FTSE MIB 40": "FTSE MIB"}
+LEGACY_GROUPS = {a: d.name for d in REGISTRY.values() for a in d.aliases}
 # exchange rates for the analysis currencies. One direction per pair: the inverse
 # (e.g. EURGBP = 1 / GBPEUR) and crosses through USD are derived by fx.resolve_rate.
 FX = ["EURUSD=X", "GBPUSD=X", "GBPEUR=X", "GBPCHF=X", "GBPJPY=X"]
@@ -64,21 +112,23 @@ FX = ["EURUSD=X", "GBPUSD=X", "GBPEUR=X", "GBPCHF=X", "GBPJPY=X"]
 # of England) for GBP
 RATES = ["ESTR", "^IRX", "SONIA"]
 # Tradable total-return proxy for MSCI ACWI (not the official index level).
-GLOBAL_BENCHMARK = "IUSQ.DE"
+GLOBAL_BENCHMARK = GLOBAL.ticker
 # Exposure geography and trading currency of the selected accumulating listings.
-BENCHMARK_MARKETS = {
-    "IUSQ.DE": ("WORLD", "EUR"), "SXR8.DE": ("United States", "EUR"),
-    "EXS1.DE": ("Germany", "EUR"), "MIBA.MI": ("Italy", "EUR"),
-    "SXRW.DE": ("United Kingdom", "EUR"),
-}
-LOCAL_BENCHMARKS = {'S&P 100': 'SXR8.DE', 'DAX 40': 'EXS1.DE', 'FTSE MIB': 'MIBA.MI', 'FTSE 100': 'SXRW.DE'}
+BENCHMARK_MARKETS = {GLOBAL.ticker: (GLOBAL.exposure, GLOBAL.currency),
+                     **{d.benchmark: (d.exposure, d.benchmark_currency)
+                        for d in REGISTRY.values()}}
+# display name -> default local benchmark (kept for callers by name)
+LOCAL_BENCHMARKS = {d.name: d.benchmark for d in REGISTRY.values()}
+# stable id -> default local benchmark
+LOCAL_BY_ID = {d.id: d.benchmark for d in REGISTRY.values()}
 
 
 def core_tickers() -> list:
     """The core data shipped in seed/ and always updated: exchange rates and
     risk-free rates and the five default beta benchmark ETFs. Other stocks, ETFs and index levels are
     in the catalog or added as custom tickers, and downloaded on demand."""
-    return FX + RATES + [GLOBAL_BENCHMARK, *LOCAL_BENCHMARKS.values()]
+    return FX + RATES + [GLOBAL_BENCHMARK, *(d.benchmark for d in REGISTRY.values()
+                                             if d.core)]
 
 
 def catalog_tickers() -> list:
@@ -97,3 +147,17 @@ def group_name(name: str) -> str:
 def membership(ticker: str) -> str:
     """The shipped indices the ticker belongs to ("" for none)."""
     return ", ".join(name for name, tks in INDICES.items() if ticker in tks)
+
+
+def official_ids(ticker: str) -> list:
+    """Stable ids of the shipped indices the ticker belongs to."""
+    return [d.id for d in REGISTRY.values() if ticker in d.constituents]
+
+
+def id_of(name: str):
+    """The stable id of a shipped index from its id, display name or an
+    earlier name (None if unknown)."""
+    if name in REGISTRY:
+        return name
+    name = group_name(name)
+    return next((d.id for d in REGISTRY.values() if d.name == name), None)

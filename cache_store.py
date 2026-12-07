@@ -710,10 +710,14 @@ _COLUMN_READERS = {c: _column_reader(c) for c in PRICE_COLS}
 
 
 def save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
-    if meta.get("imported"):
-        with ws.user_lock(timeout=30):
-            return _save_cache(ticker, df, meta)
-    return _save_cache(ticker, df, meta)
+    t0 = time.perf_counter()
+    try:
+        if meta.get("imported"):
+            with ws.user_lock(timeout=30):
+                return _save_cache(ticker, df, meta)
+        return _save_cache(ticker, df, meta)
+    finally:
+        STATS["write_s"] = STATS.get("write_s", 0.0) + time.perf_counter() - t0
 
 
 def _save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
@@ -916,6 +920,173 @@ def storage_report(tickers=None) -> list:
     return out
 
 
+def _digest(df: pd.DataFrame) -> str:
+    return f"{int(pd.util.hash_pandas_object(df).sum()) & (2**64 - 1):016x}"
+
+
+def _original_meta(js: Path):
+    """(metadata dict or None, problem or None) as stored on disk: the JSON
+    file itself, never the metadata rebuilt from the Parquet file."""
+    if not js.exists():
+        return None, "metadata file missing"
+    try:
+        raw = json.loads(js.read_text(encoding="utf-8"))
+    except Exception as e:                                           # noqa: BLE001
+        return None, f"metadata unreadable ({type(e).__name__})"
+    if not isinstance(raw, dict):
+        return None, "metadata is not an object"
+    return raw, None
+
+
+def storage_check(tickers=None, full: bool = False, now=None) -> dict:
+    """Integrity of the public core series (no network, no personal data).
+
+    Routine (cheap) checks, per series: the Parquet footer and date index are
+    readable; dates are unique and increasing; the ORIGINAL JSON metadata on
+    disk (not the copy the app rebuilds from the Parquet file when it is
+    missing or inconsistent) is readable and agrees with the Parquet file on
+    first/last date and row count; the layer read (seed/ or the shared cache/)
+    and the other copies; data older than expected by more than a week (the
+    exchange calendar, weekends and central-bank publication lags are already
+    in expected_last_session). `full`: the stored digest is recomputed from the
+    whole file (expensive: explicit diagnostics only).
+
+    Returns {"commit", "seed", "core", "available", "missing", "mismatch",
+    "orphans", "corrupt", "rebuilt", "states", "stale", "duration_s",
+    "series": [per-series dict]} — lists hold tickers or public file names."""
+    import indices
+    t0 = time.perf_counter()
+    seed = ("off" if os.environ.get("OHLCV_NO_SEED") == "1"
+            else "on" if _seed_dir() is not None else "missing")
+    shared_pq = _stems(CACHE_DIR, ("parquet",))
+    shared_js = {x for x in _stems(CACHE_DIR, ("json",)) if not x.endswith(".state")}
+    states = {x[:-len(".state")] for x in _stems(CACHE_DIR, ("json",)) if x.endswith(".state")}
+    orphans = sorted(f"cache/{x}.json" for x in shared_js - shared_pq)
+    d = _seed_dir()
+    if d is not None:
+        seed_pq, seed_js = _stems(d, ("parquet",)), _stems(d, ("json",))
+        orphans += sorted(f"seed/{x}.json" for x in seed_js - seed_pq
+                          if not x.startswith("_"))           # _update_status.json
+    out = {"commit": running_commit(), "seed": seed, "missing": [], "mismatch": [],
+           "corrupt": [], "rebuilt": [], "stale": [], "orphans": orphans,
+           "states": len(states), "series": []}
+    wanted = list(tickers or sorted(set(indices.core_tickers()) | set(CB_SERIES)))
+    for t in wanted:
+        layer, pq, js = _resolve(t)
+        row = {"ticker": t, "layer": layer}
+        out["series"].append(row)
+        if layer is None:
+            out["missing"].append(t)
+            continue
+        row.update(parquet=f"{pq.parent.name}/{pq.name}", json=f"{js.parent.name}/{js.name}",
+                   layers="+".join(sorted(_layer_candidates(t))),
+                   state=file_stem(t) in states)
+        problems = []
+        try:
+            rows, _cols = _memo_read(pq, _pq_summary, "column")
+            idx = _memo_read(pq, _read_index, "column").index
+        except Exception as e:                                       # noqa: BLE001
+            row["problems"] = [f"parquet unreadable ({type(e).__name__})"]
+            out["corrupt"].append(t)
+            continue
+        first = str(idx.min().date()) if len(idx) else None
+        last = str(idx.max().date()) if len(idx) else None
+        row.update(rows=rows, first=first, last=last)
+        if not idx.is_unique or not idx.is_monotonic_increasing:
+            problems.append("duplicate or unordered dates")
+            out["corrupt"].append(t)
+        raw, why = _original_meta(js)
+        if why:
+            problems.append(why)
+            (out["corrupt"] if "unreadable" in why or "object" in why
+             else out["mismatch"]).append(t)
+        else:
+            diff = [k for k, v in (("from", first), ("to", last), ("rows", rows))
+                    if k in raw and raw.get(k) != v]
+            if not raw.get("to"):
+                diff.append("to missing")
+            if diff:
+                problems.append("metadata disagrees with the parquet file: " + ", ".join(diff))
+                out["mismatch"].append(t)
+            row.update(digest=raw.get("digest"), saved=raw.get("saved"))
+        if _layer_meta(pq, js).get("meta_rebuilt"):
+            out["rebuilt"].append(t)
+        if full and raw:
+            # The stored digest hashes the frame in memory before it was written;
+            # dtypes may change in the Parquet round trip (index resolution,
+            # integer Volume), so it is only compared when reproducible. The
+            # content itself is checked against the metadata: columns, last close.
+            try:
+                df = pd.read_parquet(pq)
+                cands = {_digest(df), _digest(df.astype("float64"))}
+                if raw.get("digest") and raw["digest"] not in cands:
+                    row["notes"] = ["digest not reproducible from the file (dtypes)"]
+                if raw.get("columns") and list(df.columns) != list(raw["columns"]):
+                    problems.append("columns differ from the metadata")
+                    out["mismatch"].append(t)
+                lc = raw.get("last_close")
+                if lc is not None and len(df) and not np.isclose(
+                        float(df["Close"].iloc[-1]), float(lc), rtol=1e-9, atol=0):
+                    problems.append("last close differs from the metadata")
+                    out["mismatch"].append(t)
+            except Exception as e:                                   # noqa: BLE001
+                problems.append(f"parquet unreadable ({type(e).__name__})")
+                out["corrupt"].append(t)
+        if last is not None:
+            try:
+                expected = expected_last_session(t, now)
+                if pd.Timestamp(last) < expected - pd.Timedelta(days=7):
+                    out["stale"].append(t)
+                    problems.append(f"last date {last}, expected {expected.date()}")
+            except Exception as e:                                   # noqa: BLE001
+                problems.append(f"freshness not checked ({type(e).__name__})")
+        row["problems"] = problems
+    for k in ("mismatch", "corrupt"):
+        out[k] = list(dict.fromkeys(out[k]))
+    out["core"] = len(wanted)
+    out["available"] = len(wanted) - len(out["missing"])
+    out["duration_s"] = time.perf_counter() - t0
+    return out
+
+
+def log_storage_check(report: dict | None = None):
+    """The storage check in the server log: one INFO summary; per series at
+    DEBUG; problems at WARNING (missing, inconsistent, orphan, stale,
+    rebuilt metadata) or ERROR (corrupt or unreadable)."""
+    import app_logging as al
+    log = al.get("storage")
+    try:
+        r = report or storage_check()
+    except Exception:
+        log.exception("storage.check failed")
+        return None
+    status = ("ERROR" if r["corrupt"] else
+              "WARNING" if (r["missing"] or r["mismatch"] or r["orphans"] or r["rebuilt"]
+                            or r["stale"]) else "OK")
+    al.event(log, logging.INFO, "storage.summary", commit=r["commit"], status=status,
+             seed=r["seed"], core=r["core"], available=r["available"],
+             missing=len(r["missing"]), mismatch=len(r["mismatch"]),
+             orphans=len(r["orphans"]), corrupt=len(r["corrupt"]),
+             rebuilt=len(r["rebuilt"]), stale=len(r["stale"]), states=r["states"],
+             duration_ms=round(r["duration_s"] * 1000, 1))
+    for row in r["series"]:
+        al.event(log, logging.DEBUG, "storage.series", ticker=row["ticker"],
+                 layer=row.get("layer"), parquet=row.get("parquet"), json=row.get("json"),
+                 first=row.get("first"), last=row.get("last"), rows=row.get("rows"),
+                 digest=row.get("digest"), saved=row.get("saved"), layers=row.get("layers"))
+        for p in row.get("problems") or []:
+            lvl = logging.ERROR if row["ticker"] in r["corrupt"] else logging.WARNING
+            al.event(log, lvl, "storage.problem", ticker=row["ticker"], problem=p)
+    if r["missing"]:
+        al.event(log, logging.WARNING, "storage.missing", tickers=",".join(r["missing"]))
+    for o in r["orphans"]:
+        al.event(log, logging.WARNING, "storage.orphan", file=o)
+    if r["rebuilt"]:
+        al.event(log, logging.WARNING, "storage.rebuilt_metadata",
+                 tickers=",".join(r["rebuilt"]))
+    return r
+
+
 def adopt_legacy_cache(app_dir: Path | None = None) -> int:
     """Single-user install upgraded from a version without private spaces
     (OHLCV_USER_SPACE set, no workspace.json yet): the histories already in the
@@ -1078,12 +1249,40 @@ _YAHOO = {"last": 0.0, "info_off_until": 0.0}
 _sleep = time.sleep
 _clock = time.monotonic
 
+# Download diagnostics: counters of one batch (reset by stats_reset), read by
+# the Download tab for the download.timing log line. Never holds data.
+STATS = {}
+_LOG_DL = logging.getLogger("portfolio_builder.download")   # handler: app_logging
+_STATUS_HOOK = [None]          # callable(text) shown in the UI while waiting
+
+
+def stats_reset():
+    STATS.clear()
+    STATS.update(yahoo_calls=0, gate_wait_s=0.0, history_s=0.0, info_s=0.0,
+                 write_s=0.0, rate_limits=0, retries=0, retry_wait_s=0.0)
+
+
+stats_reset()
+
+
+def set_status_hook(fn=None):
+    """A callable(text) told what the download is waiting for (None: off)."""
+    _STATUS_HOOK[0] = fn
+
+
+def _status(text: str):
+    if _STATUS_HOOK[0] is not None:
+        with contextlib.suppress(Exception):
+            _STATUS_HOOK[0](text)
+
 
 def _yahoo_gate():
     interval = YAHOO_SLOW_INTERVAL if _info_paused() else YAHOO_MIN_INTERVAL
     wait = _YAHOO["last"] + interval - _clock()
     if wait > 0:
         _sleep(wait)
+        STATS["gate_wait_s"] = STATS.get("gate_wait_s", 0.0) + wait
+    STATS["yahoo_calls"] = STATS.get("yahoo_calls", 0) + 1
     _YAHOO["last"] = _clock()
 
 
@@ -1169,6 +1368,7 @@ def download(ticker: str, start=None, now=None, extras: bool = False,
         catcher = _ErrorCatcher()
         yf_logger.addHandler(catcher)
         _yahoo_gate()
+        t_call = time.perf_counter()
         try:
             if start is not None:
                 raw = yf.download(ticker, start=pd.Timestamp(start).strftime("%Y-%m-%d"),
@@ -1180,6 +1380,7 @@ def download(ticker: str, start=None, now=None, extras: bool = False,
             catcher.messages.append(f"{type(e).__name__}: {e}")
         finally:
             yf_logger.removeHandler(catcher)
+            STATS["history_s"] = STATS.get("history_s", 0.0) + time.perf_counter() - t_call
         if raw is not None and not raw.empty:
             break
         kind, detail = _classify_failure(catcher.messages)
@@ -1187,8 +1388,16 @@ def download(ticker: str, start=None, now=None, extras: bool = False,
                                               for m in catcher.messages):
             break
         _pause_info()                  # the optional info calls wait too
+        STATS["rate_limits"] = STATS.get("rate_limits", 0) + 1
         if attempt < len(RATE_LIMIT_WAITS):
-            _sleep(RATE_LIMIT_WAITS[attempt])
+            wait = RATE_LIMIT_WAITS[attempt]
+            _LOG_DL.warning("download.rate_limit ticker=%s attempt=%d wait_s=%.0f",
+                            ticker, attempt + 1, wait)
+            _status(f"Yahoo rate limit — waiting {wait:.0f} s before retrying {ticker} "
+                    f"({attempt + 1}/{len(RATE_LIMIT_WAITS)})")
+            STATS["retries"] = STATS.get("retries", 0) + 1
+            STATS["retry_wait_s"] = STATS.get("retry_wait_s", 0.0) + wait
+            _sleep(wait)
     cols = OHLCV_COLS + (EXTRA_COLS if extras else [])
     if raw is None or raw.empty:
         kind, detail = _classify_failure(catcher.messages)
@@ -1223,6 +1432,15 @@ def fetch_info(ticker: str) -> dict:
     out = {}
     if _info_paused():                 # Yahoo is rate limiting: guessed from the symbol,
         return out                     # asked again on the next update
+    t_info = time.perf_counter()
+    try:
+        return _fetch_info(ticker)
+    finally:
+        STATS["info_s"] = STATS.get("info_s", 0.0) + time.perf_counter() - t_info
+
+
+def _fetch_info(ticker: str) -> dict:
+    out = {}
     try:
         _yahoo_gate()
         info = yf.Ticker(ticker).info or {}
@@ -1392,8 +1610,14 @@ def get_data(ticker: str, force: bool = False, extras: bool = False, now=None,
     source is one of: "cache", "updated", "downloaded", "extended",
     "redownloaded" (Yahoo re-adjusted the history: split/dividend), "empty".
     """
+    t0 = time.perf_counter()
     with _fetch_lock(ticker):
         df, src = _get_data(ticker, force, extras, now, start, end, info_hint)
+    _LOG_DL.debug("download.ticker ticker=%s source=%s rows=%d duration_ms=%.0f%s",
+                  ticker, src, 0 if df is None else len(df),
+                  (time.perf_counter() - t0) * 1000,
+                  "" if df is not None and not df.empty
+                  else f" error={fetch_error(ticker)[0]}")
     if add and df is not None and not df.empty and not is_private(ticker) \
             and not _in_seed(ticker):
         import workspace as ws
@@ -1541,8 +1765,10 @@ def cache_overview(now=None) -> pd.DataFrame:
     """One row per history of MY cache (core data, my shared histories, my
     imports). Uses the stats stored in the metadata, so the data files are only
     read for caches that predate them."""
+    import index_groups
     import indices
     core = set(indices.core_tickers()) | seed_tickers()
+    wsdata = ws.load()
     rows = []
     for tk in cached_tickers():
         try:
@@ -1569,7 +1795,7 @@ def cache_overview(now=None) -> pd.DataFrame:
                 "Sector": ai["sector"] or "",
                 "Exchange": (meta.get("info") or {}).get("exchange") or "",
                 "Country": ai["country"] or "",
-                "Index": indices.membership(tk),
+                "Index": index_groups.label(tk, wsdata),
                 "Source": ("CSV import" if imported else
                            CB_SERIES.get(tk, "Yahoo")),
                 "Currency": ai["currency"] or "",

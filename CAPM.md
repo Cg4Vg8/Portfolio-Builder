@@ -26,8 +26,17 @@ CAPM=10.2%, hybrid=12.1%. Alpha endpoints recover the corresponding estimates.
   have fees, tracking error and trading-hours differences; it remains an ETF
   and is not automatically included in any user portfolio.
 - Local: SXR8.DE (S&P 500 proxy for the S&P 100 group), EXS1.DE (DAX), MIBA.MI (FTSE MIB), SXRW.DE (FTSE 100).
-  Editable per market group; a custom asset without unambiguous membership
-  must be assigned its benchmark explicitly. This is a multi-market heuristic,
+  Editable per market group (settings key `mk_capm_local_<id>`, stable ids
+  `sp100`, `dax40`, `ftsemib`, `ftse100`; the positional keys of earlier versions
+  are migrated in saved portfolios, backups and the session). One resolver
+  (`capm.resolve_benchmarks`) serves the tab and the engine, in this order:
+  1. a manual override of the asset; 2. the asset is itself a configured
+  benchmark (global, local, a custom group's or an override target) → itself,
+  beta = 1; 3. its index groups (shipped and my own): one distinct benchmark →
+  that one, different ones → an explicit choice among them, a group without a
+  benchmark → a message; 4. otherwise the asset must be assigned a benchmark
+  explicitly. The tab shows an Asset / Benchmark / Assignment table; overrides
+  are optional. This is a multi-market heuristic,
   not a single-market CAPM equilibrium. The market-group labels are the catalog
   groups, not claims about the issuer's domicile.
 - Beta window ends at the analysis end date, default five years. Daily,
