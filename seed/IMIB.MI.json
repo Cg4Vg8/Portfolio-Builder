@@ -6,13 +6,13 @@
   "exchange": "MIL"
  },
  "schema": 3,
- "last_checked": "2026-12-07 16:03:56",
+ "last_checked": "2026-12-07 21:00:37",
  "last_full_download": "2026-12-07 16:03:56",
  "full_download_reason": "new ticker",
- "rows": 4623,
+ "rows": 4624,
  "from": "2008-01-02",
- "to": "2026-12-04",
- "last_close": 30.325000762939453,
+ "to": "2026-12-07",
+ "last_close": 30.260000228881836,
  "columns": [
   "Open",
   "High",
@@ -22,6 +22,6 @@
   "Volume",
   "Dividends"
  ],
- "digest": "a90e069473e7a51d",
- "saved": "2026-12-07T15:03:56.515416Z"
+ "digest": "ef1e60c245cd7a92",
+ "saved": "2026-12-07T21:00:37.875954Z"
 }

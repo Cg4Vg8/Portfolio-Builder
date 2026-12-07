@@ -6,13 +6,13 @@
   "exchange": "LSE"
  },
  "schema": 3,
- "last_checked": "2026-12-07 16:03:57",
+ "last_checked": "2026-12-07 21:00:38",
  "last_full_download": "2026-12-07 16:03:57",
  "full_download_reason": "new ticker",
- "rows": 4529,
+ "rows": 4530,
  "from": "2009-01-02",
- "to": "2026-12-04",
- "last_close": 1072.4000244140625,
+ "to": "2026-12-07",
+ "last_close": 1072.199951171875,
  "columns": [
   "Open",
   "High",
@@ -22,6 +22,6 @@
   "Volume",
   "Dividends"
  ],
- "digest": "9af2d9b068b52439",
- "saved": "2026-12-07T15:03:57.764928Z"
+ "digest": "33c936c49e3c19f2",
+ "saved": "2026-12-07T21:00:38.094714Z"
 }
