@@ -125,6 +125,8 @@ def test_markowitz_starts_empty_and_groups_never_select(app, yahoo):
     app.multiselect(key="mk_uni_f_Index").set_value(["S&P 100", "FTSE MIB"]).run()
     assert app.session_state["mk_assets"] == []                          # filter only
     assert "mk_frontier" not in app.session_state                       # nothing computed
+    assert app.multiselect(key="mk_uni_f_Coverage").value == ["5-10 years"]
+    app.multiselect(key="mk_uni_f_Coverage").set_value([]).run()
     app.button(key="btn_mk_uni_all").click().run()
     assert set(app.session_state["mk_assets"]) == {"AAPL", "MSFT", "ENI.MI"}
     app.multiselect(key="mk_uni_f_Index").set_value(["FTSE MIB"]).run()  # selection kept
@@ -172,8 +174,10 @@ def test_no_single_group_selector_and_empty_filters_in_any_tab(app):
                     if "group" in s.label.lower() or s.label in ("Index", "Market group")]
         assert not [b for b in app.button if "entire index" in b.label.lower()
                     or b.label == "Use group"]
-        assert all(m.value == [] for m in app.multiselect
-                   if m.key and "_f" in m.key), tab                       # filters empty
+        # filters empty, except Markowitz Coverage (default 5-10 years by design)
+        expected = {"mk_uni_f_Coverage": ["5-10 years"]}
+        assert all(m.value == expected.get(m.key, []) for m in app.multiselect
+                   if m.key and "_f" in m.key), tab
     open_tab(app, "Catalog")
     assert [m.label for m in app.multiselect if m.key and m.key.startswith("cat_f_")] == [
         "Index", "Country", "Sector", "Currency", "Asset class", "Cache"]

@@ -59,7 +59,15 @@ def prepare_seed():
                 info = cs._read_meta_ro(ticker).get('info') or {}
                 if info.get('type') != 'ETF' or not info.get('currency') or not info.get('name'):
                     raise RuntimeError(f'{ticker}: incomplete ETF metadata')
+                country, currency = indices.BENCHMARK_MARKETS[ticker]
+                if info["currency"] != currency:
+                    raise RuntimeError(f'{ticker}: expected listing currency {currency}, got {info["currency"]}')
+                info = {**info, "country": country}
                 pq, js = cs._read_paths(ticker)
+                import json
+                metadata = json.loads(js.read_text())
+                metadata["info"] = info
+                js.write_text(json.dumps(metadata, indent=1))
                 if not (pq.is_file() and js.is_file()):
                     raise RuntimeError(f'{ticker}: missing Parquet/JSON pair')
                 staged.extend((pq, js))

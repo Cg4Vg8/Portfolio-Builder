@@ -102,12 +102,18 @@ def with_status(df: pd.DataFrame | None = None, start=None, end=None) -> pd.Data
             ai = cs.asset_info(t)
             rows.append({"Ticker": t, "Name": ai["name"] or "", "Type": ai["type"] or "",
                          "Index": "", "Sector": ai["sector"] or "",
-                         "Industry": ai["industry"] or "", "Country": "", "Exchange": "",
+                         "Industry": ai["industry"] or "", "Country": ai["country"] or "", "Exchange": "",
                          "Currency": ai["currency"] or "", "From": ""})
         cat = pd.concat([cat, pd.DataFrame(rows, columns=COLUMNS)], ignore_index=True)
     core = set(indices.core_tickers()) | cs.seed_tickers()
     shared = set(cs.shared_tickers())
     out = cat.copy()
+    # Private overrides affect filters only in the current workspace.
+    labels = ws.load().get("labels", {})
+    for field in ("Name", "Type", "Currency", "Country", "Sector", "Industry"):
+        overrides = {t: v[field.lower()] for t, v in labels.items() if v.get(field.lower())}
+        if overrides:
+            out[field] = out["Ticker"].map(overrides).fillna(out[field])
     out["Cache"] = [status_of(t, cached, shared, core, start, end) for t in out["Ticker"]]
     return out
 

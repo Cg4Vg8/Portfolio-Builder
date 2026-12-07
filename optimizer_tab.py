@@ -188,7 +188,7 @@ def _universe_block(titles: list, start, end, base: str) -> list:
         set_selection("mk_uni", ss.get("mk_assets", []))
     selected = pick(_universe_table(titles), "mk_uni", height=240,
                     filters=("Index", "Country", "Currency", "Sector", "Type", "Coverage",
-                             "Data"))
+                             "Data"), filter_defaults={"Coverage": ["5-10 years"]})
     ss["mk_assets"] = selected
     ss["_mk_uni_synced"] = list(selected)
     w1, w2 = st.columns([2, 1], vertical_alignment="bottom")
@@ -371,9 +371,11 @@ def _capm_block(selected, start, end):
         mode = st.radio("Market benchmark", ["Global", "Local"], key="mk_capm_mode", horizontal=True)
         g = capm.GLOBAL
         local = dict(capm.LOCAL)
+        if mode == "Local":
+            st.caption("The S&P 100 group uses an accumulating S&P 500 proxy (SXR8.DE).")
         overrides = {}
         if mode == "Global":
-            g = st.text_input("Global benchmark ticker (ACWI = MSCI ACWI ETF proxy)", value=capm.GLOBAL, key="mk_capm_global").strip().upper()
+            g = st.text_input("Global benchmark ticker (IUSQ.DE = accumulating MSCI ACWI ETF)", value=capm.GLOBAL, key="mk_capm_global").strip().upper()
         else:
             for i, (group, default) in enumerate(capm.LOCAL.items()):
                 if any(t in indices.INDICES[group] for t in selected):

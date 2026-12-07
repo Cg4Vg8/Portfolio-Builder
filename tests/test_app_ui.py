@@ -213,7 +213,7 @@ def test_manual_info_editor_in_download_and_cache_tabs(app):
     assert any("Set name, type, currency or sector by hand" in l for l in labels)
     open_tab(app, "Cache")
     labels = [e.label for e in app.expander]
-    assert any("My labels: name, type, currency and sector" in l for l in labels)
+    assert any("My labels: name, type, currency, country and sector" in l for l in labels)
     assert not app.exception
 
 

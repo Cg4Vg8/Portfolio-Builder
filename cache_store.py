@@ -2,7 +2,7 @@
 Local OHLCV cache for Yahoo Finance data.
 
 Storage, same file layout everywhere (<TICKER>.parquet + <TICKER>.json):
-  seed/                 core data shipped with the app, READ ONLY (13 series:
+  seed/                 core data shipped with the app, READ ONLY (17 series:
                         FX, risk-free rates, five benchmark ETFs; tools/build_seed.py)
   cache/                SHARED public histories downloaded from Yahoo / ECB / BoE:
                         one physical copy, whoever downloaded it
@@ -1374,7 +1374,7 @@ def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None,
 
 
 def get_data(ticker: str, force: bool = False, extras: bool = False, now=None,
-             start=None, end=None, add: bool = True, info_hint=None):
+             start=None, end=None, add: bool = True, info_hint=None, private_labels=None):
     """
     Return (df, source) and, when `add`, put the instrument in the current
     user's cache (workspace). `extras=True` also fetches Adj Close + Dividends
@@ -1394,6 +1394,8 @@ def get_data(ticker: str, force: bool = False, extras: bool = False, now=None,
     """
     with _fetch_lock(ticker):
         df, src = _get_data(ticker, force, extras, now, start, end, info_hint)
+    if private_labels and df is not None and not df.empty and ticker not in LAST_ERRORS:
+        set_user_info(ticker, **private_labels)
     if add and df is not None and not df.empty and not is_private(ticker) \
             and not _in_seed(ticker):
         import workspace as ws
@@ -1568,7 +1570,7 @@ def cache_overview(now=None) -> pd.DataFrame:
                 "Type": ai["type"] or "",
                 "Sector": ai["sector"] or "",
                 "Exchange": (meta.get("info") or {}).get("exchange") or "",
-                "Country": (meta.get("info") or {}).get("country") or "",
+                "Country": ai["country"] or "",
                 "Index": indices.membership(tk),
                 "Source": ("CSV import" if imported else
                            CB_SERIES.get(tk, "Yahoo")),
@@ -1611,7 +1613,7 @@ ISO_CURRENCIES = {
     "INR", "KRW", "TWD", "SGD", "THB", "MYR", "IDR", "PHP", "SAR", "AED", "QAR", "KWD",
     "RUB", "ISK", "EGP", "NGN", "VND",
 }
-INFO_FIELDS = ("name", "type", "currency", "sector", "industry")
+INFO_FIELDS = ("name", "type", "currency", "sector", "industry", "country")
 
 # Names shown when neither the user nor Yahoo provide one
 KNOWN_NAMES = {
@@ -1644,7 +1646,14 @@ def asset_info(ticker: str, auto_only: bool = False) -> dict:
     Priority: the user's values (Cache tab) > Yahoo's > guessed from the symbol.
     auto_only=True ignores the user's values (what Yahoo / the symbol say)."""
     meta = _read_meta_ro(ticker)                         # read only: new dicts built below
-    yahoo = dict(meta.get("info", {}))
+    import indices
+    yahoo = dict(meta.get("info") or {})
+    if ticker in indices.BENCHMARK_MARKETS:
+        country, currency = indices.BENCHMARK_MARKETS[ticker]
+        yahoo["country"] = country
+        yahoo.setdefault("currency", currency)
+    elif ticker == "ACWI":
+        yahoo["country"] = "WORLD"
     if meta.get("currency"):                             # stored by older versions
         yahoo.setdefault("currency", meta["currency"])
     if auto_only:
@@ -1714,7 +1723,9 @@ def validate_info(ticker: str, field: str, value: str) -> tuple:
     Returns (ok, message): ok False = not a value Yahoo uses (rejected);
     ok True with a message = accepted but different from what Yahoo reports."""
     value = (value or "").strip()
-    if not value or field == "name":
+    if len(value) > 200:
+        return False, "Labels must be at most 200 characters"
+    if not value or field in ("name", "country", "industry"):
         return True, None
     if field == "type" and value not in ASSET_TYPES:
         return False, f"'{value}' is not a valid type ({', '.join(ASSET_TYPES)})"

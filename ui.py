@@ -283,18 +283,19 @@ def info_editor(tickers: list, key: str):
     for t in tickers:
         eff, auto = cs.asset_info(t), cs.asset_info(t, auto_only=True)
         rows.append({"Ticker": t, "Name": eff["name"] or "", "Type": eff["type"],
-                     "Currency": eff["currency"], "Sector": eff["sector"],
+                     "Currency": eff["currency"], "Country": eff["country"] or "", "Sector": eff["sector"],
                      "Yahoo Finance says": " · ".join(
                          x for x in (auto["type"], auto["currency"], auto["sector"]) if x)
                      or "—"})
     # Ticker is a plain, locked column (an editor's index can be edited)
     src = pd.DataFrame(rows)
+    revision = st.session_state.get(f"info_rev_{key}", 0)
     autosave = st.checkbox(
         "Save automatically", value=False, key=f"info_autosave_{key}",
         help="On: every change is checked against Yahoo Finance and saved as soon as you "
              "leave the cell. Off: changes are saved only with 💾 Save changes.")
     edited = edit_df(
-        src, width="stretch", key=f"info_editor_{key}", hide_index=True,
+        src, width="stretch", key=f"info_editor_{key}_{revision}_{hash(tuple(tickers))}", hide_index=True,
         num_rows="fixed", disabled=["Ticker", "Yahoo Finance says"],
         column_config=autofit_columns(src, index=False, config={
             "Ticker": st.column_config.TextColumn("Ticker", disabled=True),
@@ -306,7 +307,7 @@ def info_editor(tickers: list, key: str):
             "Sector": st.column_config.SelectboxColumn(
                 "Sector", options=cs.YF_SECTORS, help="Yahoo Finance sectors (stocks)."),
         }))
-    edit_cols = ["Name", "Type", "Currency", "Sector"]
+    edit_cols = ["Name", "Type", "Currency", "Sector", "Country"]
     changed = not edited[edit_cols].fillna("").astype(str).equals(
         src[edit_cols].fillna("").astype(str))
     clicked = False if autosave else st.button("💾 Save changes", key=f"btn_save_info_{key}")
@@ -317,7 +318,7 @@ def info_editor(tickers: list, key: str):
             eff, auto = cs.asset_info(tk), cs.asset_info(tk, auto_only=True)
             upd = {}
             for f, col in (("name", "Name"), ("type", "Type"),
-                           ("currency", "Currency"), ("sector", "Sector")):
+                           ("currency", "Currency"), ("sector", "Sector"), ("country", "Country")):
                 new = row[col] if isinstance(row[col], str) else ""
                 new = new.strip()
                 if new == (eff[f] or ""):
@@ -334,7 +335,7 @@ def info_editor(tickers: list, key: str):
                 cs.set_user_info(tk, **upd)
                 saved.append(tk)
         st.session_state[f"info_msgs_{key}"] = (saved, notes, errors)
-        st.session_state.pop(f"info_editor_{key}", None)
+        st.session_state[f"info_rev_{key}"] = revision + 1
         st.rerun()
     saved, notes, errors = st.session_state.pop(f"info_msgs_{key}", ([], [], []))
     if saved:
@@ -451,7 +452,7 @@ def _add_selection(key: str, tickers):
 
 
 def pick(df: pd.DataFrame, key: str, filters=PICK_FILTERS, initial=None,
-         height: int = 300, label: str = "selected", columns=None, search_text=None) -> list:
+         height: int = 300, label: str = "selected", columns=None, search_text=None, filter_defaults=None) -> list:
     """The asset selection table: search (ticker or name), multiselect filters
     on the given columns (empty by default = no restriction; any of the values
     within a filter, all the filters together), a Select tick per row, *Select all filtered* (the
@@ -476,7 +477,9 @@ def pick(df: pd.DataFrame, key: str, filters=PICK_FILTERS, initial=None,
                                           help=catalog.GROUP_HELP)
             continue
         opts = sorted(set(df[c].astype(str)) - {""})       # empty = no restriction, as
-        chosen[c] = place.multiselect(c, opts, key=f"{key}_f_{c}",   # in the Cache filters
+        defaults = (filter_defaults or {}).get(c, [])
+        opts = sorted(set(opts).union(defaults))
+        chosen[c] = place.multiselect(c, opts, default=defaults or None, key=f"{key}_f_{c}",   # in the Cache filters
                                       placeholder="All")
     view = catalog.filter_frame(df, text, **chosen)
     return pick_table(view, df, key, height=height, label=label, columns=columns)

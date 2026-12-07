@@ -361,12 +361,16 @@ def render():
         "Last close": ui.money_col(),
         "Rows": st.column_config.NumberColumn(format="%d")})
 
-    with st.expander("✏️ My labels: name, type, currency and sector"):
+    with st.expander("✏️ My labels: name, type, currency, country and sector"):
         st.caption("Your values override Yahoo's for you only (other users keep Yahoo's) and "
                    "are **never overwritten by updates**. Clear a cell to go back to Yahoo's "
                    "value. Types, currencies and sectors are checked against Yahoo Finance. "
                    "The rows follow the filters above.")
-        info_editor(list(view["Ticker"]), "cache")
+        import catalog
+        query = st.text_input("Search within filtered labels", key="cache_label_search")
+        label_view = catalog.filter_frame(view, query)
+        st.caption(f"{len(label_view)} instruments in the label editor")
+        info_editor(label_view["Ticker"].tolist(), "cache")
     show_euro_note(list(view["Ticker"]), compact=True)
     _actions(selected, overview)
     if cache_msg:

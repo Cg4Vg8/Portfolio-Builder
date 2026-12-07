@@ -366,7 +366,7 @@ YAHOO_INFO = {"AAPL": {"name": "Apple Inc.", "type": "Stock", "currency": "USD",
 def test_asset_info_stored_on_download_and_backfilled(yahoo, monkeypatch):
     monkeypatch.setattr(cs, "fetch_info", lambda t: dict(YAHOO_INFO.get(t, {})))
     cs.get_data("AAPL")
-    assert cs.asset_info("AAPL") == YAHOO_INFO["AAPL"]
+    assert cs.asset_info("AAPL") == {**YAHOO_INFO["AAPL"], "country": None}
     # a ticker cached by an older version (no info) gets it on its next use
     cs._update_meta("AAPL", {"info": None})
     assert cs.asset_info("AAPL")["sector"] is None
@@ -712,3 +712,14 @@ def test_newer_seed_wins_over_an_older_local_copy(seeded, yahoo):
     with pytest.raises(ValueError, match="core series"):        # refused, never replaces it
         cs.save_imported("AAPL", imp)
     assert len(cs.load_cache("AAPL")[0]) == len(full)
+
+
+def test_download_labels_are_private_and_available_immediately(yahoo):
+    df, _ = cs.get_data("AAPL", private_labels={"country": "WORLD", "currency": "GBp"})
+    assert not df.empty
+    assert cs.asset_info("AAPL")["country"] == "WORLD"
+    assert cs.ticker_currency("AAPL") == "GBp"
+    assert cs.asset_info("AAPL", auto_only=True)["currency"] == "USD"
+    assert cs.cache_overview().set_index("Ticker").at["AAPL", "Country"] == "WORLD"
+    import catalog
+    assert catalog.with_status().set_index("Ticker").at["AAPL", "Country"] == "WORLD"

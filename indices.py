@@ -64,15 +64,23 @@ FX = ["EURUSD=X", "GBPUSD=X", "GBPEUR=X", "GBPCHF=X", "GBPJPY=X"]
 # of England) for GBP
 RATES = ["ESTR", "^IRX", "SONIA"]
 # Tradable total-return proxy for MSCI ACWI (not the official index level).
-GLOBAL_BENCHMARK = "ACWI"
-LOCAL_BENCHMARKS = {'S&P 100': 'OEF', 'DAX 40': 'EXS1.DE', 'FTSE MIB': 'IMIB.MI', 'FTSE 100': 'ISF.L'}
+GLOBAL_BENCHMARK = "IUSQ.DE"
+# Exposure geography and trading currency of the selected accumulating listings.
+BENCHMARK_MARKETS = {
+    "IUSQ.DE": ("WORLD", "EUR"), "SXR8.DE": ("United States", "EUR"),
+    "EXS1.DE": ("Germany", "EUR"), "MIBA.MI": ("Italy", "EUR"),
+    "SXRW.DE": ("United Kingdom", "EUR"),
+}
+# Existing saved analyses can still read their original benchmark offline.
+LEGACY_BENCHMARKS = ["ACWI", "OEF", "IMIB.MI", "ISF.L"]
+LOCAL_BENCHMARKS = {'S&P 100': 'SXR8.DE', 'DAX 40': 'EXS1.DE', 'FTSE MIB': 'MIBA.MI', 'FTSE 100': 'SXRW.DE'}
 
 
 def core_tickers() -> list:
     """The core data shipped in seed/ and always updated: exchange rates and
     risk-free rates and the five default beta benchmark ETFs. Other stocks, ETFs and index levels are
     in the catalog or added as custom tickers, and downloaded on demand."""
-    return FX + RATES + [GLOBAL_BENCHMARK, *LOCAL_BENCHMARKS.values()]
+    return FX + RATES + [GLOBAL_BENCHMARK, *LOCAL_BENCHMARKS.values()] + LEGACY_BENCHMARKS
 
 
 def catalog_tickers() -> list:

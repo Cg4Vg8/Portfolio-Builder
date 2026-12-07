@@ -102,6 +102,7 @@ def yahoo(tmp_path, monkeypatch):
     fake.data["ENI.MI"] = italian_history(cs.expected_last_session("ENI.MI"), base=45.0)
     fake.data["ACWI"] = make_history("2008-03-28", cs.expected_last_session("ACWI"),
                                      base=40.0, dividends={"2021-06-10": 0.5})
+    fake.data["IUSQ.DE"] = fake.data["ACWI"].copy()
     fake.data["^IRX"] = make_history("2000-01-03", cs.expected_last_session("^IRX"), base=4.0)
     fake.data["MSFT"] = make_history("1990-01-02", cs.expected_last_session("MSFT"),
                                      base=20.0, dividends={"2022-05-18": 0.6})

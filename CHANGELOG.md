@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-07 — Private labels before loading, accumulating benchmarks
+
+- Name, type, currency, country, sector and industry can be set before a
+  history enters the cache (typed tickers, catalog selection, CSV ticker list,
+  CSV price history). Labels are private to the user, validated like the Cache
+  editor (an invalid one is reported and the ticker is not loaded) and kept by
+  updates. Country is now an editable label everywhere.
+- Cache tab: "My labels" follows the search, filters and sort of the table
+  above, with its own search; the editor is rebuilt when the rows change, so an
+  autosaved edit always goes to the ticker shown.
+- Markowitz: the Coverage filter starts at 5-10 years and can be cleared; it
+  only filters the list, the analysis period is unchanged.
+- Default beta benchmarks are accumulating EUR listings: IUSQ.DE (MSCI ACWI,
+  Country WORLD), SXR8.DE (S&P 500 proxy for the S&P 100 group, stated in the
+  UI), EXS1.DE, MIBA.MI, SXRW.DE. Real histories in seed/ (17 core series);
+  ACWI, OEF, IMIB.MI and ISF.L stay shipped for saved analyses. Catalog: 298.
+
 ## 2026-12-07 — Beta benchmarks shipped, CAPM defaults, faster downloads
 
 - The five default beta benchmarks (ACWI, OEF, EXS1.DE, IMIB.MI, ISF.L in GBp)

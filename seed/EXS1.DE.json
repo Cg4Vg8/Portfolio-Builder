@@ -3,16 +3,17 @@
   "name": "iShares Core DAX UCITS ETF (DE) EUR (Acc)",
   "type": "ETF",
   "currency": "EUR",
-  "exchange": "GER"
+  "exchange": "GER",
+  "country": "Germany"
  },
  "schema": 3,
- "last_checked": "2026-12-07 16:03:55",
- "last_full_download": "2026-12-07 16:03:55",
+ "last_checked": "2026-12-07 21:22:39",
+ "last_full_download": "2026-12-07 21:22:39",
  "full_download_reason": "new ticker",
- "rows": 4807,
+ "rows": 4808,
  "from": "2008-01-02",
- "to": "2026-12-04",
- "last_close": 213.64999389648438,
+ "to": "2026-12-07",
+ "last_close": 212.60000610351562,
  "columns": [
   "Open",
   "High",
@@ -22,6 +23,6 @@
   "Volume",
   "Dividends"
  ],
- "digest": "d1b1be92ef0e0bb4",
- "saved": "2026-12-07T15:03:55.022607Z"
+ "digest": "225e0e84fca1087a",
+ "saved": "2026-12-07T20:22:39.389632Z"
 }

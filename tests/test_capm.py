@@ -70,8 +70,8 @@ def test_invalid_pairs(case):
 
 
 def test_benchmark_mapping():
-    assert capm.benchmark_map(['AAPL','ENI.MI'],'Global',cfg.GLOBAL,cfg.LOCAL)=={'AAPL':'ACWI','ENI.MI':'ACWI'}
-    assert capm.benchmark_map(['AAPL','SAP.DE','ENI.MI','VOD.L'],'Local',cfg.GLOBAL,cfg.LOCAL)==dict(zip(['AAPL','SAP.DE','ENI.MI','VOD.L'],['OEF','EXS1.DE','IMIB.MI','ISF.L']))
+    assert capm.benchmark_map(['AAPL','ENI.MI'],'Global',cfg.GLOBAL,cfg.LOCAL)=={'AAPL':'IUSQ.DE','ENI.MI':'IUSQ.DE'}
+    assert capm.benchmark_map(['AAPL','SAP.DE','ENI.MI','VOD.L'],'Local',cfg.GLOBAL,cfg.LOCAL)==dict(zip(['AAPL','SAP.DE','ENI.MI','VOD.L'],['SXR8.DE','EXS1.DE','MIBA.MI','SXRW.DE']))
     with pytest.raises(ValueError,match='explicitly'): capm.benchmark_map(['CUSTOM'],'Local',cfg.GLOBAL,cfg.LOCAL)
     assert capm.benchmark_map(['CUSTOM'],'Local',cfg.GLOBAL,cfg.LOCAL,{'CUSTOM':'M'})=={'CUSTOM':'M'}
 
@@ -148,9 +148,9 @@ def test_saved_and_backup_settings_roundtrip():
 def test_catalog_count_and_global_core_configuration():
     import market_update
     assert len(indices.FTSE100)==len(set(indices.FTSE100))==100
-    assert len(indices.catalog_tickers())==294
+    assert len(indices.catalog_tickers())==298
     assert set(catalog.load().Ticker)==set(indices.catalog_tickers())
-    assert len(indices.core_tickers())==13 and cs.is_core('ACWI')
+    assert len(indices.core_tickers())==17 and cs.is_core('ACWI')
     assert 'ACWI' in market_update.tickers_to_update(personal=False)
     assert set(cfg.LOCAL.values()) <= set(market_update.tickers_to_update(personal=False))
     assert '^FTSE' not in indices.core_tickers()

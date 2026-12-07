@@ -1,0 +1,28 @@
+{
+ "info": {
+  "name": "iShares MSCI All Country World UCITS ETF USD Acc",
+  "type": "ETF",
+  "currency": "EUR",
+  "exchange": "GER",
+  "country": "WORLD"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-07 21:22:36",
+ "last_full_download": "2026-12-07 21:22:36",
+ "full_download_reason": "new ticker",
+ "rows": 3839,
+ "from": "2011-10-21",
+ "to": "2026-12-07",
+ "last_close": 106.5199966430664,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "6de275ccac4e5b90",
+ "saved": "2026-12-07T20:22:36.806960Z"
+}

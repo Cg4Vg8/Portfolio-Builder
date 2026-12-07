@@ -9,7 +9,7 @@ Live app: https://portfolio-builder-v1-0-0.streamlit.app
 
 ## Features
 
-- **Catalog** — 294 instruments with metadata only (S&P 100, DAX 40, FTSE MIB,
+- **Catalog** — 298 instruments with metadata only (S&P 100, DAX 40, FTSE MIB,
   FTSE 100 — all 100 members — plus core series); histories are downloaded on
   demand, or imported from your own CSV files (kept private).
 - **Cache** — one shared copy of each public history, updated incrementally only
@@ -20,8 +20,8 @@ Live app: https://portfolio-builder-v1-0-0.streamlit.app
   SONIA or custom); weight limits and short selling (Clarabel QP); VaR / CVaR;
   amounts and whole shares in the analysis currency (EUR, USD, GBP, …).
 - **Expected returns** — historical arithmetic mean (default), **CAPM**
-  (`r_f + β·ERP`, global ACWI or local ETF benchmarks: OEF, EXS1.DE, IMIB.MI,
-  ISF.L, all five shipped with the app; weekly beta and historical ERP by default)
+  (`r_f + β·ERP`, global IUSQ.DE or local accumulating ETF benchmarks: SXR8.DE, EXS1.DE, MIBA.MI,
+  SXRW.DE, all five shipped with the app; weekly beta and historical ERP by default)
   or **Hybrid Historical–CAPM**; beta diagnostics, optional comparison.
   See [CAPM.md](CAPM.md).
 - **Black-Litterman** — market-implied prior from a reference portfolio,
@@ -32,9 +32,9 @@ Live app: https://portfolio-builder-v1-0-0.streamlit.app
 
 ## Core data
 
-`seed/` ships 13 read-only core series: 5 exchange rates (EURUSD, GBPUSD,
+`seed/` ships 17 read-only core series: 5 exchange rates (EURUSD, GBPUSD,
 GBPEUR, GBPCHF, GBPJPY), 3 risk-free rates (€STR, ^IRX, SONIA) and five ETF benchmarks
-(ACWI, OEF, EXS1.DE, IMIB.MI and ISF.L). Everything else is downloaded when you ask for it.
+(IUSQ.DE, SXR8.DE, EXS1.DE, MIBA.MI and SXRW.DE; four legacy series are retained). Everything else is downloaded when you ask for it.
 
 ## Run locally
 

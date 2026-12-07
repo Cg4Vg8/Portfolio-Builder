@@ -217,6 +217,8 @@ def test_markowitz_universe_sources_and_save(app, yahoo, wdir):
     app.button(key="btn_mk_uni_clear").click().run()
     app.multiselect(key="mk_uni_f_Index").set_value(["S&P 100"]).run()   # filter only:
     assert app.session_state["mk_assets"] == []                          # nothing selected
+    assert app.multiselect(key="mk_uni_f_Coverage").value == ["5-10 years"]
+    app.multiselect(key="mk_uni_f_Coverage").set_value([]).run()
     app.button(key="btn_mk_uni_all").click().run()                       # explicit
     assert app.session_state["mk_assets"] == ["AAPL", "MSFT"]
     app.text_input(key="mk_uni_wlname").set_value("US pair").run()
@@ -250,6 +252,7 @@ def test_default_beta_benchmarks_ship_usable_offline():
         meta = json.loads((root / f'{ticker}.json').read_text())
         assert meta['rows'] == len(frame) and meta['info']['currency']
         assert meta['info']['type'] == 'ETF'
+        assert (meta['info']['country'], meta['info']['currency']) == indices.BENCHMARK_MARKETS[ticker]
         assert frame.index.is_unique and frame.index.is_monotonic_increasing
         assert np.isfinite(frame['Adj Close']).all() and (frame['Adj Close'] > 0).all()
         assert frame.index.max() >= frame.index.min() + pd.DateOffset(years=5)

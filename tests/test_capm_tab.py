@@ -9,7 +9,7 @@ TITLES = ("AAPL", "MSFT", "ENI.MI")
 
 
 def _benchmark_calls(yahoo):
-    return [c for c in yahoo.calls if c[0] == "ACWI"]
+    return [c for c in yahoo.calls if c[0] == "IUSQ.DE"]
 
 
 def _capm(at, yahoo, estimator="CAPM"):
@@ -39,19 +39,19 @@ def test_capm_expected_returns_and_frontier(app, yahoo):
     at = calculate(at)
     res = at.session_state["mk_frontier"]
     rows, rf = res["capm_rows"], res["rf"].rate
-    assert set(rows) == set(TITLES) and {r["benchmark"] for r in rows.values()} == {"ACWI"}
+    assert set(rows) == set(TITLES) and {r["benchmark"] for r in rows.values()} == {"IUSQ.DE"}
     mu = res["frontier"].mu
     for t, r in rows.items():                            # manual 5% premium
         assert r["premium"] == pytest.approx(0.05)
         assert mu[t] == pytest.approx(rf + r["beta"] * 0.05, abs=1e-12)
-    assert "ACWI" in res["deps"]                         # benchmark changes invalidate it
+    assert "IUSQ.DE" in res["deps"]                         # benchmark changes invalidate it
     at.text_input(key="mk_save_name").set_value("capm run").run()
     at.button(key="btn_save_portfolio").click().run()
     assert not at.exception and not at.error, [e.value for e in at.error]
     saved = analyses.load_allocation(analyses.find("capm run"))
     assert saved["settings"]["mk_estimator"] == "CAPM"
     assert saved["settings"]["mk_capm_frequency"] == "Weekly"
-    assert saved["settings"]["mk_capm_mapping"] == {t: "ACWI" for t in TITLES}
+    assert saved["settings"]["mk_capm_mapping"] == {t: "IUSQ.DE" for t in TITLES}
 
 
 @pytest.mark.parametrize("alpha", [0.0, 100.0])

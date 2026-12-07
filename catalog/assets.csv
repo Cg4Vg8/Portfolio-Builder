@@ -8,7 +8,7 @@ ABDN.L,Aberdeen Group Plc,Stock,FTSE 100,Financial Services,Asset Management,Uni
 ABF.L,Associated British Foods plc,Stock,FTSE 100,Consumer Defensive,Packaged Foods,United Kingdom,LSE,GBp,1988-07-01
 ABT,Abbott Laboratories,Stock,S&P 100,Healthcare,Medical Devices,United States,NYQ,USD,1980-03-17
 ACN,Accenture plc,Stock,S&P 100,Technology,Information Technology Services,United States,NYQ,USD,2001-07-19
-ACWI,iShares MSCI ACWI ETF,ETF,,,,United States,NGM,USD,2008-03-28
+ACWI,iShares MSCI ACWI ETF,ETF,,,,WORLD,NGM,USD,2008-03-28
 ADBE,Adobe Inc.,Stock,S&P 100,Technology,Software - Application,United States,NMS,USD,1986-08-13
 ADM.L,Admiral Group plc,Stock,FTSE 100,Financial Services,Insurance - Property & Casualty,United Kingdom,LSE,GBp,2004-09-23
 ADS.DE,adidas AG,Stock,DAX 40,Consumer Cyclical,Footwear & Accessories,Germany,GER,EUR,2002-01-01
@@ -104,7 +104,7 @@ EOAN.DE,E.ON SE,Stock,DAX 40,Utilities,Utilities - Diversified,Germany,GER,EUR,2
 ESTR,€STR — euro short-term rate,Risk-free,,,,,ECB,EUR,2019-10-01
 EURUSD=X,EUR/USD,Currency,,,,,CCY,USD,2003-12-01
 EXPN.L,Experian plc,Stock,FTSE 100,Industrials,Consulting Services,Ireland,LSE,GBp,2006-10-09
-EXS1.DE,iShares Core DAX UCITS ETF (DE) EUR (Acc),ETF,,,,,GER,EUR,2008-01-02
+EXS1.DE,iShares Core DAX UCITS ETF (DE) EUR (Acc),ETF,,,,Germany,GER,EUR,2008-01-02
 EZJ.L,easyJet plc,Stock,FTSE 100,Industrials,Airlines,United Kingdom,LSE,GBp,2000-11-15
 FBK.MI,FinecoBank Banca Fineco S.p.A.,Stock,FTSE MIB,Financial Services,Banks - Regional,Italy,MIL,EUR,2014-07-02
 FCIT.L,F&C Investment Trust,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,1968-12-31
@@ -163,6 +163,7 @@ ISP.MI,Intesa Sanpaolo S.p.A.,Stock,FTSE MIB,Financial Services,Banks - Regional
 ISRG,"Intuitive Surgical, Inc.",Stock,S&P 100,Healthcare,Medical Instruments & Supplies,United States,NMS,USD,2000-06-16
 ITH.L,Ithaca Energy plc,Stock,FTSE 100,Energy,Oil & Gas E&P,United Kingdom,LSE,GBp,2022-11-09
 ITRK.L,Intertek Group plc,Stock,FTSE 100,Industrials,Specialty Business Services,United Kingdom,LSE,GBp,2002-05-24
+IUSQ.DE,iShares MSCI All Country World UCITS ETF USD Acc,ETF,,,,WORLD,GER,EUR,2011-10-21
 JD.L,JD Sports Fashion Plc,Stock,FTSE 100,Consumer Cyclical,Apparel Retail,United Kingdom,LSE,GBp,1996-10-22
 JNJ,Johnson & Johnson,Stock,S&P 100,Healthcare,Drug Manufacturers - General,United States,NYQ,USD,1962-01-02
 JPM,JPMorgan Chase & Co.,Stock,S&P 100,Financial Services,Banks - Diversified,United States,NYQ,USD,1980-03-17
@@ -187,6 +188,7 @@ MCD,McDonald's Corporation,Stock,S&P 100,Consumer Cyclical,Restaurants,United St
 MDLZ,"Mondelez International, Inc.",Stock,S&P 100,Consumer Defensive,Confectioners,United States,NMS,USD,2001-06-13
 MDT,Medtronic plc,Stock,S&P 100,Healthcare,Medical Devices,United States,NYQ,USD,1973-05-02
 META,"Meta Platforms, Inc.",Stock,S&P 100,Communication Services,Internet Content & Information,United States,NMS,USD,2012-05-18
+MIBA.MI,Amundi FTSE MIB UCITS ETF Acc,ETF,,,,Italy,MIL,EUR,2021-04-19
 MKS.L,Marks and Spencer Group plc,Stock,FTSE 100,Consumer Cyclical,Department Stores,United Kingdom,LSE,GBp,1988-07-01
 MMM,3M Company,Stock,S&P 100,Industrials,Conglomerates,United States,NYQ,USD,1962-01-02
 MNG.L,M&G plc,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,2019-10-21
@@ -260,6 +262,8 @@ STJ.L,St. James's Place plc,Stock,FTSE 100,Financial Services,Asset Management,U
 STLAM.MI,Stellantis N.V.,Stock,FTSE MIB,Consumer Cyclical,Auto Manufacturers,Italy,MIL,EUR,2002-01-01
 STMMI.MI,STMicroelectronics N.V.,Stock,FTSE MIB,Technology,Semiconductors,Italy,MIL,EUR,2002-01-01
 SVT.L,Severn Trent PLC,Stock,FTSE 100,Utilities,Utilities - Regulated Water,United Kingdom,LSE,GBp,1989-12-11
+SXR8.DE,iShares Core S&P 500 UCITS ETF USD (Acc),ETF,,,,United States,GER,EUR,2010-05-19
+SXRW.DE,iShares VII PLC - iShares Core FTSE 100 ETF GBP Acc,ETF,,,,United Kingdom,GER,EUR,2010-03-16
 SY1.DE,Symrise AG,Stock,DAX 40,Basic Materials,Specialty Chemicals,Germany,GER,EUR,2006-12-11
 T,AT&T Inc.,Stock,S&P 100,Communication Services,Telecom Services,United States,NYQ,USD,1983-11-21
 TEN.MI,Tenaris S.A.,Stock,FTSE MIB,Energy,Oil & Gas Equipment & Services,Italy,MIL,EUR,2002-12-17

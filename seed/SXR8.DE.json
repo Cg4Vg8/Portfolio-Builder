@@ -1,0 +1,28 @@
+{
+ "info": {
+  "name": "iShares Core S&P 500 UCITS ETF USD (Acc)",
+  "type": "ETF",
+  "currency": "EUR",
+  "exchange": "GER",
+  "country": "United States"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-07 21:22:38",
+ "last_full_download": "2026-12-07 21:22:38",
+ "full_download_reason": "new ticker",
+ "rows": 4206,
+ "from": "2010-05-19",
+ "to": "2026-12-07",
+ "last_close": 717.97998046875,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "2b4bb2c54cd11fb5",
+ "saved": "2026-12-07T20:22:38.128660Z"
+}

@@ -3,7 +3,8 @@
   "name": "iShares MSCI ACWI ETF",
   "type": "ETF",
   "currency": "USD",
-  "exchange": "NGM"
+  "exchange": "NGM",
+  "country": "WORLD"
  },
  "schema": 3,
  "last_checked": "2026-12-07 16:03:51",
