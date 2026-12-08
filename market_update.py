@@ -3,7 +3,7 @@ Daily market-data update: the shipped histories (indices, exchange rates,
 risk-free rates) brought up to the last COMPLETED session.
 
 Used by
-  - tools/update_seed.py, run by GitHub Actions every day at 16:00 and 22:45
+  - tools/update_seed.py, run by GitHub Actions every day at 18:15 and 22:45
     Europe/Rome (.github/workflows/update-data.yml): updates seed/ and commits
     it with the status file;
   - the "Update market data now" button of the Cache tab: updates cache/.
@@ -25,51 +25,14 @@ import datetime as dt
 import json
 import time
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import cache_store as cs
 import workspace as ws
+from run_slots import ROME, RUN_SLOTS, STATUS_NAME, is_due, next_scheduled  # noqa: F401
 
-ROME = ZoneInfo("Europe/Rome")
-# local times in Rome, every day: after the European close, and after the New
-# York close (16:30 ET = 22:30 Rome) for US-quoted series, exchange rates and ^IRX
-RUN_SLOTS = (dt.time(16, 0), dt.time(22, 45))
 RETRIES = 3
 BACKOFF_S = 2.0                    # 2 s, 4 s, ...
 PAUSE_S = 0.0                      # provider requests already use the shared Yahoo gate
-STATUS_NAME = "_update_status.json"
-
-
-def next_scheduled(now: dt.datetime | None = None) -> dt.datetime:
-    """Next run slot in Europe/Rome (16:00 or 22:45, CET or CEST)."""
-    now = (now or dt.datetime.now(ROME)).astimezone(ROME)
-    day = now.date()
-    while True:
-        for t in RUN_SLOTS:
-            slot = dt.datetime.combine(day, t, ROME)
-            if slot > now:
-                return slot
-        day += dt.timedelta(days=1)
-
-
-def is_due(now: dt.datetime | None = None, status: dict | None = None) -> bool:
-    """A run slot of today has passed in Rome (16:00 for the European close,
-    22:45 for the New York close) and no completed run since that slot: the
-    job is triggered several times (UTC cron, CET/CEST, scheduler delays) and
-    only the first trigger after each slot does the update. A run started
-    before the slot (e.g. by hand) does not count, and a failed run is retried
-    at the next trigger."""
-    now = (now or dt.datetime.now(ROME)).astimezone(ROME)
-    passed = [dt.datetime.combine(now.date(), t, ROME) for t in RUN_SLOTS]
-    passed = [s for s in passed if s <= now]
-    if not passed:
-        return False
-    slot = passed[-1]
-    try:
-        last = dt.datetime.fromisoformat((status or {}).get("started", "")).astimezone(ROME)
-    except ValueError:
-        return True
-    return not (last >= slot and status.get("status") != "failed")
 
 
 EXTRA_NAME = "extra_tickers.txt"
@@ -155,8 +118,10 @@ OUTCOMES = {"updated": "Updated", "up_to_date": "Up to date", "market_closed": "
 def update(tickers: list, retries: int = RETRIES, backoff: float = BACKOFF_S,
            pause: float = PAUSE_S, sleep=time.sleep, progress=None, start=None,
            end=None, add: bool = True, now=None) -> dict:
-    """Update (or download) `tickers`: the single download path of the app
-    (scheduled job, Catalog, Cache and Watchlists buttons). `start` / `end`:
+    """Update (or download) `tickers` through the download engine
+    (cache_store.fetch_many: bounded concurrency, shared pacing, per-job
+    errors). `retries`: attempts per ticker for transient errors; `pause` is
+    kept for callers (pacing is the shared Yahoo gate). `start` / `end`:
     coverage wanted (see cache_store.get_data). `add`: put them in the current
     user's cache. Returns the status: every ticker in exactly one outcome list
     (see classify; "failed": {ticker: reason})."""
@@ -165,41 +130,30 @@ def update(tickers: list, retries: int = RETRIES, backoff: float = BACKOFF_S,
     out = {k: [] for k in OUTCOMES if k != "failed"}
     failed = {}
     from catalog import bulk_download_info
-    hints = bulk_download_info(tickers)
-    for i, tk in enumerate(tickers, 1):
-        before = _last_date(tk)
-        err = None
-        cs.LAST_ERRORS.pop(tk, None)
-        for attempt in range(retries):
-            try:
-                df, src = cs.get_data(tk, extras=True, start=start, end=end, add=add,
-                                      info_hint=hints.get(tk))
-                if df is not None and not df.empty and tk not in cs.LAST_ERRORS:
-                    if not (df.index.is_monotonic_increasing and df.index.is_unique):
-                        raise ValueError("dates not increasing or duplicated")
-                    err = None
-                    break
-                kind, detail = cs.fetch_error(tk)
-                err = detail or kind or "no data"
-            except Exception as e:                                   # noqa: BLE001
-                err = str(e)
-            if attempt < retries - 1:
-                sleep(backoff * 2 ** attempt)
-        after = _last_date(tk)
-        if err is not None:
-            failed[tk] = err
-            cs.note_failure(tk, err)
-            if cs.fetch_error(tk)[0] == "rate_limited":      # blocked: try the rest next run
-                for t in tickers[i:]:
-                    failed[t] = "not attempted: Yahoo rate limit"
-                break
-        else:
-            cs.note_failure(tk, None)
-            out[classify(tk, before, after, now)].append(tk)
+    before = {tk: _last_date(tk) for tk in tickers}
+
+    def check(df):
+        if not (df.index.is_monotonic_increasing and df.index.is_unique):
+            raise ValueError("dates not increasing or duplicated")
+
+    def step(done, total, tk):
         if progress:
-            progress(i / len(tickers), tk)
-        if pause and i < len(tickers):
-            sleep(pause)
+            progress(done / total, tk)
+
+    results, _job = cs.fetch_many(
+        tickers, attempts=retries, backoff=backoff, sleep=sleep, progress=step,
+        add=add, info_hints=bulk_download_info(tickers), check=check,
+        extras=True, start=start, end=end)
+    for r in results:
+        if r.ok:
+            cs.note_failure(r.ticker, None)
+            out[classify(r.ticker, before[r.ticker], _last_date(r.ticker), now)].append(r.ticker)
+        elif r.error and r.error[0] == "not_attempted":
+            failed[r.ticker] = r.error[1]
+        else:
+            why = (r.error[1] or r.error[0]) if r.error else "no data"
+            failed[r.ticker] = why
+            cs.note_failure(r.ticker, why)
     ok = out["updated"] + out["up_to_date"] + out["market_closed"] + out["awaiting"]
     status = {
         "started": started.isoformat(timespec="seconds"),

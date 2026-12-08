@@ -229,11 +229,12 @@ Streamlit secrets — not introduced without authorisation.
   risk-free rates, five benchmark ETFs) plus the symbols listed in
   `seed/extra_tickers.txt` (empty by default). GitHub Actions
   (`.github/workflows/update-data.yml`), every day at
-  16:00 and 22:45 Europe/Rome — after the European and the New York close (cron
-  at :23 and :53, 14–22 UTC; `market_update.is_due` runs the first trigger at or
-  after each slot, CET or CEST; a failed run is retried
-  at the next trigger; concurrency group against overlapping runs; a lock file
-  against a manual run in the same checkout). It updates `seed/` and commits it with
+  18:15 and 22:45 Europe/Rome — after the European (18:00 Rome) and the New York
+  close (cron at :23 and :53, 16–22 UTC; `run_slots.is_due` runs the first trigger
+  at or after each slot, CET or CEST, decided by the dependency-free preflight
+  `tools/due.py` before anything is installed; a failed run is retried at the next
+  trigger; concurrency group against overlapping runs; an OS file lock, released
+  if the process dies, against a manual run in the same checkout). It updates `seed/` and commits it with
   the status file (ok / partial / failed; each series updated, up to date, stale or
   failed). Independent of Streamlit.
 * **Personal assets** — shared histories that at least one workspace lists with
@@ -255,7 +256,7 @@ failed* until an update succeeds. €STR of day D is published on D+1 (TARGET2 d
 SONIA on D+1 (London): weekends are not flagged as stale.
 
 Rules for every update: incremental (only missing sessions), today's session only
-after its exchange closed (London 17:00 local, so not at 16:00 Rome), weekends and
+after its exchange closed (Europe 18:00 Rome, London 17:00 local = 18:00 Rome), weekends and
 already-current histories not requested (no artificial observations), re-adjusted
 histories (splits / dividends) downloaded again, retries with backoff, Yahoo rate
 limit pauses and early stop, no fallback presented as success.

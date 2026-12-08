@@ -1,11 +1,12 @@
-# Market-data update of seed/ twice a day, at 16:00 Europe/Rome (European
-# close) and at 22:45 (after the New York close: US-quoted series, exchange
+# Market-data update of seed/ twice a day, at 18:15 Europe/Rome (after the
+# European closes, 18:00 Rome) and at 22:45 (after the New York close: US-quoted series, exchange
 # rates, ^IRX). Markets that are closed are not requested: no request, no
 # artificial observation. GitHub cron is in UTC, ignores daylight saving, may
 # start late and drops scheduled runs under load (above all those at minute
-# 0): the job is triggered at minutes 23 and 53 from 14:23 to 22:53 UTC and
-# tools/update_seed.py runs the update only on the first trigger at or after
-# each slot (CET or CEST); the other triggers do nothing. Instruments added by the user:
+# 0): the job is triggered at minutes 23 and 53 from 16:23 to 22:53 UTC and
+# the update runs only on the first trigger at or after each slot (CET or
+# CEST, run_slots.py). A standard-library preflight (tools/due.py) decides
+# that before any dependency is installed: the other triggers end in seconds. Instruments added by the user:
 # seed/extra_tickers.txt (one public symbol per line) and every history
 # already stored in seed/. The status file is committed with the
 # data, so runs without price changes are visible in the Cache tab too.
@@ -13,7 +14,7 @@ name: Update market data
 
 on:
   schedule:
-    - cron: "23,53 14-22 * * *"
+    - cron: "23,53 16-22 * * *"
   workflow_dispatch: {}
 
 concurrency:
@@ -32,9 +33,14 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-          cache: pip
-      - run: pip install -r requirements.txt
+      - name: Preflight (is a run slot due?)
+        id: preflight
+        run: python tools/due.py ${{ github.event_name == 'workflow_dispatch' && '--now' || '' }}
+      - name: Install dependencies
+        if: steps.preflight.outputs.due == 'true'
+        run: pip install -r requirements.txt
       - name: Update seed/
+        if: steps.preflight.outputs.due == 'true'
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             python tools/update_seed.py --now
@@ -42,7 +48,7 @@ jobs:
             python tools/update_seed.py
           fi
       - name: Commit changed data and the run report (also after a failure)
-        if: always()
+        if: always() && steps.preflight.outputs.due == 'true'
         run: |
           # only the public data files and the run report: runtime locks and
           # temporary files (seed/.locks/, *.lock, *.tmp) are never staged

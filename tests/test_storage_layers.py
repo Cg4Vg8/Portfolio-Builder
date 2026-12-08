@@ -180,14 +180,21 @@ def test_checking_a_seed_dataset_writes_only_its_state(layers, t):
     shared, seed = layers
     put(seed, t, hist(t))
     before = _snapshot(seed)
-    df, src = cs.get_data(t)                               # up to date: a check only
+    def data_files():                                      # runtime locks are not data
+        return [f for f in _snapshot(shared) if f[0] != ".locks"]
+    shared_before = data_files()
+    df, src = cs.get_data(t)                               # up to date: served from cache
     assert src == "cache"
     assert _snapshot(seed) == before                       # seed/ untouched
+    assert data_files() == shared_before                   # cache-first: nothing written
     assert not files(shared, t)[1].exists()                # no orphan JSON created
+    cs.note_failure(t, "provider down")                    # an operational field ...
+    assert _snapshot(seed) == before                       # ... never goes to seed/
+    assert not files(shared, t)[1].exists()
     state = shared / f"{cs.file_stem(t)}{cs.STATE_SUFFIX}"
-    assert state.exists() and "last_checked" in meta_on_disk(state)
+    assert state.exists() and "last_failure" in meta_on_disk(state)
     assert set(meta_on_disk(state)) & set(cs.STRUCTURAL) == set()
-    assert cs._read_meta_ro(t)["last_checked"]             # overlaid when reading
+    assert cs._read_meta_ro(t)["last_failure"]["why"] == "provider down"   # overlaid
 
 
 def test_a_newer_seed_is_used_even_after_an_old_state_was_written(layers):

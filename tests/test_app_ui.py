@@ -103,7 +103,7 @@ def test_market_data_cron_avoids_minute_zero_and_covers_the_rome_evening():
     minute, hours = cron.split()[:2]
     first, last = (int(h) for h in hours.split("-"))
     assert minute != "0"
-    assert first <= 14 and last >= 21           # 16:00 Rome in CEST is 14 UTC
+    assert first <= 16 and last >= 21           # 18:15 Rome in CEST is 16:15 UTC
 
 
 def test_cache_tab_add_adj_close_is_on_by_default(app):

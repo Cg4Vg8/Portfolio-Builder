@@ -4,7 +4,7 @@ cache with automatic updates enabled (users/*/workspace.json; CSV imports
 never, core data are updated by GitHub Actions), with the same rules as the
 daily job: incremental, retries, rate-limit pauses, no incomplete session.
 For a computer or server where cache/ and users/ persist; schedule it with the
-system scheduler (e.g. Windows Task Scheduler or cron) at 16:00 Europe/Rome:
+system scheduler (e.g. Windows Task Scheduler or cron) at 18:15 and 22:45 Europe/Rome:
 
     python tools/update_cache.py
 """

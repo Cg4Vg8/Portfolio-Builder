@@ -37,6 +37,7 @@ import hashlib
 import json
 import os
 import re
+import contextvars
 import secrets
 import shutil
 import threading
@@ -73,15 +74,40 @@ def _email():
     return str(e).strip().lower() if e else None
 
 
+_BOUND: contextvars.ContextVar = contextvars.ContextVar("workspace_space", default=None)
+
+
+@contextlib.contextmanager
+def bound(name: str):
+    """Run private-data operations of a worker thread as the workspace `name`
+    (captured with space() in the session thread that started the work)."""
+    if not SPACE_RE.match(str(name)):
+        raise ValueError("invalid user space")
+    token = _BOUND.set(name)
+    try:
+        yield name
+    finally:
+        _BOUND.reset(token)
+
+
 def space() -> str:
-    """The current user's space name (see the module doc)."""
+    """The current user's space name (see the module doc). A worker thread
+    without a Streamlit session must be bound explicitly (bound()); it never
+    falls back to another workspace. Only the main thread of a command-line
+    tool, with no session at all, uses "local"."""
     fixed = os.environ.get("OHLCV_USER_SPACE")
     if fixed:
         if not SPACE_RE.match(fixed):
             raise ValueError("OHLCV_USER_SPACE: letters, digits, _ and - only")
         return fixed
+    b = _BOUND.get()
+    if b is not None:
+        return b
     ss = _session()
     if ss is None:
+        if threading.current_thread() is not threading.main_thread():
+            raise RuntimeError("no workspace bound in this worker thread "
+                               "(use workspace.bound(space()) from the session)")
         return "local"
     email = _email()
     if email:
@@ -365,8 +391,10 @@ def add_assets(tickers, **prefs):
             cur = dict(d["assets"].get(t) or {"added": now, "auto_update": True})
             cur.update({k: v for k, v in prefs.items() if v is not None})
             d["assets"][t] = cur
-    if all(t in assets() and all(assets()[t].get(k) == v for k, v in prefs.items()
-                                 if v is not None) for t in tickers):
+    have = assets()                              # one snapshot, not one per ticker
+    want = {k: v for k, v in prefs.items() if v is not None}
+    if all(t in have and all(have[t].get(k) == v for k, v in want.items())
+           for t in tickers):
         return                                   # nothing to change: no write
     _update(fn)
 
@@ -378,7 +406,8 @@ def remove_assets(tickers):
 
 
 def set_pref(tickers, key: str, value):
-    tickers = [t for t in tickers if t in assets()]
+    have = assets()
+    tickers = [t for t in tickers if t in have]
     if tickers:
         _update(lambda d: [d["assets"][t].__setitem__(key, value) for t in tickers])
 

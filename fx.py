@@ -67,39 +67,65 @@ def _ok(s):
 
 
 def resolve_rate(ccy: str, base: str, load_rate: Callable[[str], pd.Series | None], dates=None):
-    """Daily rate BASE per 1 CCY, trying in order:
+    """Daily rate BASE per 1 CCY, from one of these paths, in order of preference:
       1. direct     CCYBASE=X
       2. inverse    1 / BASECCY=X
       3. cross USD  CCYUSD=X x USDBASE=X  (each leg direct or inverse)
-    load_rate(symbol) returns the series from the cache or downloads it from
-    Yahoo. Returns (series, how) or (None, reason)."""
-    def leg(a, b):
+    With `dates`, the path that covers the most of them wins (a non-empty
+    direct series that stops before the requested dates no longer hides a
+    valid inverse or cross rate); paths are never mixed, so switching paths
+    creates no artificial jump. A later path is only loaded when the earlier
+    ones do not cover every date. load_rate(symbol) returns the series from
+    the cache or downloads it from Yahoo. Returns (series, how) or (None, reason)."""
+    if ccy == base:
+        one = pd.Series(1.0, index=pd.DatetimeIndex(dates if dates is not None else []))
+        return one, "1"
+    loaded = {}
+
+    def load(sym):
+        if sym not in loaded:
+            loaded[sym] = load_rate(sym)
+        return loaded[sym]
+
+    def legs(a, b):
         if a == b:
-            return pd.Series(dtype=float), "1"
-        s = load_rate(fx_symbol(a, b))
+            yield pd.Series(dtype=float), "1"
+            return
+        s = load(fx_symbol(a, b))
         if _ok(s):
-            return clean_rate(s), fx_symbol(a, b)
-        s = load_rate(fx_symbol(b, a))
+            yield clean_rate(s), fx_symbol(a, b)
+        s = load(fx_symbol(b, a))
         if _ok(s):
             with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
                 inv = clean_rate(1.0 / clean_rate(s))
             if not inv.empty:
-                return inv, f"1/{fx_symbol(b, a)}"
-        return None, None
+                yield inv, f"1/{fx_symbol(b, a)}"
 
-    s, how = leg(ccy, base)
-    if s is not None:
-        return (s if dates is None else as_of(s, dates)), how
-    if "USD" not in (ccy, base):
-        s1, h1 = leg(ccy, "USD")
-        s2, h2 = leg("USD", base)
-        if s1 is not None and s2 is not None:
-            at = s1.index.union(s2.index) if dates is None else dates
-            with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-                cross = as_of(s1, at) * as_of(s2, at)
-            valid = clean_rate(cross)
-            if not valid.empty or (dates is not None and cross.isna().all()):
-                return valid.reindex(at), f"{h1} × {h2}"
+    def paths():
+        yield from legs(ccy, base)
+        if "USD" not in (ccy, base):
+            for s1, h1 in legs(ccy, "USD"):
+                for s2, h2 in legs("USD", base):
+                    at = s1.index.union(s2.index) if dates is None else dates
+                    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+                        cross = as_of(s1, at) * as_of(s2, at)
+                    yield clean_rate(cross).reindex(at), f"{h1} × {h2}"
+
+    best = None
+    for s, how in paths():
+        if dates is None:
+            if s.notna().any():
+                return s, how
+            continue
+        aligned = s if "×" in how else as_of(s, dates)
+        aligned = aligned.reindex(dates)
+        n = int(aligned.notna().sum())
+        if best is None or n > best[0]:
+            best = (n, aligned, how)
+        if n == len(dates):
+            break
+    if best is not None:
+        return best[1], best[2]
     return None, f"no Yahoo rate for {ccy}→{base} (direct, inverse or via USD)"
 
 

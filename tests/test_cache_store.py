@@ -368,9 +368,18 @@ def test_asset_info_stored_on_download_and_backfilled(yahoo, monkeypatch):
     cs.get_data("AAPL")
     assert cs.asset_info("AAPL") == {**YAHOO_INFO["AAPL"], "country": None}
     # a ticker cached by an older version (no info) gets it on its next use
+    # that contacts Yahoo anyway (a new session); current cached data is served
+    # without any request (cache-first)
     cs._update_meta("AAPL", {"info": None})
     assert cs.asset_info("AAPL")["sector"] is None
+    yahoo.calls.clear()
     cs.get_data("AAPL")
+    assert cs.asset_info("AAPL")["sector"] is None and yahoo.calls == []
+    full = yahoo.data["AAPL"]
+    cs.save_cache("AAPL", cs.load_cache("AAPL")[0].iloc[:-1], cs._read_meta("AAPL"))
+    cs._update_meta("AAPL", {"info": None, "empty_check": None})
+    yahoo.data["AAPL"] = full
+    assert cs.get_data("AAPL")[1] == "updated"
     assert cs.asset_info("AAPL")["sector"] == "Technology"
 
 

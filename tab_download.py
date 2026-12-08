@@ -150,45 +150,35 @@ def render():
         results = []                                      # (ticker, source)
         failed = [(t, FAIL_REASONS["invalid"]) for t in invalid]   # (ticker, why)
         t0 = time.perf_counter()
-        cs.stats_reset()
         al.event(_LOG, logging.INFO, "download.start", count=len(tickers_in),
                  invalid=len(invalid), extras=want_ext, force=force)
         bar = st.progress(0.0) if len(tickers_in) > 1 else None
         status = st.empty()
-        cs.set_status_hook(lambda text: status.caption(f"⏳ {text}"))
-        hints = catalog.bulk_download_info(tickers_in)
-        for n, ticker in enumerate(tickers_in, start=1):
+
+        def step(done, total, ticker):
             # only data here: no chart, table or statistic between two downloads,
             # and no history kept in memory after it is saved
             if bar is not None:
-                bar.progress((n - 1) / len(tickers_in),
-                             text=f"{n}/{len(tickers_in)} · {ticker} · "
-                                  f"{len(results)} ready, {len(failed)} failed")
-            try:
-                spin = (st.spinner(f"Fetching data for {ticker}...") if bar is None
-                        else contextlib.nullcontext())
-                with spin:
-                    df, source = cs.get_data(ticker, force=force, extras=want_ext,
-                                             start=start, end=end, info_hint=hints.get(ticker))
-                ok = df is not None
-            except Exception as e:
-                failed.append((ticker, f"download error: {e}"))
-                ok, source = False, None
-            df = None
-            if ok:
-                results.append((ticker, source))
-            elif source is not None:
-                failed.append((ticker, fail_reason(ticker)))
-                if cs.fetch_error(ticker)[0] == "rate_limited":   # still blocked after waiting
-                    failed += [(t, "not attempted: Yahoo rate limit — load them again in a "
-                                   "few minutes (the ones loaded are kept)")
-                               for t in tickers_in[n:]]
-                    break
-        cs.set_status_hook(None)
+                bar.progress(done / total, text=f"{done}/{total} · {ticker}")
+
+        spin = (st.spinner(f"Fetching data for {tickers_in[0]}...")
+                if bar is None and tickers_in else contextlib.nullcontext())
+        with spin:
+            fetched, job = cs.fetch_many(
+                tickers_in, progress=step, status=lambda text: status.caption(f"⏳ {text}"),
+                info_hints=catalog.bulk_download_info(tickers_in),
+                force=force, extras=want_ext, start=start, end=end)
+        for r in fetched:
+            if r.rows:
+                results.append((r.ticker, r.source))
+            elif r.error and r.error[0] == "not_attempted":
+                failed.append((r.ticker, NOT_ATTEMPTED))
+            else:
+                failed.append((r.ticker, fail_reason(r.ticker, r.error)))
         status.empty()
         if bar is not None:
             bar.empty()
-        _log_download(results, failed, time.perf_counter() - t0)
+        _log_download(results, failed, time.perf_counter() - t0, job.stats)
         # kept across reruns, so ticking boxes or downloading keeps the view
         st.session_state["single_results"] = results
         st.session_state["single_failed"] = failed
@@ -222,7 +212,11 @@ def render():
     _render_csv_import(want_ext)
 
 
-def _log_download(results: list, failed: list, seconds: float):
+NOT_ATTEMPTED = ("not attempted: Yahoo rate limit — load them again in a few minutes "
+                 "(the ones loaded are kept)")
+
+
+def _log_download(results: list, failed: list, seconds: float, stats: dict):
     """download.summary (INFO) and download.timing (DEBUG): counts and where
     the time went; tickers are public symbols, no user data."""
     by = {}
@@ -233,15 +227,15 @@ def _log_download(results: list, failed: list, seconds: float):
              failed=len(failed), cache=by.get("cache", 0),
              downloaded=by.get("downloaded", 0), updated=by.get("updated", 0),
              other=len(results) - sum(by.get(k, 0) for k in ("cache", "downloaded", "updated")),
-             rate_limits=cs.STATS.get("rate_limits", 0),
+             rate_limits=stats.get("rate_limits", 0),
              duration_ms=round(seconds * 1000), avg_ms=round(seconds * 1000 / n) if n else 0)
     al.event(_LOG, logging.DEBUG, "download.timing",
-             yahoo_calls=cs.STATS.get("yahoo_calls", 0),
-             history_ms=round(cs.STATS.get("history_s", 0) * 1000),
-             info_ms=round(cs.STATS.get("info_s", 0) * 1000),
-             write_ms=round(cs.STATS.get("write_s", 0) * 1000),
-             gate_wait_ms=round(cs.STATS.get("gate_wait_s", 0) * 1000),
-             retry_wait_ms=round(cs.STATS.get("retry_wait_s", 0) * 1000))
+             yahoo_calls=stats.get("yahoo_calls", 0),
+             history_ms=round(stats.get("history_s", 0) * 1000),
+             info_ms=round(stats.get("info_s", 0) * 1000),
+             write_ms=round(stats.get("write_s", 0) * 1000),
+             gate_wait_ms=round(stats.get("gate_wait_s", 0) * 1000),
+             retry_wait_ms=round(stats.get("retry_wait_s", 0) * 1000))
     for t, why in failed:
         al.event(_LOG, logging.DEBUG, "download.failed", ticker=t, reason=why)
 

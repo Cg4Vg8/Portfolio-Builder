@@ -24,7 +24,7 @@ preparation and the release checks below were run in the pinned environment
   (GBp, 2009-01-02); adjusted prices complete and positive. Yahoo returns one
   dividend-only IMIB.MI row without prices (2025-11-13): the download drops it.
 - Scheduled update: ACWI is in `indices.core_tickers()`, hence in every
-  `market_update` run (16:00 Europe/Rome, unchanged workflow).
+  `market_update` run (18:15 and 22:45 Europe/Rome).
 
 ## Fixed during validation
 

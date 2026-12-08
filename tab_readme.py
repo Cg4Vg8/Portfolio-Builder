@@ -417,7 +417,7 @@ back as it was if anything fails (also after a crash, at the next start). With
 *Replace* off nothing existing is overwritten or deleted: a name already in use
 (ignoring upper/lower case) is restored as "name (restored)", "name (restored
 2)"… (portfolios "name (2)"…), and your cache preferences and CSV imports are
-kept. With *Replace* on, the item with the same name is replaced. The daily GitHub Actions update (16:00 and 22:45 Rome) covers the core
+kept. With *Replace* on, the item with the same name is replaced. The daily GitHub Actions update (18:15 and 22:45 Rome) covers the core
 data in `seed/`; the histories you added are updated by the *Update* buttons —
 or, on a computer where `users/` persists, by `python tools/update_cache.py`.
 For a single-user local install set `OHLCV_USER_SPACE` (e.g. `local`) so your
@@ -694,7 +694,7 @@ exceptions are saved with the portfolio and restored by *Load*. Short positions
 are theoretical: share quantities are computed only for long-only portfolios;
 long, short, net and gross exposures are shown.
 
-**Daily market-data update.** Every day (weekends included) at 16:00 and
+**Daily market-data update.** Every day (weekends included) at 18:15 and
 22:45 Europe/Rome — after the European and the New York close — a GitHub Actions job (`.github/workflows/update-data.yml`) brings
 the shipped histories, every other history stored in `seed/` and the public
 symbols listed in `seed/extra_tickers.txt` (never portfolios or personal data)
@@ -724,8 +724,8 @@ quoted in USD. Inverse pairs (EURGBP = 1 / GBPEUR) and crosses through USD are
 derived, never stored. A daily price change of 20× or more is reported as a
 probable unit error of the source instead of being used. SONIA comes from the
 Bank of England database (series IUDSOIA, overnight, act/365: effective
-(1 + r/365)^365 − 1); its database lags a few business days. At 16:00 in Rome the
-London session is still open: today's bar is never stored.
+(1 + r/365)^365 − 1); its database lags a few business days. A session's bar is stored only
+after its exchange closed (Europe and London: 18:00 Rome): an incomplete bar is never stored.
 
 **Solver performance** (5 years of daily data, 52 frontier points, this
 machine; Clarabel time / KKT certificate time, all points certified, no SLSQP

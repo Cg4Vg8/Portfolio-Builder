@@ -92,9 +92,10 @@ def fmt_time(ts) -> str:
     return pd.Timestamp(ts).strftime(TIME_FMT)
 
 
-def fail_reason(ticker: str) -> str:
-    """Human-readable reason why `ticker` could not be downloaded."""
-    kind, detail = cs.fetch_error(ticker)
+def fail_reason(ticker: str, error: tuple | None = None) -> str:
+    """Human-readable reason why `ticker` could not be downloaded (`error`:
+    the (kind, detail) of a download job; default: the last one recorded)."""
+    kind, detail = error or cs.fetch_error(ticker)
     if kind == "error":
         return f"download error: {detail}" if detail else "download error"
     return FAIL_REASONS.get(kind, kind)
@@ -193,6 +194,9 @@ LABELS = {
     "redownloaded": "♻️ Re-downloaded in full: Yahoo re-adjusted the history "
                     "(split or dividend)",
     "extended": "➕ Re-downloaded to add Adj Close & Dividends",
+    "adjustment_pending": "⚠️ Yahoo re-adjusted the history but the full re-download "
+                          "failed: the stored history is kept unchanged (retried at the "
+                          "next update)",
 }
 
 

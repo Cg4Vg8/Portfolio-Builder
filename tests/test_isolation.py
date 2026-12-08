@@ -395,26 +395,26 @@ def test_custom_date_range_is_kept_and_not_updated_after_its_end(yahoo):
 ROME = mu.ROME
 
 
-def test_morning_manual_run_does_not_block_the_16_00_run():
+def test_morning_manual_run_does_not_block_the_18_15_run():
     morning = {"started": dt.datetime(2026, 3, 10, 9, 0, tzinfo=ROME).isoformat(),
                "status": "ok"}
-    assert not mu.is_due(dt.datetime(2026, 3, 10, 15, 59, tzinfo=ROME), morning)
-    assert mu.is_due(dt.datetime(2026, 3, 10, 16, 5, tzinfo=ROME), morning)
-    done = {"started": dt.datetime(2026, 3, 10, 16, 5, tzinfo=ROME).isoformat(),
+    assert not mu.is_due(dt.datetime(2026, 3, 10, 18, 14, tzinfo=ROME), morning)
+    assert mu.is_due(dt.datetime(2026, 3, 10, 18, 20, tzinfo=ROME), morning)
+    done = {"started": dt.datetime(2026, 3, 10, 18, 20, tzinfo=ROME).isoformat(),
             "status": "ok"}
-    assert not mu.is_due(dt.datetime(2026, 3, 10, 17, 30, tzinfo=ROME), done)  # once a day
+    assert not mu.is_due(dt.datetime(2026, 3, 10, 20, 30, tzinfo=ROME), done)  # once a slot
     failed = {**done, "status": "failed"}
-    assert mu.is_due(dt.datetime(2026, 3, 10, 17, 30, tzinfo=ROME), failed)    # retried
-    assert mu.is_due(dt.datetime(2026, 3, 11, 16, 0, tzinfo=ROME), done)       # next day
+    assert mu.is_due(dt.datetime(2026, 3, 10, 20, 30, tzinfo=ROME), failed)    # retried
+    assert mu.is_due(dt.datetime(2026, 3, 11, 18, 15, tzinfo=ROME), done)      # next day
 
 
 def test_schedule_follows_cet_and_cest():
     winter = mu.next_scheduled(dt.datetime(2026, 1, 15, 10, tzinfo=ROME))
     summer = mu.next_scheduled(dt.datetime(2026, 7, 15, 10, tzinfo=ROME))
-    assert winter.astimezone(dt.UTC).hour == 15
-    assert summer.astimezone(dt.UTC).hour == 14
-    # the DST change day itself (29 March 2026): still 16:00 local
-    assert mu.next_scheduled(dt.datetime(2026, 3, 29, 1, tzinfo=ROME)).hour == 16
+    assert (winter.astimezone(dt.UTC).hour, winter.minute) == (17, 15)
+    assert (summer.astimezone(dt.UTC).hour, summer.minute) == (16, 15)
+    # the DST change day itself (29 March 2026): still 18:15 local
+    assert mu.next_scheduled(dt.datetime(2026, 3, 29, 1, tzinfo=ROME)).hour == 18
 
 
 def test_update_outcomes_awaiting_and_market_closed(yahoo):

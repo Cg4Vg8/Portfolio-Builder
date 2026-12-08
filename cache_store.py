@@ -47,6 +47,7 @@ Data hygiene (save_cache), any market:
     and Adj Close is rebuilt from Close + the remaining dividends.
 """
 import contextlib
+import contextvars
 import copy
 import datetime
 import importlib
@@ -54,11 +55,15 @@ import json
 import logging
 import os
 import re
+import threading
 import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
 import workspace as ws
 
 
@@ -394,12 +399,12 @@ def _layer_meta(pq: Path, js: Path) -> dict:
         return hit
     try:
         raw = _memo_read(js, _json_reader)
-    except Exception:                                                # noqa: BLE001
+    except Exception:
         raw = None
     meta = raw if isinstance(raw, dict) else {}
     try:
         rows, cols = _memo_read(pq, _pq_summary, "column")
-    except Exception:                                                # noqa: BLE001
+    except Exception:
         rows, cols = None, None
     if rows is not None and (meta.get("rows") != rows or not meta.get("to")):
         meta = dict(meta)
@@ -413,7 +418,7 @@ def _layer_meta(pq: Path, js: Path) -> dict:
                          if rows and "Close" in close else None,
                          "meta_rebuilt": True})
             meta.setdefault("schema", SCHEMA_VERSION)
-        except Exception:                                            # noqa: BLE001
+        except Exception:
             pass
     if len(_LAYER_MEMO) > 2048:
         _LAYER_MEMO.clear()
@@ -469,6 +474,7 @@ def _atomic_write(path: Path, write_fn):
 # indexes are small; whole histories are few.
 _MEMO_LIMITS = {"json": 1024, "frame": 48, "column": 512}
 _FILE_MEMO: dict = {k: {} for k in _MEMO_LIMITS}
+_MEMO_LOCK = threading.Lock()
 
 
 def _memo_read(path: Path, reader, kind: str = "json"):
@@ -479,12 +485,15 @@ def _memo_read(path: Path, reader, kind: str = "json"):
     memo = _FILE_MEMO[kind]
     key = (str(path), reader if kind == "column" else None)
     stamp = (st_.st_mtime_ns, st_.st_size)
-    hit = memo.pop(key, None)
+    with _MEMO_LOCK:                                  # download workers share it
+        hit = memo.get(key)
     if hit is None or hit[0] != stamp:
-        hit = (stamp, reader(path))
-    memo[key] = hit                                   # most recent last
-    while len(memo) > _MEMO_LIMITS[kind]:
-        memo.pop(next(iter(memo)))
+        hit = (stamp, reader(path))                   # read outside the lock
+    with _MEMO_LOCK:
+        memo.pop(key, None)
+        memo[key] = hit                               # most recent last
+        while len(memo) > _MEMO_LIMITS[kind]:
+            memo.pop(next(iter(memo)))
     return hit[1]
 
 
@@ -503,7 +512,7 @@ def _read_meta_ro(ticker: str) -> dict:
             if isinstance(state, dict) and state:
                 return {**meta, **{k: v for k, v in state.items() if k not in STRUCTURAL}}
         return meta
-    except Exception:                                                # noqa: BLE001
+    except Exception:
         return {}
 
 
@@ -538,7 +547,7 @@ def _update_meta(ticker: str, changes: dict):
             return
         try:
             cur = json.loads(target.read_text()) if target.exists() else {}
-        except Exception:                                            # noqa: BLE001
+        except Exception:
             cur = {}
         if not isinstance(cur, dict):
             cur = {}
@@ -612,7 +621,11 @@ def has_pre_euro_rows(ticker: str, df, meta: dict) -> bool:
 
 # Safety net for any other market: a single dividend worth half the share
 # price or more is treated as a data error.
-MAX_DIVIDEND_YIELD = 0.5
+# A cash dividend at or above the previous close would make the adjustment
+# factor (1 - D / P) <= 0, i.e. a zero or negative Adjusted Close: impossible,
+# so it is a source-unit error (e.g. Italian dividends still in lire). Large
+# legitimate special dividends (50-99% of the price) are kept.
+MAX_DIVIDEND_YIELD = 1.0
 
 
 def recompute_adj_close(df: pd.DataFrame) -> pd.Series:
@@ -717,7 +730,7 @@ def save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
                 return _save_cache(ticker, df, meta)
         return _save_cache(ticker, df, meta)
     finally:
-        STATS["write_s"] = STATS.get("write_s", 0.0) + time.perf_counter() - t0
+        _stat("write_s", time.perf_counter() - t0)
 
 
 def _save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
@@ -848,7 +861,7 @@ def migrate_legacy_imports() -> int:
         js = CACHE_DIR / f"{s}.json"
         try:
             meta = json.loads(js.read_text())
-        except Exception:                                            # noqa: BLE001
+        except Exception:
             continue
         if not (isinstance(meta, dict) and meta.get("imported")):
             continue
@@ -931,7 +944,7 @@ def _original_meta(js: Path):
         return None, "metadata file missing"
     try:
         raw = json.loads(js.read_text(encoding="utf-8"))
-    except Exception as e:                                           # noqa: BLE001
+    except Exception as e:
         return None, f"metadata unreadable ({type(e).__name__})"
     if not isinstance(raw, dict):
         return None, "metadata is not an object"
@@ -985,7 +998,7 @@ def storage_check(tickers=None, full: bool = False, now=None) -> dict:
         try:
             rows, _cols = _memo_read(pq, _pq_summary, "column")
             idx = _memo_read(pq, _read_index, "column").index
-        except Exception as e:                                       # noqa: BLE001
+        except Exception as e:
             row["problems"] = [f"parquet unreadable ({type(e).__name__})"]
             out["corrupt"].append(t)
             continue
@@ -1029,7 +1042,7 @@ def storage_check(tickers=None, full: bool = False, now=None) -> dict:
                         float(df["Close"].iloc[-1]), float(lc), rtol=1e-9, atol=0):
                     problems.append("last close differs from the metadata")
                     out["mismatch"].append(t)
-            except Exception as e:                                   # noqa: BLE001
+            except Exception as e:
                 problems.append(f"parquet unreadable ({type(e).__name__})")
                 out["corrupt"].append(t)
         if last is not None:
@@ -1038,7 +1051,7 @@ def storage_check(tickers=None, full: bool = False, now=None) -> dict:
                 if pd.Timestamp(last) < expected - pd.Timedelta(days=7):
                     out["stale"].append(t)
                     problems.append(f"last date {last}, expected {expected.date()}")
-            except Exception as e:                                   # noqa: BLE001
+            except Exception as e:
                 problems.append(f"freshness not checked ({type(e).__name__})")
         row["problems"] = problems
     for k in ("mismatch", "corrupt"):
@@ -1190,8 +1203,11 @@ def migrate_core_imports() -> dict:
             mapping[t] = core_alias(t, set(mapping.values()))
         if not mapping:
             return {}
-        ws._update(lambda d: d.update(assets=rename_refs(d["assets"], mapping, ()),
-                                      labels=rename_refs(d["labels"], mapping, ())))
+        def keys(d: dict) -> dict:
+            # ticker keys only: label texts and group ids are never rewritten
+            return {mapping.get(k, k): v for k, v in d.items()}
+        ws._update(lambda d: d.update(assets=keys(d["assets"]), labels=keys(d["labels"]),
+                                      members=keys(d["members"])))
         for w in wl._all(fresh=True):
             if set(w["tickers"]) & set(mapping):
                 data = {k: v for k, v in w.items() if k != "_file"}
@@ -1227,9 +1243,12 @@ class _ErrorCatcher(logging.Handler):
     def __init__(self):
         super().__init__(logging.ERROR)
         self.messages = []
+        self.thread = threading.get_ident()
 
     def emit(self, record):
-        self.messages.append(record.getMessage().strip())
+        # the yfinance logger is shared: only this thread's download counts
+        if record.thread == self.thread:
+            self.messages.append(record.getMessage().strip())
 
 
 # --- Yahoo rate limit ---------------------------------------------------------------------
@@ -1256,13 +1275,47 @@ _LOG_DL = logging.getLogger("portfolio_builder.download")   # handler: app_loggi
 _STATUS_HOOK = [None]          # callable(text) shown in the UI while waiting
 
 
+def _zero_stats(d: dict) -> dict:
+    d.clear()
+    d.update(yahoo_calls=0, gate_wait_s=0.0, history_s=0.0, info_s=0.0,
+             write_s=0.0, rate_limits=0, retries=0, retry_wait_s=0.0)
+    return d
+
+
 def stats_reset():
-    STATS.clear()
-    STATS.update(yahoo_calls=0, gate_wait_s=0.0, history_s=0.0, info_s=0.0,
-                 write_s=0.0, rate_limits=0, retries=0, retry_wait_s=0.0)
+    _zero_stats(STATS)
 
 
 stats_reset()
+
+
+class Job:
+    """One download job (fetch_many): its own counters, errors and status
+    text, so concurrent sessions and their worker threads never mix them.
+    Code outside a job uses the module-level STATS / LAST_ERRORS / hook."""
+
+    def __init__(self):
+        self.stats = _zero_stats({})
+        self.errors = {}                 # ticker -> (kind, detail)
+        self.status = None               # last "waiting for ..." text of a worker
+        self.stop = threading.Event()    # set on a persistent rate limit
+
+
+_JOB = contextvars.ContextVar("download_job", default=None)
+_STATS_LOCK = threading.Lock()
+
+
+def _stat(key: str, value):
+    job = _JOB.get()
+    d = job.stats if job is not None else STATS
+    with _STATS_LOCK:
+        d[key] = d.get(key, 0) + value
+
+
+def _errs() -> dict:
+    """Where download errors are written: the current job's, else the module's."""
+    job = _JOB.get()
+    return job.errors if job is not None else LAST_ERRORS
 
 
 def set_status_hook(fn=None):
@@ -1271,19 +1324,31 @@ def set_status_hook(fn=None):
 
 
 def _status(text: str):
+    job = _JOB.get()
+    if job is not None:                  # shown by the job's caller thread
+        job.status = text
+        return
     if _STATUS_HOOK[0] is not None:
         with contextlib.suppress(Exception):
             _STATUS_HOOK[0](text)
 
 
+_GATE_LOCK = threading.Lock()
+
+
 def _yahoo_gate():
-    interval = YAHOO_SLOW_INTERVAL if _info_paused() else YAHOO_MIN_INTERVAL
-    wait = _YAHOO["last"] + interval - _clock()
-    if wait > 0:
-        _sleep(wait)
-        STATS["gate_wait_s"] = STATS.get("gate_wait_s", 0.0) + wait
-    STATS["yahoo_calls"] = STATS.get("yahoo_calls", 0) + 1
-    _YAHOO["last"] = _clock()
+    """Process-wide pacing of Yahoo requests (all sessions and download
+    workers): each call reserves the next free slot, then waits for it."""
+    with _GATE_LOCK:
+        interval = YAHOO_SLOW_INTERVAL if _info_paused() else YAHOO_MIN_INTERVAL
+        now = _clock()
+        slot = max(now, _YAHOO["last"] + interval)
+        _YAHOO["last"] = slot
+    wait_s = slot - now
+    if wait_s > 0:
+        _sleep(wait_s)
+        _stat("gate_wait_s", wait_s)
+    _stat("yahoo_calls", 1)
 
 
 def _is_rate_limit(e: Exception) -> bool:
@@ -1314,7 +1379,11 @@ def _classify_failure(messages: list) -> tuple:
 
 
 def fetch_error(ticker: str) -> tuple:
-    """Why the last download of `ticker` returned nothing: (kind, detail)."""
+    """Why the last download of `ticker` returned nothing: (kind, detail)
+    (the current job's error first)."""
+    job = _JOB.get()
+    if job is not None and ticker in job.errors:
+        return job.errors[ticker]
     return LAST_ERRORS.get(ticker, ("no_data", ""))
 
 
@@ -1327,8 +1396,8 @@ def _cb_download(ticker: str, start=None, now=None, extras: bool = False,
     cols = OHLCV_COLS + (EXTRA_COLS if extras else [])
     try:
         q = getattr(rates, rates.OFFICIAL_DOWNLOADS[ticker])()
-    except Exception as e:                                           # noqa: BLE001
-        LAST_ERRORS[ticker] = ("error", f"{CB_SERIES[ticker]} not reachable ({e})")
+    except Exception as e:
+        _errs()[ticker] = ("error", f"{CB_SERIES[ticker]} not reachable ({e})")
         return pd.DataFrame(columns=cols)
     if start is not None:
         q = q[q.index >= pd.Timestamp(start)]
@@ -1336,9 +1405,9 @@ def _cb_download(ticker: str, start=None, now=None, extras: bool = False,
     if end is not None:
         q = q[q.index <= pd.Timestamp(end)]
     if q.empty:
-        LAST_ERRORS[ticker] = ("no_data", "")
+        _errs()[ticker] = ("no_data", "")
         return pd.DataFrame(columns=cols)
-    LAST_ERRORS.pop(ticker, None)
+    _errs().pop(ticker, None)
     df = pd.DataFrame({"Open": q, "High": q, "Low": q, "Close": q, "Volume": 0.0},
                       index=pd.DatetimeIndex(q.index))
     if extras:
@@ -1375,12 +1444,12 @@ def download(ticker: str, start=None, now=None, extras: bool = False,
                                   **kw)
             else:
                 raw = yf.download(ticker, period="max", **kw)
-        except Exception as e:                                       # noqa: BLE001
+        except Exception as e:
             raw = None
             catcher.messages.append(f"{type(e).__name__}: {e}")
         finally:
             yf_logger.removeHandler(catcher)
-            STATS["history_s"] = STATS.get("history_s", 0.0) + time.perf_counter() - t_call
+            _stat("history_s", time.perf_counter() - t_call)
         if raw is not None and not raw.empty:
             break
         kind, detail = _classify_failure(catcher.messages)
@@ -1388,15 +1457,15 @@ def download(ticker: str, start=None, now=None, extras: bool = False,
                                               for m in catcher.messages):
             break
         _pause_info()                  # the optional info calls wait too
-        STATS["rate_limits"] = STATS.get("rate_limits", 0) + 1
+        _stat("rate_limits", 1)
         if attempt < len(RATE_LIMIT_WAITS):
             wait = RATE_LIMIT_WAITS[attempt]
             _LOG_DL.warning("download.rate_limit ticker=%s attempt=%d wait_s=%.0f",
                             ticker, attempt + 1, wait)
             _status(f"Yahoo rate limit — waiting {wait:.0f} s before retrying {ticker} "
                     f"({attempt + 1}/{len(RATE_LIMIT_WAITS)})")
-            STATS["retries"] = STATS.get("retries", 0) + 1
-            STATS["retry_wait_s"] = STATS.get("retry_wait_s", 0.0) + wait
+            _stat("retries", 1)
+            _stat("retry_wait_s", wait)
             _sleep(wait)
     cols = OHLCV_COLS + (EXTRA_COLS if extras else [])
     if raw is None or raw.empty:
@@ -1404,9 +1473,9 @@ def download(ticker: str, start=None, now=None, extras: bool = False,
         moved = start is not None and (requested is None or pd.Timestamp(requested) < start)
         if moved and (kind == "no_data" or "no price data" in detail.lower()):
             kind = "pre_euro"           # the ticker exists, but only before 2002
-        LAST_ERRORS[ticker] = (kind, detail)
+        _errs()[ticker] = (kind, detail)
         return pd.DataFrame(columns=cols)
-    LAST_ERRORS.pop(ticker, None)
+    _errs().pop(ticker, None)
     if raw.columns.nlevels > 1:
         raw.columns = raw.columns.get_level_values(0)
     if extras and "Dividends" not in raw.columns:
@@ -1436,7 +1505,7 @@ def fetch_info(ticker: str) -> dict:
     try:
         return _fetch_info(ticker)
     finally:
-        STATS["info_s"] = STATS.get("info_s", 0.0) + time.perf_counter() - t_info
+        _stat("info_s", time.perf_counter() - t_info)
 
 
 def _fetch_info(ticker: str) -> dict:
@@ -1511,18 +1580,24 @@ def _info_fallback(ticker: str) -> dict:
 
 
 def _adjusted_since_cache(cached: pd.DataFrame, new: pd.DataFrame) -> bool:
-    """True if Yahoo's values for the overlapping day differ from the cache
-    (=> history re-adjusted: split on Close, split/dividend on Adj Close)."""
-    day = cached.index.max()
-    if day not in new.index:
+    """True if Yahoo's values on ANY overlapping day differ from the cache
+    (=> history re-adjusted: split on Close, split/dividend on Adj Close, or a
+    historical correction). Every common date is compared, not only the last."""
+    days = cached.index.intersection(new.index)
+    if not len(days):
         return False
     for col in ("Close", "Adj Close"):
         if col not in cached.columns or col not in new.columns:
             continue
-        a, b = cached.at[day, col], new.at[day, col]
-        if pd.notna(a) and pd.notna(b) and not np.isclose(a, b, rtol=ADJ_RTOL):
+        a = cached.loc[days, col].to_numpy(dtype=float)
+        b = new.loc[days, col].to_numpy(dtype=float)
+        ok = np.isfinite(a) & np.isfinite(b)
+        if ok.any() and not np.allclose(a[ok], b[ok], rtol=ADJ_RTOL, atol=0):
             return True
     return False
+
+
+OVERLAP_DAYS = 10     # calendar days re-requested before the last cached date
 
 
 HISTORY_PERIODS = {"1 year": 1, "3 years": 3, "5 years": 5, "10 years": 10,
@@ -1569,13 +1644,23 @@ def covers(ticker: str, start, end=None) -> bool:
     return True
 
 
-def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None, info_hint=None):
+def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None, info_hint=None,
+                   previous: pd.DataFrame | None = None):
     """The whole history from meta["history_start"] (none: everything the
     provider has) to meta["history_end"] (none: the last completed session).
-    One download, so Adjusted Close is on a single adjustment basis."""
+    One download, so Adjusted Close is on a single adjustment basis.
+    `previous`: the stored history it replaces; a replacement that starts
+    later or ends earlier than it (truncated answer) is rejected (None)."""
     start, end = meta.get("history_start"), meta.get("history_end")
     new = download(ticker, start=start, now=now, extras=extras, end=end)
     if new.empty:
+        return None
+    if previous is not None and len(previous) and (
+            new.index.min() > previous.index.min() + pd.Timedelta(days=7)
+            or new.index.max() < previous.index.max()):
+        _errs()[ticker] = ("truncated", (
+            f"replacement {new.index.min().date()} – {new.index.max().date()} shorter "
+            f"than the stored {previous.index.min().date()} – {previous.index.max().date()}"))
         return None
     # The catalog describes public instruments only. Prefer existing provider
     # metadata when present; explicit forced refresh still consults Yahoo.
@@ -1618,11 +1703,155 @@ def get_data(ticker: str, force: bool = False, extras: bool = False, now=None,
                   (time.perf_counter() - t0) * 1000,
                   "" if df is not None and not df.empty
                   else f" error={fetch_error(ticker)[0]}")
-    if add and df is not None and not df.empty and not is_private(ticker) \
-            and not _in_seed(ticker):
-        import workspace as ws
-        ws.add_assets([ticker])
+    if add and df is not None and not df.empty:
+        add_to_workspace([ticker])
     return df, src
+
+
+def add_to_workspace(tickers):
+    """Put downloaded public histories in the current user's cache (one
+    workspace write for the whole list); imports and core data are not added."""
+    keep = [t for t in tickers if not is_private(t) and not _in_seed(t)]
+    if keep:
+        ws.add_assets(keep)
+
+
+# --- Download engine ---------------------------------------------------------------------
+# Every multi-ticker download (Catalog, Cache, Watchlists, Optimizer, Black–
+# Litterman, backup restore, scheduled update) goes through fetch_many:
+#   * bounded concurrency: DOWNLOAD_WORKERS threads, one pool per job, never
+#     nested (get_data downloads one ticker with yfinance threads=False);
+#     yfinance 1.8 keeps its download state per call, so concurrent calls are
+#     safe; all of them share the process-wide request pacing (_yahoo_gate);
+#   * the first ticker runs alone: it opens the Yahoo session and, if Yahoo is
+#     rate limiting, stops the job before the other requests are sent;
+#   * retries with exponential backoff and jitter only for transient errors
+#     (not for "not found", "no data", or a rate limit that already waited);
+#   * a persistent rate limit stops the job: the tickers not started are
+#     reported "not attempted" (their stored data is unchanged);
+#   * counters, errors and status text belong to the job (Job), the worker
+#     threads are bound to the caller's workspace, and the workspace is
+#     updated once at the end;
+#   * progress and status callbacks run in the caller's thread only (safe for
+#     Streamlit elements).
+# yfinance asks Yahoo one ticker per HTTP request even for a multi-ticker
+# yf.download, so the job schedules tickers rather than multi-ticker calls.
+DOWNLOAD_WORKERS = 4
+TRANSIENT_ERRORS = ("error",)
+
+
+@dataclass
+class Fetched:
+    ticker: str
+    ok: bool                     # current data, no error
+    source: str | None           # get_data source ("cache", "updated", "downloaded", ...)
+    rows: int = 0                # rows available after the call (kept data included)
+    error: tuple | None = None   # (kind, detail)
+
+
+def _jitter() -> float:
+    import random
+    return random.random()
+
+
+def _fetch_one(job: Job, tk: str, kw: dict, hint, attempts: int, backoff: float,
+               sleep, check) -> Fetched:
+    if job.stop.is_set():
+        return Fetched(tk, False, None,
+                       error=("not_attempted", "not attempted: Yahoo rate limit"))
+    src, rows, err = None, 0, ("no_data", "")
+    for attempt in range(max(1, attempts)):
+        job.errors.pop(tk, None)
+        LAST_ERRORS.pop(tk, None)
+        try:
+            df, src = get_data(tk, add=False, info_hint=hint, **kw)
+            rows = 0 if df is None else len(df)
+            err = job.errors.get(tk) or LAST_ERRORS.get(tk)
+            if rows and err is None:
+                if check is not None:
+                    check(df)
+                return Fetched(tk, True, src, rows)
+            err = err or fetch_error(tk)
+        except Exception as e:
+            err = ("error", str(e) or type(e).__name__)
+        if err[0] not in TRANSIENT_ERRORS or attempt >= attempts - 1:
+            break
+        _stat("retries", 1)
+        sleep(backoff * 2 ** attempt * (1 + 0.25 * _jitter()))
+    if err[0] == "rate_limited":
+        job.stop.set()
+    return Fetched(tk, False, src, rows, err)
+
+
+def fetch_many(tickers, *, workers: int | None = None, attempts: int = 3,
+               backoff: float = 2.0, sleep=None, progress=None, status=None,
+               add: bool = True, info_hints: dict | None = None, check=None,
+               **kw) -> tuple:
+    """Download / update `tickers` (get_data keyword arguments in `kw`).
+    Returns ([Fetched in input order], Job). `progress(done, total, ticker)`
+    and `status(text)` are called in the caller's thread."""
+    tickers = list(dict.fromkeys(tickers))
+    job = Job()
+    sleep = sleep or time.sleep
+    hints = info_hints or {}
+    workers = max(1, workers or DOWNLOAD_WORKERS)
+    space = ws.space()
+    out = {}
+    shown = [None]
+
+    def task(tk):
+        token = _JOB.set(job)
+        try:
+            with ws.bound(space):
+                return _fetch_one(job, tk, kw, hints.get(tk), attempts, backoff, sleep, check)
+        finally:
+            _JOB.reset(token)
+
+    def done(r: Fetched):
+        out[r.ticker] = r
+        if progress is not None:
+            progress(len(out), len(tickers), r.ticker)
+
+    def pump():
+        if status is not None and job.status != shown[0]:
+            shown[0] = job.status
+            with contextlib.suppress(Exception):
+                status(job.status or "")
+
+    if tickers:
+        done(contextvars.copy_context().run(task, tickers[0]))     # the probe, alone
+        pump()
+    rest = tickers[1:]
+    if rest and workers > 1 and not job.stop.is_set():
+        with ThreadPoolExecutor(max_workers=min(workers, len(rest)),
+                                thread_name_prefix="download") as pool:
+            pending = {pool.submit(contextvars.copy_context().run, task, tk) for tk in rest}
+            while pending:
+                finished, pending = wait(pending, timeout=0.2, return_when=FIRST_COMPLETED)
+                pump()
+                for f in finished:
+                    done(f.result())
+    else:
+        for tk in rest:
+            done(contextvars.copy_context().run(task, tk))
+            pump()
+    results = [out[t] for t in tickers]
+    if add:
+        add_to_workspace([r.ticker for r in results if r.rows])
+    return results, job
+
+
+def _retry_incomplete_info(ticker: str, meta: dict):
+    """No info yet, or an incomplete one (e.g. Yahoo refused Ticker.info on a
+    server): asked again at most once a day, and only when the history itself
+    needs a request anyway (never for valid cached data); known values kept."""
+    today = pd.Timestamp.today().strftime("%Y-%m-%d")
+    info = meta.get("info") or {}
+    if (info.get("name") and info.get("type")) or meta.get("info_checked") == today:
+        return
+    meta["info"] = {**info, **fetch_info(ticker)}
+    meta["info_checked"] = today
+    _update_meta(ticker, {"info": meta["info"], "info_checked": today})
 
 
 def _get_data(ticker, force, extras, now, start, end, info_hint=None):
@@ -1632,15 +1861,7 @@ def _get_data(ticker, force, extras, now, start, end, info_hint=None):
         return df, "cache"
 
     cached = df is not None and not df.empty
-    today = pd.Timestamp.today().strftime("%Y-%m-%d")
-    incomplete = "info" not in meta or not (meta["info"].get("name") and
-                                            meta["info"].get("type"))
-    if cached and incomplete and meta.get("info_checked") != today:
-        # no info yet, or an incomplete one (e.g. Yahoo refused Ticker.info on a
-        # server): try again, at most once a day; known values are kept
-        meta["info"] = {**meta.get("info", {}), **fetch_info(ticker)}
-        meta["info_checked"] = today
-        _update_meta(ticker, {"info": meta["info"], "info_checked": today})
+    stored_end = meta.get("history_end")
     keep_extras = extras or (cached and has_extras(df))
 
     pre_euro = has_pre_euro_rows(ticker, df, meta)
@@ -1685,9 +1906,10 @@ def _get_data(ticker, force, extras, now, start, end, info_hint=None):
     if meta.get("history_end"):                       # custom range: not updated after it
         expected = min(expected, pd.Timestamp(meta["history_end"]))
     if last_cached >= expected:
-        meta["last_checked"] = _now_str()
-        _update_meta(ticker, {"last_checked": meta["last_checked"],
-                              "history_end": meta.get("history_end")})
+        # valid cached data: no request and no metadata write (Last checked is
+        # the last time the provider was asked); only a lifted range is saved
+        if meta.get("history_end") != stored_end:
+            _update_meta(ticker, {"history_end": meta.get("history_end")})
         return df, "cache"
 
     # Yahoo had nothing for this same session a moment ago (e.g. a holiday our
@@ -1699,8 +1921,11 @@ def _get_data(ticker, force, extras, now, start, end, info_hint=None):
         if pd.notna(at) and now_utc - at < pd.Timedelta(minutes=RECHECK_MINUTES):
             return df, "cache"
 
-    new = download(ticker, start=last_cached, now=now, extras=keep_extras,
-                   end=meta.get("history_end"))
+    _retry_incomplete_info(ticker, meta)
+    # a few sessions before the last cached one are requested again, so a
+    # re-adjustment is detected on several overlapping observations
+    new = download(ticker, start=last_cached - pd.Timedelta(days=OVERLAP_DAYS), now=now,
+                   extras=keep_extras, end=meta.get("history_end"))
     meta["last_checked"] = _now_str()
     if new.empty or new.index.max() <= last_cached:
         meta["empty_check"] = {"session": str(expected.date()), "at": str(now_utc)}
@@ -1711,9 +1936,21 @@ def _get_data(ticker, force, extras, now, start, end, info_hint=None):
     meta.pop("empty_check", None)
 
     if _adjusted_since_cache(df, new):
-        full = _full_download(ticker, meta, "split/dividend adjustment", keep_extras, now, info_hint)
+        full = _full_download(ticker, meta, "split/dividend adjustment", keep_extras, now,
+                              info_hint, previous=df)
         if full is not None:
             return full, "redownloaded"
+        # The replacement failed: never append prices of a new adjustment basis
+        # to the old one. The last valid history is kept and the pending
+        # reconciliation is recorded (retried at the next update).
+        _errs()[ticker] = ("adjustment_pending",
+                               "the provider re-adjusted the history (split, dividend or "
+                               "correction) and the full re-download failed: the stored "
+                               "history is kept unchanged")
+        _update_meta(ticker, {"adjustment_pending": str(now_utc),
+                              "last_checked": meta["last_checked"]})
+        return df, "adjustment_pending"
+    meta.pop("adjustment_pending", None)
 
     combined = pd.concat([df, new])
     combined = combined[~combined.index.duplicated(keep="last")].sort_index()

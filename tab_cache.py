@@ -151,14 +151,13 @@ def _repair_adj_close(selected: list, overview: pd.DataFrame) -> str:
     plan = repair_plan(selected, overview)
     done, failed = [], []
     bar = st.progress(0.0, text="Fetching Adj Close...") if plan["fetch"] else None
-    for n, tk in enumerate(plan["fetch"], start=1):
-        try:
-            df, _ = cs.get_data(tk, extras=True)
-            ok = df is not None and "Adj Close" in df.columns and df["Adj Close"].notna().any()
-        except Exception:                                            # noqa: BLE001
-            ok = False                     # reported as "not available from Yahoo"
-        (done if ok else failed).append(tk)
-        bar.progress(n / len(plan["fetch"]), text=f"{n}/{len(plan['fetch'])} {tk}")
+    fetched, _job = cs.fetch_many(
+        plan["fetch"], extras=True,
+        progress=lambda n, total, tk: bar.progress(n / total, text=f"{n}/{total} {tk}"))
+    for r in fetched:
+        df = cs.load_cache(r.ticker)[0] if r.rows else None
+        ok = df is not None and "Adj Close" in df.columns and df["Adj Close"].notna().any()
+        (done if ok else failed).append(r.ticker)       # failed: "not available from Yahoo"
     if bar is not None:
         bar.empty()
     parts = []
@@ -225,30 +224,25 @@ def _update_cached(selected: list, imported: set, full: bool, add_ext: bool,
                    start=None) -> str:
     """Refresh the selected tickers from Yahoo (`start`: extend the coverage);
     returns a summary message."""
-    done, skipped, failed = [], [], []
+    done, failed = [], []
+    skipped = [tk for tk in selected if tk in imported]
     bar = st.progress(0.0, text="Updating...")
-    for n, tk in enumerate(selected, start=1):
-        if tk in imported:
-            skipped.append(tk)
-        else:
-            try:
-                _df, src = cs.get_data(tk, force=full, extras=add_ext, start=start)
-                cs.note_failure(tk, None if _df is not None else cs.fetch_error(tk)[1]
-                                or cs.fetch_error(tk)[0])
-                info = cs._read_meta(tk).get("info") or {}
-                if full or not all(info.get(k) for k in ("name", "type", "currency")):
-                    cs.refresh_info(tk)             # name, type, currency, sector from Yahoo
-                if _df is None:
-                    failed.append(tk)
-                    if cs.fetch_error(tk)[0] == "rate_limited":
-                        failed += [f"{t} (not attempted: Yahoo rate limit, retry later)"
-                                   for t in selected[n:]]
-                        break
-                else:
-                    done.append(f"{tk} ({src})")
-            except Exception as e:
-                failed.append(f"{tk}: {e}")
-        bar.progress(n / len(selected), text=f"Updating... {tk}")
+    fetched, _job = cs.fetch_many(
+        [tk for tk in selected if tk not in imported], force=full, extras=add_ext, start=start,
+        progress=lambda n, total, tk: bar.progress(n / total, text=f"Updating... {tk}"))
+    for r in fetched:
+        tk = r.ticker
+        if r.error and r.error[0] == "not_attempted":
+            failed.append(f"{tk} (not attempted: Yahoo rate limit, retry later)")
+            continue
+        cs.note_failure(tk, None if r.rows else (r.error[1] or r.error[0]))
+        if not r.rows:
+            failed.append(tk)
+            continue
+        info = cs._read_meta(tk).get("info") or {}
+        if full or not all(info.get(k) for k in ("name", "type", "currency")):
+            cs.refresh_info(tk)             # name, type, currency, sector from Yahoo
+        done.append(f"{tk} ({r.source})")
     msg = []
     if done:
         msg.append("Updated: " + ", ".join(done))
@@ -315,7 +309,7 @@ def confirm_delete_dialog(tickers: list):
 
 
 def _market_data_monitor(overview):
-    """Automatic daily update (GitHub Actions, 16:00 and 22:45 Europe/Rome) of the core
+    """Automatic daily update (GitHub Actions, 18:15 and 22:45 Europe/Rome) of the core
     data: last run, next run, outcome, freshness; and "Update my cache now"."""
     import market_update as mu
     exp = st.expander("🕓 Market data updates", key="cache_mon_open", on_change="rerun")
@@ -345,7 +339,7 @@ def _market_data_monitor(overview):
                 st.warning("Failed (last valid data kept): " + "; ".join(
                     f"{t} ({why})" for t, why in failed.items()))
         st.caption("**Core data** (exchange rates, risk-free rates): updated "
-                   "every day at 16:00 and 22:45 Europe/Rome (after the European and the New "
+                   "every day at 18:15 and 22:45 Europe/Rome (after the European and the New "
                    "York close) by a scheduled GitHub Actions job, "
                    "independent of this app; closed markets are not requested. **Your "
                    "instruments**: this server has no scheduler and no private persistent "
