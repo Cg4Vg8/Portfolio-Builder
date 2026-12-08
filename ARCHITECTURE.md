@@ -63,7 +63,7 @@ capm.py                 CAPM/hybrid expected-return estimation (lazy)
 capm_settings.py        benchmark defaults and saved-settings validation
 catalog/assets.csv      catalog metadata (public)
 seed/                   core data (public), 13 series: EURUSD, GBPUSD, GBPEUR, GBPCHF,
-                        GBPJPY, ESTR, ^IRX, SONIA and five accumulating benchmarks; status file, extra_tickers.txt
+                        GBPJPY, ESTR, ^IRX, SONIA and five benchmark ETFs; status file, extra_tickers.txt
 tools/                  update_seed.py (GitHub Actions), update_cache.py (local),
                         build_seed.py, build_catalog.py
 cache/                  shared public histories (ignored by git)

@@ -63,7 +63,7 @@ from capm_settings import KEYS as CAPM_KEYS
 SETTINGS_KEYS = ("mk_start", "mk_end", "mk_base", "mk_rf_sel", "mk_rf", "mk_cons_on",
                  "mk_short", "mk_lo", "mk_lo_s", "mk_hi", "mk_gross", "mk_borrow",
                  "mk_limits_per", "mk_assets", "cat_cov", "cat_cov_start", "cat_cov_end",
-                 "single_ext") + CAPM_KEYS
+                 "single_ext", "mk_adj_only") + CAPM_KEYS
 _DATE_KEYS = ("mk_start", "mk_end", "cat_cov_start", "cat_cov_end")
 PENDING = "_ws_restore_settings"
 
@@ -127,7 +127,7 @@ def export_zip(state=None) -> bytes:
 MAX_ITEMS = 5000
 _RANGES = {"mk_rf": (-99.0, 1000.0), "mk_lo": (0.0, 100.0), "mk_lo_s": (-100.0, 100.0),
            "mk_hi": (-100.0, 200.0), "mk_gross": (100.0, 500.0), "mk_borrow": (0.0, 50.0)}
-_BOOLS = ("mk_cons_on", "mk_short", "single_ext")
+_BOOLS = ("mk_cons_on", "mk_short", "single_ext", "mk_adj_only")
 _ASSET_PREFS = ("added", "auto_update", "coverage")
 
 
@@ -288,8 +288,26 @@ def parse(raw: bytes, filename: str = "") -> tuple:
     except (UnicodeDecodeError, ValueError) as e:
         raise ValueError(f"corrupt configuration ({e})") from None
     cfg = _check_config(cfg)
-    _imported_frames(files)                         # the histories, checked here too
+    files = _Files(files)
+    files.frames = _imported_frames(files)          # the histories, checked here once
     return cfg, files
+
+
+class _Files(dict):
+    """The archive members, with the histories already checked by parse()
+    (`frames`), so a restore in the same run does not decode them again."""
+    frames: dict | None = None
+
+
+def _import_time(files: dict, ticker: str):
+    """When the history was imported originally (its metadata in the
+    archive), so a restore does not present it as imported today."""
+    try:
+        meta = json.loads(files.get(f"imported/{cs.file_stem(ticker)}.json", b"{}"))
+        when = str(meta.get("last_checked") or "")
+        return when if pd.notna(pd.to_datetime(when, errors="coerce")) and when else None
+    except (ValueError, TypeError, AttributeError):
+        return None
 
 
 def _imported_frames(files: dict) -> dict:
@@ -407,7 +425,7 @@ def _restored_name(name: str, taken: set) -> str:
     return out
 
 
-def _apply(cfg, frames, portfolios, replace) -> dict:
+def _apply(cfg, frames, portfolios, replace, times=None) -> dict:
     import analyses
     import watchlists as wl
     rep = {"watchlists": [], "portfolios": [], "imported": [], "skipped": [], "renamed": []}
@@ -435,7 +453,7 @@ def _apply(cfg, frames, portfolios, replace) -> dict:
             rep["skipped"].append(f"import {t} (existing private import or public asset: kept)")
             skipped_imports.add(t)
             continue
-        cs.save_imported(t, df)
+        cs.save_imported(t, df, imported_at=(times or {}).get(t))
         rep["imported"].append(t)
     assets = {t: p for t, p in cfg.get("assets", {}).items() if t not in frames}
     labels = {t: v for t, v in cfg.get("labels", {}).items() if t not in skipped_imports}
@@ -509,13 +527,16 @@ def restore(cfg: dict, files: dict, replace: bool = False) -> dict:
     what must be downloaded (never downloaded here)."""
     import analyses
     cfg = _check_config(cfg)                     # validate everything first
-    frames = _imported_frames(files)
+    frames = getattr(files, "frames", None)
+    if frames is None:
+        frames = _imported_frames(files)
     portfolios = [analyses.validate(p) for p in cfg.get("portfolios", [])]
     with ws.user_lock(timeout=30):
         recover()
         _snapshot()
         try:
-            rep = _apply(cfg, frames, portfolios, replace)
+            rep = _apply(cfg, frames, portfolios, replace,
+                         {t: _import_time(files, t) for t in frames})
         except BaseException:
             _rollback()
             raise

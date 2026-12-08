@@ -118,22 +118,30 @@ def cache_rate(symbol: str):
     return None if c is None or c.empty else c
 
 
-def load_adjusted(tickers: list):
+def load_adjusted(tickers: list, adj_only: bool = True):
     """(Adjusted Close on the union of dates, {title: currency}, {title: problem})
-    from the local cache."""
+    from the local cache. With adj_only=False (the user's choice "Use Adjusted
+    Close only" switched off) a title without Adjusted Close uses its Close
+    (price only: dividends not included); those titles are listed in
+    prices.attrs["close_used"]. Adjusted Close is always preferred."""
     import cache_store as cs
-    cols, ccys, problems = {}, {}, {}
+    cols, ccys, problems, close_used = {}, {}, {}, []
     for t in tickers:                 # only the Adj Close column is read from each file
         adj = cs.load_column(t, "Adj Close")
+        if (adj is None or not adj.notna().any()) and not adj_only:
+            adj = cs.load_column(t, "Close")
+            if adj is not None and adj.notna().any():
+                close_used.append(t)
         if adj is None or not adj.notna().any():
             dates = cs.load_dates(t)
             problems[t] = ("no history in the cache" if dates is None or not len(dates) else
                            "no Adjusted Close in the cache (download it with 'Also download "
-                           "Adj Close & Dividends'); Close is not used instead")
+                           "Adj Close & Dividends', or switch off 'Use Adjusted Close only')")
             continue
         cols[t] = adj
         ccys[t] = cs.ticker_currency(t)
     prices = pd.DataFrame(cols).sort_index() if cols else pd.DataFrame()
+    prices.attrs["close_used"] = close_used
     return prices, ccys, problems
 
 
@@ -281,21 +289,36 @@ def alignment_diagnostics(common: pd.DataFrame, own: pd.DataFrame) -> dict:
             "warnings": warnings}
 
 
+CLOSE_NOTE = "Close used instead of Adjusted Close (price only, dividends not included)"
+
+
 @ws.consistent_read
-def build_panel(tickers: list, start, end, base: str) -> Panel:
-    """Return panel of `tickers` from the local cache (no download)."""
-    prices, ccys, problems = load_adjusted(tickers)
+def build_panel(tickers: list, start, end, base: str, adj_only: bool = True) -> Panel:
+    """Return panel of `tickers` from the local cache (no download); see
+    load_adjusted for `adj_only`."""
+    prices, ccys, problems = load_adjusted(tickers, adj_only)
     if problems:
         raise DataError("The data cannot be used:", problems)
-    return prepare_returns(prices[list(tickers)], ccys, base, cache_rate, start, end)
+    close_used = list(prices.attrs.get("close_used", []))
+    panel = prepare_returns(prices[list(tickers)], ccys, base, cache_rate, start, end)
+    panel.diagnostics["close_used"] = close_used
+    if close_used:
+        panel.notes.append(f"{CLOSE_NOTE}: {', '.join(close_used)}.")
+    return panel
+
+
+FX_MIN_COVER = 0.95      # share of a title's dates with an exchange rate
 
 
 @ws.consistent_read
-def universe_status(tickers: list, start, end, base: str) -> pd.DataFrame:
+def universe_status(tickers: list, start, end, base: str, adj_only: bool = True) -> pd.DataFrame:
     """Eligibility of the selected titles for an analysis on [start, end] in
-    `base`, from metadata and the dates only (no prices read): Status
+    `base` — one rule set for Markowitz and Black–Litterman — from metadata,
+    the dates and the exchange rates only (no prices read): Status
     "Eligible" or "Excluded" and the reason (incompatible analysis period,
-    insufficient historical data, missing FX conversion, currency unknown);
+    insufficient historical data, no Adjusted Close (Close is never used
+    instead), currency unknown, missing FX conversion or an exchange rate that
+    does not cover the title's dates in the period);
     eligible titles that start after the start date get a note (they shorten
     the common sample). Invalid prices are found when the frontier is
     calculated. Nothing is excluded for its returns or Sharpe ratio."""
@@ -313,17 +336,31 @@ def universe_status(tickers: list, start, end, base: str) -> pd.DataFrame:
         else:
             idx = cs.load_dates(t)
             n = 0 if idx is None else int(((idx >= start) & (idx <= end)).sum())
+            fx_cover = None
+            if n > MIN_RETURNS and ccy is not None and ccy != base:
+                days = idx[(idx >= start) & (idx <= end)]
+                rate, _how = fx.resolve_rate(ccy, base, cache_rate, dates=days)
+                fx_cover = None if rate is None else float(rate.notna().mean())
             if n <= MIN_RETURNS:
                 status, why = "Excluded", f"Insufficient historical data ({n} prices in the period)"
+            elif adj_only and "Adj Close" not in (meta.get("columns") or ["Adj Close"]):
+                status, why = "Excluded", ("No Adjusted Close (fetch it in the Cache tab, or "
+                                           "switch off 'Use Adjusted Close only')")
             elif ccy is None:
                 status, why = "Excluded", "Currency unknown (set it in the Cache tab)"
-            elif ccy != base and fx.resolve_rate(ccy, base, cache_rate)[0] is None:
+            elif ccy != base and fx_cover is None:
                 status, why = "Excluded", (f"Missing FX conversion {ccy}→{base} (download "
                                            f"{fx.fx_symbol(ccy, base)} in the Catalog)")
+            elif ccy != base and fx_cover < FX_MIN_COVER:
+                status, why = "Excluded", (f"The {ccy}→{base} rate covers only "
+                                           f"{fx_cover:.0%} of the title's dates in the period "
+                                           f"(update {fx.fx_symbol(ccy, base)})")
             elif first > start + tol:
                 why = f"starts {first.date()}: shortens the common sample"
             elif last < end - tol:
                 why = f"ends {last.date()}: shortens the common sample"
+        if status == "Eligible" and not why and not adj_only                 and "Adj Close" not in (meta.get("columns") or ["Adj Close"]):
+            why = "uses Close: price only, dividends not included"
         rows.append({"Ticker": t, "Status": status, "Reason": why,
                      "From": None if pd.isna(first) else str(first.date()),
                      "To": None if pd.isna(last) else str(last.date())})

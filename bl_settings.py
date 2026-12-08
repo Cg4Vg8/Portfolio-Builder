@@ -27,7 +27,7 @@ INPUT_KEYS = ('bl_start', 'bl_end', 'bl_base', 'bl_rf_sel', 'bl_rf', 'bl_method'
               'bl_cal', 'bl_lambda', 'bl_benchmark', 'bl_anchor', 'bl_historical', 'bl_return',
               'bl_opinion_type', 'bl_gamma', 'bl_tau', 'bl_cov', 'bl_cons_on', 'bl_short',
               'bl_lo', 'bl_lo_s', 'bl_hi', 'bl_gross', 'bl_borrow', 'bl_limits_per',
-              'bl_objective', 'bl_capital', 'bl_saved_ref', 'bl_compare')
+              'bl_objective', 'bl_capital', 'bl_saved_ref', 'bl_compare', 'bl_adj_only')
 DATES = ('bl_start', 'bl_end')
 PARAMETER_OBJECTIVES = OBJECTIVES[2:]
 

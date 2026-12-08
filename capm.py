@@ -158,7 +158,8 @@ def estimate_cached(tickers, end, base, rf, historical, settings):
     # do not change the historical covariance panel.
     import fx
     all_t = list(dict.fromkeys(list(tickers)+list(mapping.values())))
-    p, ccys, problems = fr.load_adjusted(all_t)
+    p, ccys, problems = (fr.load_adjusted(all_t) if settings.get('adj_only', True)
+                         else fr.load_adjusted(all_t, adj_only=False))
     if problems: raise fr.DataError('CAPM history unavailable:', problems)
     p = p.loc[start:pd.Timestamp(end)]
     conv, info = fx.convert_prices(p,ccys,base,fr.cache_rate)

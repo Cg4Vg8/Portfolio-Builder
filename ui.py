@@ -205,10 +205,19 @@ def fmt_volume(v) -> str:
     return f"{int(v):,}" if pd.notna(v) else "0"
 
 
-def autofit_columns(df: pd.DataFrame, config: dict | None = None, index: bool = True) -> dict:
+def autofit_columns(df: pd.DataFrame, config: dict | None = None, index: bool = True,
+                    sample: int = 2000) -> dict:
     """column_config with each column as wide as its longest value or header
     (so nothing is cut), keeping the formats already in `config`. The index is
-    configured under Streamlit's "_index" key."""
+    configured under Streamlit's "_index" key. Text lengths are measured on at
+    most `sample` rows (the first and last halves): widths are capped anyway."""
+    def longest_text(values) -> int:
+        v = pd.Series(values)
+        if len(v) > sample:
+            v = pd.concat([v.iloc[:sample // 2], v.iloc[-(sample // 2):]])
+        v = v[v.notna()]
+        return int(v.astype(str).str.len().max()) if len(v) else 0
+
     config = dict(config or {})
     cols = (["_index"] if index else []) + list(df.columns)
     for c in cols:
@@ -221,15 +230,14 @@ def autofit_columns(df: pd.DataFrame, config: dict | None = None, index: bool = 
         if pd.api.types.is_bool_dtype(values):
             n = 3
         elif pd.api.types.is_datetime64_any_dtype(values):
-            has_time = len(values) and any(getattr(v, "hour", 0) or getattr(v, "minute", 0)
-                                           for v in list(values)[:50])
-            n = 19 if has_time else 10
+            head = pd.DatetimeIndex(values[:50])
+            n = 19 if len(head) and ((head.hour != 0) | (head.minute != 0)).any() else 10
         elif pd.api.types.is_float_dtype(values):
             vals = pd.Series(values).dropna()
             # the longest formatted value is the largest or the smallest one
             n = max(len(f"{vals.max():,.2f}"), len(f"{vals.min():,.2f}")) + 2 if len(vals)                 else 4                                          # + sign / % / parentheses
         else:
-            n = max([len(str(v)) for v in values if v is not None and v == v] or [0])
+            n = longest_text(values)
         px = int(min(max(n, len(str(header))) * 8 + 32, 420))
         base = config.get(c)
         if base is None:

@@ -7,6 +7,7 @@ tab_readme), imported and
 run only while its tab is open. Opening the app reads nothing from the
 network.
 """
+import contextlib
 import time
 
 _RUN_T0 = time.perf_counter()
@@ -91,6 +92,10 @@ with al.Timer() as _t:
     _housekeeping()
 _T["housekeeping_ms"] = _t.s * 1000
 _keep_widget_state()
+import workspace
+
+with contextlib.suppress(OSError, ValueError, RuntimeError):   # in use: not pruned
+    workspace.touch_activity()
 import backup
 
 with al.Timer() as _t:

@@ -84,11 +84,6 @@ def label(ticker: str, data=None) -> str:
                      for i, src in groups_of(ticker, data))
 
 
-def labels_for(tickers, data=None) -> dict:
-    data = _ws_data(data)
-    return {t: label(t, data) for t in tickers}
-
-
 def plain_name(text: str) -> str:
     """A group name from the Index column (suffix and earlier names removed)."""
     text = str(text).strip()
@@ -177,18 +172,6 @@ def set_members(ticker: str, gids):
             d["members"].pop(ticker, None)
     if ids != user_members().get(ticker, []):
         ws._update(fn)
-
-
-def id_from_text(text: str, data=None):
-    """A group id from a name typed or shown in a table (None if unknown)."""
-    name = plain_name(text)
-    gid = indices.id_of(name)
-    if gid:
-        return gid
-    for k, v in custom_groups(data).items():
-        if v["name"].casefold() == name.casefold():
-            return k
-    return None
 
 
 def check_backup(groups, members, valid_ticker) -> None:

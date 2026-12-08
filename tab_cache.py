@@ -74,10 +74,11 @@ EXPORT_FORMATS = ("Wide CSV (one column per ticker)", "ZIP (one CSV per ticker)"
 
 
 def data_version(selected) -> tuple:
-    """When each selected history was last saved: an export built for an older
-    version is not offered any more."""
-    return tuple(str(cs._read_meta_ro(t).get("saved") or cs._read_meta_ro(t).get("to") or "")
-                 for t in selected)
+    """The version of each selected history (the file actually read, its
+    modification time in ns and size, its currency: cache_store.fingerprint):
+    any rewrite of the prices, a switch between the shared, seed and private
+    copy or a currency change makes an export built before it stale."""
+    return tuple(selected), cs.fingerprint(selected)
 
 
 def export_payload(selected: list, kind: str, fmt: str, today=None) -> dict:

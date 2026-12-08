@@ -8,8 +8,24 @@ import numpy as np
 import pandas as pd
 import pytest
 from conftest import make_history
+from streamlit.testing.v1 import AppTest
+from test_isolation import Users
 
 import cache_store as cs
+
+
+@pytest.fixture
+def users(monkeypatch):
+    return Users(monkeypatch)
+
+
+@pytest.fixture
+def app(yahoo):
+    at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "ohlcv_app.py"),
+                           default_timeout=180)
+    at.run()
+    assert not at.exception
+    return at
 
 
 def _behind(yahoo, ticker, n=3):
@@ -61,7 +77,7 @@ def test_a_failed_replacement_never_mixes_adjustment_bases(yahoo, monkeypatch):
     st = mu.update(["AAPL"], retries=1, sleep=lambda s: None, pause=0)
     assert "AAPL" in st["failed"] and st["status"] == "failed"
     monkeypatch.setattr(cs.yf, "download", real)           # provider back: reconciled
-    df, src = cs.get_data("AAPL")
+    _df, src = cs.get_data("AAPL")
     assert src == "redownloaded" and "adjustment_pending" not in cs._read_meta("AAPL")
 
 
@@ -71,7 +87,7 @@ def test_a_truncated_replacement_is_rejected(yahoo):
     short = full.iloc[-300:].copy()                        # Yahoo answers 300 rows only
     short[["Open", "High", "Low", "Close", "Adj Close"]] /= 2
     yahoo.data["AAPL"] = short
-    df, src = cs.get_data("AAPL")
+    _df, src = cs.get_data("AAPL")
     assert src == "adjustment_pending"
     pd.testing.assert_frame_equal(cs.load_cache("AAPL")[0], before)
 
@@ -178,9 +194,8 @@ def test_a_worker_thread_never_falls_back_to_another_workspace(monkeypatch):
     assert "no workspace bound" in out["unbound"]
     assert out["bound"] == ("s_" + "a" * 24, {"AAPL"})
     assert ws.space() == "local" and "AAPL" not in ws.assets()     # main thread: CLI
-    with pytest.raises(ValueError):
-        with ws.bound("../x"):
-            pass
+    with pytest.raises(ValueError), ws.bound("../x"):
+        pass
 
 
 def test_add_assets_reads_the_workspace_once(monkeypatch):
@@ -205,6 +220,7 @@ def _update_seed_module():
 
 def test_an_abandoned_update_lock_never_blocks_later_runs(tmp_path, monkeypatch):
     import threading
+
     import market_update as mu
     import workspace as ws
     mod = _update_seed_module()
@@ -241,6 +257,7 @@ def test_the_first_slot_follows_the_european_close_and_preflight_is_dependency_f
     import datetime as dt
     import subprocess
     import sys
+
     import market_update as mu
     import run_slots as rs
     root = Path(__file__).resolve().parents[1]
@@ -254,7 +271,8 @@ def test_the_first_slot_follows_the_european_close_and_preflight_is_dependency_f
     code = ("import sys, runpy; runpy.run_path(r'%s', run_name='due')['main']([]);"
             "print(sorted(m for m in sys.modules if m.split('.')[0] in "
             "('pandas','numpy','yfinance','streamlit','cache_store')))" % (root / "tools" / "due.py"))
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                         timeout=60, check=False)
     assert out.returncode == 0, out.stderr
     lines = out.stdout.split()
     assert lines[0] in ("due=true", "due=false") and out.stdout.strip().endswith("[]")
@@ -307,6 +325,7 @@ def _slow(yahoo, monkeypatch, delay=0.3):
 
 def test_the_engine_downloads_concurrently_in_order_with_one_workspace_write(yahoo, monkeypatch):
     import time as _t
+
     import workspace as ws
     names = [f"T{i}" for i in range(9)]
     for i, t in enumerate(names):
@@ -356,3 +375,122 @@ def test_not_found_is_not_retried(yahoo):
     results, _ = cs.fetch_many(["NOPE"], attempts=3, sleep=waits.append)
     assert results[0].error[0] == "not_found" and waits == []
     assert yahoo.calls.count(("NOPE", "full")) == 1
+
+
+# --- sessions, exports, tables -----------------------------------------------------------
+def test_an_active_reading_session_is_not_pruned(users):
+    import datetime as dt
+    import os
+    import time as _t
+
+    import watchlists as wl
+    import workspace as ws
+    users.anon("A")
+    wl.save("mine", [])
+    old = _t.time() - 10 * 86400                      # nothing written for 10 days ...
+    for p in [ws.folder(), *ws.folder().rglob("*")]:
+        os.utime(p, (old, old))
+    assert ws.touch_activity()                        # ... but the session is in use
+    assert not ws.touch_activity()                    # at most once an hour
+    assert ws.prune_anonymous() == 0 and wl.names() == ["mine"]
+    future = dt.datetime.now().timestamp() + 10 * 86400
+    assert ws.prune_anonymous(now=future) == 1        # unused for 10 days: pruned
+
+
+def test_touching_activity_never_creates_a_private_folder(users):
+    import workspace as ws
+    users.anon("B")
+    assert not ws.folder().exists()
+    assert ws.touch_activity() is False and not ws.folder().exists()
+
+
+def test_export_version_changes_when_prices_are_rewritten_with_the_same_dates(yahoo):
+    import tab_cache
+    cs.get_data("AAPL")
+    v1 = tab_cache.data_version(["AAPL"])
+    df, meta = cs.load_cache("AAPL")
+    df.loc[df.index[-5], "Close"] *= 1.01             # a correction, same last date
+    cs.save_cache("AAPL", df, meta)
+    assert tab_cache.data_version(["AAPL"]) != v1
+
+
+def test_autofit_measures_a_bounded_sample():
+    import ui
+    df = pd.DataFrame({"T": ["x"] * 50_000 + ["a much longer value"], "N": [None] * 50_001})
+    cfg = ui.autofit_columns(df, index=False)
+    assert cfg["T"].get("width") == len("a much longer value") * 8 + 32   # in the tail
+
+
+def test_a_backup_restore_decodes_the_histories_once_and_keeps_the_import_time(users, monkeypatch):
+    import backup
+    users.anon("C")
+    hist = make_history("2020-01-02", "2021-06-30", base=10.0)[["Open", "High", "Low", "Close", "Volume"]]
+    cs.save_imported("MYCSV", hist, imported_at="2021-07-01 09:00:00")
+    raw = backup.export_zip()
+    users.anon("D")
+    cfg, files = backup.parse(raw, "b.zip")
+    calls = []
+    real = backup._imported_frames
+    monkeypatch.setattr(backup, "_imported_frames", lambda f: calls.append(1) or real(f))
+    rep = backup.restore(cfg, files)
+    assert rep["imported"] == ["MYCSV"] and calls == []          # not decoded again
+    assert cs._read_meta_ro("MYCSV")["last_checked"] == "2021-07-01 09:00:00"
+    assert np.allclose(cs.load_cache("MYCSV")[0]["Close"], hist["Close"])
+
+
+# --- eligibility and registry --------------------------------------------------------------
+def test_eligibility_requires_adjusted_close_and_fx_coverage(yahoo):
+    import frontier as fr
+    cs.get_data("AAPL", extras=True)                       # USD, Adj Close
+    cs.get_data("MSFT")                                    # no Adj Close requested
+    end = cs.expected_last_session("AAPL")
+    start = end - pd.DateOffset(years=3)
+    st_ = fr.universe_status(["AAPL", "MSFT"], start, end, "EUR").set_index("Ticker")
+    assert "Missing FX conversion" in st_.at["AAPL", "Reason"]      # no USD→EUR rate yet
+    cs.get_data("EURUSD=X")
+    eur = cs.load_cache("EURUSD=X")[0]
+    cs.save_cache("EURUSD=X", eur[eur.index < end - pd.DateOffset(years=2)],
+                  cs._read_meta("EURUSD=X"))                # stops two years early
+    st_ = fr.universe_status(["AAPL"], start, end, "EUR").set_index("Ticker")
+    assert st_.at["AAPL", "Status"] == "Excluded" and "covers only" in st_.at["AAPL", "Reason"]
+    st_ = fr.universe_status(["AAPL", "MSFT"], start, end, "USD").set_index("Ticker")
+    assert st_.at["AAPL", "Status"] == "Eligible"
+    assert st_.at["MSFT", "Status"] == "Excluded" and "Adjusted Close" in st_.at["MSFT", "Reason"]
+
+
+def test_the_registry_states_only_what_it_knows():
+    import indices
+    for d in indices.REGISTRY.values():
+        assert (d.policy == "Accumulating") == ("(acc)" in d.benchmark_name.lower())
+    dax = indices.REGISTRY["dax40"]
+    text = indices.describe_listing(dax.benchmark, dax.benchmark_name,
+                                    dax.benchmark_currency, dax.exposure)
+    assert "Xetra" in text and "Germany exposure" in text and "not stated" in text
+    assert indices.exchange_of("MIBA.MI") == "Borsa Italiana"
+
+
+def test_use_adjusted_close_only_is_on_by_default_and_close_is_an_explicit_choice(yahoo):
+    import frontier as fr
+    cs.get_data("AAPL", extras=True)
+    cs.get_data("MSFT")                                    # Close only
+    end = cs.expected_last_session("AAPL")
+    start = end - pd.DateOffset(years=3)
+    with pytest.raises(fr.DataError):
+        fr.build_panel(["AAPL", "MSFT"], start, end, "USD")          # default: Adj Close only
+    st_ = fr.universe_status(["MSFT"], start, end, "USD", adj_only=False).set_index("Ticker")
+    assert st_.at["MSFT", "Status"] == "Eligible" and "dividends not included" in st_.at["MSFT", "Reason"]
+    panel = fr.build_panel(["AAPL", "MSFT"], start, end, "USD", adj_only=False)
+    assert panel.diagnostics["close_used"] == ["MSFT"]               # AAPL keeps Adj Close
+    assert any(fr.CLOSE_NOTE in n and "MSFT" in n for n in panel.notes)
+    close = cs.load_column("MSFT", "Close")
+    assert np.isclose(panel.prices["MSFT"].iloc[-1], close.loc[panel.prices.index[-1]])
+
+
+def test_the_adjusted_close_toggle_exists_in_markowitz_and_black_litterman(app):
+    from conftest import open_tab
+    for t in ("AAPL", "MSFT"):                             # titles in my cache
+        cs.get_data(t, extras=True)
+    for tab, key in (("Markowitz", "mk_adj_only"), ("Black", "bl_adj_only")):
+        open_tab(app, tab)
+        box = app.checkbox(key=key)
+        assert box.value is True and box.label == "Use Adjusted Close only"

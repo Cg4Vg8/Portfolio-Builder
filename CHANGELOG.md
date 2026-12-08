@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-08 — Integrity audit, cache-first, download engine, Adjusted Close option
+
+- **Use Adjusted Close only** (Markowitz and Black–Litterman, on by default): off,
+  a title without Adjusted Close uses its Close (price only, dividends not
+  included); the titles on Close are listed in the eligibility table and in the
+  result notes. Adjusted Close is always used where it exists.
+- Corporate actions: re-adjustments detected on 10 overlapping sessions; a failed
+  replacement keeps the last valid history (`adjustment_pending`), never mixes
+  adjustment bases; truncated replacements rejected; special dividends up to
+  100% of the price kept.
+- Cache-first: current cached data is served with no provider request and no
+  metadata write.
+- One download engine (`cache_store.fetch_many`): 4 workers, shared pacing,
+  backoff with jitter for transient errors only, per-job errors and counters,
+  one workspace write per job. Measured live from an empty cache: 10 tickers
+  5.8 s, 50 in 15.5 s, 100 in 27.2 s.
+- Eligibility shared by Markowitz and Black–Litterman: Adjusted Close and FX
+  coverage (≥ 95% of the title's dates) checked.
+- Scheduled update at 18:15 (after the European closes) and 22:45 Rome;
+  dependency-free preflight; OS lock instead of a marker a crash left behind.
+- FX path chosen by coverage; core-import migration renames ticker keys only;
+  worker threads bound to their workspace; activity marker for anonymous
+  folders; backup restore decodes histories once and keeps the import time;
+  stronger export versions; bounded autofit; registry states the distribution
+  policy only when the fund name does; two unused functions removed.
+
 ## 2026-12-08 — Dependencies, logging, storage check, Local CAPM, index groups, exports
 
 - Dependencies: `requirements.txt` is the only runtime manifest (the duplicate

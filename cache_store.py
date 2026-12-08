@@ -399,12 +399,12 @@ def _layer_meta(pq: Path, js: Path) -> dict:
         return hit
     try:
         raw = _memo_read(js, _json_reader)
-    except Exception:
+    except Exception:                                                # noqa: BLE001
         raw = None
     meta = raw if isinstance(raw, dict) else {}
     try:
         rows, cols = _memo_read(pq, _pq_summary, "column")
-    except Exception:
+    except Exception:                                                # noqa: BLE001
         rows, cols = None, None
     if rows is not None and (meta.get("rows") != rows or not meta.get("to")):
         meta = dict(meta)
@@ -418,7 +418,7 @@ def _layer_meta(pq: Path, js: Path) -> dict:
                          if rows and "Close" in close else None,
                          "meta_rebuilt": True})
             meta.setdefault("schema", SCHEMA_VERSION)
-        except Exception:
+        except Exception:                                            # noqa: BLE001
             pass
     if len(_LAYER_MEMO) > 2048:
         _LAYER_MEMO.clear()
@@ -512,7 +512,7 @@ def _read_meta_ro(ticker: str) -> dict:
             if isinstance(state, dict) and state:
                 return {**meta, **{k: v for k, v in state.items() if k not in STRUCTURAL}}
         return meta
-    except Exception:
+    except Exception:                                                # noqa: BLE001
         return {}
 
 
@@ -547,7 +547,7 @@ def _update_meta(ticker: str, changes: dict):
             return
         try:
             cur = json.loads(target.read_text()) if target.exists() else {}
-        except Exception:
+        except Exception:                                            # noqa: BLE001
             cur = {}
         if not isinstance(cur, dict):
             cur = {}
@@ -861,7 +861,7 @@ def migrate_legacy_imports() -> int:
         js = CACHE_DIR / f"{s}.json"
         try:
             meta = json.loads(js.read_text())
-        except Exception:
+        except Exception:                                            # noqa: BLE001
             continue
         if not (isinstance(meta, dict) and meta.get("imported")):
             continue
@@ -944,7 +944,7 @@ def _original_meta(js: Path):
         return None, "metadata file missing"
     try:
         raw = json.loads(js.read_text(encoding="utf-8"))
-    except Exception as e:
+    except Exception as e:                                           # noqa: BLE001
         return None, f"metadata unreadable ({type(e).__name__})"
     if not isinstance(raw, dict):
         return None, "metadata is not an object"
@@ -998,7 +998,7 @@ def storage_check(tickers=None, full: bool = False, now=None) -> dict:
         try:
             rows, _cols = _memo_read(pq, _pq_summary, "column")
             idx = _memo_read(pq, _read_index, "column").index
-        except Exception as e:
+        except Exception as e:                                       # noqa: BLE001
             row["problems"] = [f"parquet unreadable ({type(e).__name__})"]
             out["corrupt"].append(t)
             continue
@@ -1042,7 +1042,7 @@ def storage_check(tickers=None, full: bool = False, now=None) -> dict:
                         float(df["Close"].iloc[-1]), float(lc), rtol=1e-9, atol=0):
                     problems.append("last close differs from the metadata")
                     out["mismatch"].append(t)
-            except Exception as e:
+            except Exception as e:                                   # noqa: BLE001
                 problems.append(f"parquet unreadable ({type(e).__name__})")
                 out["corrupt"].append(t)
         if last is not None:
@@ -1051,7 +1051,7 @@ def storage_check(tickers=None, full: bool = False, now=None) -> dict:
                 if pd.Timestamp(last) < expected - pd.Timedelta(days=7):
                     out["stale"].append(t)
                     problems.append(f"last date {last}, expected {expected.date()}")
-            except Exception as e:
+            except Exception as e:                                   # noqa: BLE001
                 problems.append(f"freshness not checked ({type(e).__name__})")
         row["problems"] = problems
     for k in ("mismatch", "corrupt"):
@@ -1147,8 +1147,9 @@ def export_csv_bytes(ticker: str, extended: bool = False) -> bytes:
 
 
 @ws.consistent_read
-def save_imported(ticker: str, df: pd.DataFrame):
+def save_imported(ticker: str, df: pd.DataFrame, imported_at: str | None = None):
     """Store a user-provided history (never refreshed from Yahoo).
+    `imported_at`: the original import time (restore of a backup).
     Adj Close / Dividends are kept only if the file had them. The symbol of an
     official core series (e.g. SONIA, ESTR, ^IRX, EURUSD=X) is refused: a
     private file must never replace it silently."""
@@ -1157,7 +1158,7 @@ def save_imported(ticker: str, df: pd.DataFrame):
                          f"your file under another name (e.g. '{ticker}-CSV')")
     save_cache(ticker, df, {
         "imported": True, "schema": SCHEMA_VERSION,
-        "last_checked": _now_str(),
+        "last_checked": imported_at or _now_str(),
     })
 
 
@@ -1396,7 +1397,7 @@ def _cb_download(ticker: str, start=None, now=None, extras: bool = False,
     cols = OHLCV_COLS + (EXTRA_COLS if extras else [])
     try:
         q = getattr(rates, rates.OFFICIAL_DOWNLOADS[ticker])()
-    except Exception as e:
+    except Exception as e:                                           # noqa: BLE001
         _errs()[ticker] = ("error", f"{CB_SERIES[ticker]} not reachable ({e})")
         return pd.DataFrame(columns=cols)
     if start is not None:
@@ -1444,7 +1445,7 @@ def download(ticker: str, start=None, now=None, extras: bool = False,
                                   **kw)
             else:
                 raw = yf.download(ticker, period="max", **kw)
-        except Exception as e:
+        except Exception as e:                                       # noqa: BLE001
             raw = None
             catcher.messages.append(f"{type(e).__name__}: {e}")
         finally:

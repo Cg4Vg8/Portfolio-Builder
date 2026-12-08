@@ -655,7 +655,7 @@ constituents) and the core series — and is browsed, filtered and
 selected in the **Catalog** tab without reading any history. The **core data**
 are 13 series: the exchange rates EURUSD, GBPUSD, GBPEUR, GBPCHF, GBPJPY
 (inverses and USD crosses are derived), the risk-free rates €STR, ^IRX,
-SONIA and the five accumulating beta benchmark ETFs IUSQ.DE, SXR8.DE, EXS1.DE,
+SONIA and the five beta benchmark ETFs (returns on Adjusted Close) IUSQ.DE, SXR8.DE, EXS1.DE,
 MIBA.MI, SXRW.DE, read in place from the read-only
 `seed/` folder. No individual stock is shipped: select stocks in the Catalog and press *Add to
 my cache* (an index level such as ^FTSE: *Add custom ticker*; default 10

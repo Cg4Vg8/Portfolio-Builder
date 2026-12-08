@@ -4,6 +4,7 @@ Constituents of the indices shipped with the app (Yahoo symbols).
 Only core histories are shipped in seed/; the equity lists are catalog metadata.
 Lists as of December 2026. Individual equities are downloaded on demand.
 """
+import dataclasses
 from dataclasses import dataclass
 
 SP100 = [
@@ -69,8 +70,8 @@ class IndexDef:
     benchmark: str                # default local CAPM benchmark (tradable proxy)
     benchmark_name: str
     benchmark_currency: str
-    exposure: str                 # geography of the benchmark's exposure
-    policy: str = "Accumulating"  # distribution policy of the benchmark listing
+    exposure: str                 # geography of the benchmark's exposure (not its domicile)
+    policy: str = ""              # distribution policy, only as stated in the fund's name
     alternative: str = ""         # the index level on Yahoo (price index, not used for beta)
     aliases: tuple = ()           # earlier display names
     core: bool = True             # benchmark history shipped in seed/ and updated
@@ -82,12 +83,44 @@ class BenchmarkDef:
     name: str
     currency: str
     exposure: str
-    policy: str = "Accumulating"
+    policy: str = ""
 
 
-GLOBAL = BenchmarkDef("IUSQ.DE", "iShares MSCI ACWI UCITS ETF (Acc)", "EUR", "WORLD")
+# What the registry states about a benchmark listing, and on what basis:
+#   exchange  from the Yahoo symbol suffix (.DE Xetra, .MI Borsa Italiana);
+#   currency  the trading currency of that listing;
+#   exposure  the geography of the index the fund tracks (shown in the Country
+#             column for these ETFs; it is NOT the fund's domicile, which the
+#             app does not record);
+#   policy    "Accumulating" only when the fund's own name says "(Acc)";
+#             otherwise not stated. Betas use Adjusted Close (dividends
+#             reinvested), so the distribution policy does not change them.
+# The S&P 100 group uses an S&P 500 ETF as its proxy (no UCITS S&P 100 ETF is
+# shipped): its beta is against the S&P 500, a wider index.
+EXCHANGES = {"DE": "Xetra", "MI": "Borsa Italiana"}
 
-REGISTRY = {d.id: d for d in (
+
+def exchange_of(ticker: str) -> str:
+    return EXCHANGES.get(ticker.rsplit(".", 1)[-1], "") if "." in ticker else ""
+
+
+def policy_of(fund_name: str) -> str:
+    return "Accumulating" if "(acc)" in fund_name.lower() else ""
+
+
+def describe_listing(ticker: str, fund_name: str, currency: str, exposure: str) -> str:
+    """One line for the UI, stating only what the registry knows."""
+    parts = [ticker, exchange_of(ticker), currency, f"{exposure} exposure"]
+    policy = policy_of(fund_name)
+    parts.append(policy.lower() + " (per the fund name)" if policy
+                 else "distribution policy not stated")
+    return ", ".join(p for p in parts if p)
+
+
+GLOBAL = BenchmarkDef("IUSQ.DE", "iShares MSCI ACWI UCITS ETF (Acc)", "EUR", "WORLD",
+                      policy=policy_of("iShares MSCI ACWI UCITS ETF (Acc)"))
+
+REGISTRY = {d.id: dataclasses.replace(d, policy=policy_of(d.benchmark_name)) for d in (
     IndexDef("sp100", "S&P 100", tuple(SP100), "United States", "SXR8.DE",
              "iShares Core S&P 500 UCITS ETF (Acc)", "EUR", "United States",
              alternative="^OEX"),
@@ -113,7 +146,7 @@ FX = ["EURUSD=X", "GBPUSD=X", "GBPEUR=X", "GBPCHF=X", "GBPJPY=X"]
 RATES = ["ESTR", "^IRX", "SONIA"]
 # Tradable total-return proxy for MSCI ACWI (not the official index level).
 GLOBAL_BENCHMARK = GLOBAL.ticker
-# Exposure geography and trading currency of the selected accumulating listings.
+# Exposure geography and trading currency of the benchmark listings.
 BENCHMARK_MARKETS = {GLOBAL.ticker: (GLOBAL.exposure, GLOBAL.currency),
                      **{d.benchmark: (d.exposure, d.benchmark_currency)
                         for d in REGISTRY.values()}}

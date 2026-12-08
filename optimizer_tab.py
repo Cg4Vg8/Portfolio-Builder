@@ -173,6 +173,13 @@ def _universe_source(titles: list):
             st.rerun()
 
 
+ADJ_ONLY_LABEL = "Use Adjusted Close only"
+ADJ_ONLY_HELP = ("On (default): only Adjusted Close (dividends and splits included) is used; a "
+                 "title without it is excluded. Off: a title without Adjusted Close uses its "
+                 "Close (price return only, dividends NOT included); Adjusted Close is still "
+                 "used wherever it exists, and the titles on Close are listed.")
+
+
 def _universe_block(titles: list, start, end, base: str) -> list:
     """Investment Universe: the source, the selectable table (filters keep the
     selection), and the eligibility of the selected titles. Returns the
@@ -211,7 +218,7 @@ def _universe_block(titles: list, start, end, base: str) -> list:
     if start >= end:
         st.error("The start date must be before the end date.")
         return []
-    stat = fr.universe_status(selected, start, end, base)
+    stat = fr.universe_status(selected, start, end, base, ss.get("mk_adj_only", True))
     ok = stat.loc[stat["Status"] == "Eligible", "Ticker"].tolist()
     bad = stat[stat["Status"] == "Excluded"]
     st.caption(f"Available: **{len(titles)}** · Selected: **{len(selected)}** · "
@@ -282,9 +289,11 @@ def _data_block(titles: list):
                             help="Prices in other currencies are converted with the exchange "
                                  "rates in the cache (latest past rate, at most 7 days old), "
                                  "so returns include the currency effect.")
+        st.checkbox(ADJ_ONLY_LABEL, value=True, key="mk_adj_only", help=ADJ_ONLY_HELP)
         selected = _universe_block(titles, start, end, base)
         rf, rf_txt, sel, manual = _rf_block(base, end)
         capm_settings, capm_ready = _capm_block(selected, start, end)
+        capm_settings["adj_only"] = st.session_state.get("mk_adj_only", True)
         from shrinkage import SAMPLE, LEDOIT_WOLF
         capm_settings["mk_cov_estimator"] = st.selectbox(
             "Covariance estimation", [SAMPLE, LEDOIT_WOLF], key="mk_cov_estimator",
@@ -441,8 +450,10 @@ def _local_benchmarks(selected, local):
         for n, d in enumerate(shipped):
             local[d.id] = cols[n % len(cols)].text_input(
                 f"{d.name} benchmark", value=d.benchmark, key=capm.local_key(d.id),
-                help=f"Default: {d.benchmark_name} ({d.benchmark}, "
-                     f"{d.benchmark_currency}, {d.policy.lower()})").strip().upper()
+                help=f"Default: {d.benchmark_name} ("
+                     + indices.describe_listing(d.benchmark, d.benchmark_name,
+                                                d.benchmark_currency, d.exposure)
+                     + ")").strip().upper()
     custom = {gid: v.get("benchmark", "") for gid, v in index_groups.custom_groups().items()}
 
     def resolve(ovr):
@@ -633,7 +644,8 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
         if start >= end:
             raise fr.DataError("The start date must be before the end date.")
         with st.spinner("Estimating μ and Σ and computing the frontier..."):
-            panel = fr.build_panel(tickers, start, end, base)
+            panel = fr.build_panel(tickers, start, end, base,
+                                   (capm_settings or {}).get("adj_only", True))
             from shrinkage import SAMPLE, LEDOIT_WOLF, ledoit_wolf
             covariance_method = (capm_settings or {}).get("mk_cov_estimator", SAMPLE)
             if covariance_method == LEDOIT_WOLF:

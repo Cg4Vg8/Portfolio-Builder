@@ -302,6 +302,7 @@ def render():
     start=c1.date_input('Start date',value=(pd.Timestamp(today)-pd.DateOffset(years=10)).date(),min_value=dt.date(1900,1,1),max_value=today,key='bl_start')
     end=c2.date_input('End date',value=today,min_value=dt.date(1900,1,1),max_value=today,key='bl_end')
     base=c3.selectbox('Analysis currency',fx.BASE_CURRENCIES,key='bl_base')
+    adj_only=st.checkbox(mk.ADJ_ONLY_LABEL,value=True,key='bl_adj_only',help=mk.ADJ_ONLY_HELP)
     previous_rf=ss.get('bl_rf_sel') if ss.get('bl_rf_base')==base else None
     rf,rf_txt,rf_key,_=mk._rf_block(base,end,prefix='bl')
     if previous_rf and rf_key!=previous_rf:
@@ -311,6 +312,11 @@ def render():
     st.caption('A reference portfolio is assumed efficient for reverse optimization; it is not necessarily the actual market. Historical Max Sharpe can reproduce unstable historical means. GMV is a hypothetical risk-based reference.')
     if len(selected)<2 or missing or start>=end or rf is None:
         st.info('Choose at least two eligible assets, resolve missing assets and choose a valid period and risk-free rate.'); return
+    stat=fr.universe_status(selected,start,end,base,adj_only); bad=stat[stat['Status']=='Excluded']
+    if not bad.empty:  # the same eligibility rules as Markowitz (frontier.universe_status)
+        st.warning('Not eligible for this period and currency: '+'; '.join(f'{r.Ticker}: {r.Reason}' for r in bad.itertuples()))
+        st.button(f'Remove ineligible assets from selection ({len(bad)})',key='btn_bl_remove_ineligible',on_click=ui.set_selection,args=('bl_uni',stat.loc[stat['Status']=='Eligible','Ticker'].tolist()))
+        return
     caps=[]; custom=[]; saved=None
     if ref==REFS[0]:
         key=_sig(selected)[:12]
@@ -375,15 +381,15 @@ def render():
         saved_data=_reference_snapshot(saved)
     except (OSError,ValueError) as e:
         st.warning('Reference portfolio unavailable: '+str(e)); return
-    sig=_sig(selected,start,end,base,rf.rate,rf_key,method,ref,caps,custom,saved,saved_data,cal,value,historical,anchor,benchmark,fp)
+    sig=_sig(selected,start,end,base,adj_only,rf.rate,rf_key,method,ref,caps,custom,saved,saved_data,cal,value,historical,anchor,benchmark,fp)
     if st.button('Calculate market-implied returns',key='btn_bl_prior',type='primary'):
         ss.pop('bl_prior',None); ss.pop('bl_result',None)
         try:
-            panel=fr.build_panel(selected,start,end,base); hist,S=fr.estimate(panel.R)
+            panel=fr.build_panel(selected,start,end,base,adj_only); hist,S=fr.estimate(panel.R)
             w=_reference(selected,ref,hist,S,rf.rate,caps,custom,saved_data,base,end)
             if cal==CAL[2]:
                 if not benchmark or cs.is_private(benchmark): raise ValueError('Choose a public benchmark.')
-                bp=fr.build_panel([benchmark],start,end,base); bh,bs=fr.estimate(bp.R)
+                bp=fr.build_panel([benchmark],start,end,base,adj_only); bh,bs=fr.estimate(bp.R)
                 d=bl.calibrate(S,w,rf.rate,'external',float(bh.iloc[0]) if historical else value,benchmark_variance=float(bs.iloc[0,0]))
             elif cal==CAL[3]:
                 d=bl.calibrate(S,w,rf.rate,'anchor',float(hist[anchor]) if historical else value,anchor=selected.index(anchor))

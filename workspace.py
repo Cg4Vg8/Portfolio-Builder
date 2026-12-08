@@ -461,8 +461,36 @@ def auto_update_everyone() -> list:
     return sorted(out)
 
 
+ACTIVITY = ".active"           # touched while a session uses its private folder
+ACTIVITY_EVERY_S = 3600
+
+
+def touch_activity(now: float | None = None) -> bool:
+    """Mark the current user's private folder as in use (at most once an
+    hour; never creates the folder: a session that has saved nothing has
+    nothing to keep). A session that only reads its data for days is not
+    pruned as inactive. Returns True when the marker was written."""
+    d = folder()
+    if not d.is_dir():
+        return False
+    marker = d / ACTIVITY
+    now = now or time.time()
+    try:
+        if now - marker.stat().st_mtime < ACTIVITY_EVERY_S:
+            return False
+    except OSError:
+        pass
+    try:
+        marker.touch()
+        os.utime(marker, (now, now))
+        return True
+    except OSError:
+        return False
+
+
 def prune_anonymous(ttl_days: float = ANON_TTL_DAYS, now: float | None = None) -> int:
-    """Delete the folders of anonymous sessions unchanged for `ttl_days`."""
+    """Delete the folders of anonymous sessions unused for `ttl_days`: no file
+    changed and no activity mark (touch_activity) in that time."""
     now = now or time.time()
     n = 0
     try:

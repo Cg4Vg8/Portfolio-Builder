@@ -50,7 +50,7 @@ def _run():
     try:
         status = mu.update(tickers, add=False,
                            progress=lambda f, t: print(f"[{f:5.0%}] {t}", flush=True))
-    except Exception as e:
+    except Exception as e:                   # noqa: BLE001 - every run leaves a report
         status = mu.failed_status(f"{type(e).__name__}: {e}", started)
     mu.write_status(status, SEED)
     print(f"{status['status']}: " + ", ".join(
