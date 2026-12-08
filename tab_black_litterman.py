@@ -367,7 +367,8 @@ def render():
             if st.button('Fetch benchmark history',key='btn_bl_benchmark'):
                 try:
                     if not cs.is_valid_ticker(benchmark) or cs.is_private(benchmark): raise ValueError('Use a valid public benchmark ticker.')
-                    df,src=cs.get_data(benchmark,extras=True,start=pd.Timestamp(start),end=pd.Timestamp(end) if end<today else None,add=True)
+                    with cs.own_job():
+                        df,src=cs.get_data(benchmark,extras=True,start=pd.Timestamp(start),end=pd.Timestamp(end) if end<today else None,add=True)
                     if df is None or df.empty: raise ValueError('Benchmark unavailable.')
                     st.success(f'{benchmark}: {src}')
                 except Exception as e: st.error(str(e))

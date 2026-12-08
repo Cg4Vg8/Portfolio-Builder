@@ -690,7 +690,8 @@ def rate_quotes(key: str, end=None, download: bool = False):
     if download and stale:
         src = ("the " + cs.CB_SERIES[key]) if key in cs.CB_SERIES else "Yahoo Finance"
         try:
-            df, _ = cs.get_data(key)
+            with cs.own_job():
+                df, _ = cs.get_data(key)
             if df is not None and not df.empty:
                 return df["Close"], f"{key} updated from {src}"
             note = f"no data from {src}"

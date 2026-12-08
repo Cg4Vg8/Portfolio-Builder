@@ -563,3 +563,30 @@ def test_exports_read_one_column_and_build_the_zip_one_instrument_at_a_time(yaho
     assert z["missing"] == ["NOPE"] and full_reads == ["AAPL", "MSFT"]
     with _zip.ZipFile(_io.BytesIO(z["data"])) as zf:
         assert sorted(zf.namelist()) == ["AAPL_ohlcv_adj_div.csv", "MSFT_ohlcv_adj_div.csv"]
+
+
+def test_single_ui_downloads_run_as_their_own_job(yahoo):
+    cs.stats_reset()
+    cs.LAST_ERRORS.clear()
+    with cs.own_job() as job:
+        df, _ = cs.get_data("AAPL")
+        bad, _ = cs.get_data("NOPE1")
+    assert df is not None and not df.empty and (bad is None or bad.empty)
+    assert job.stats["yahoo_calls"] >= 1 and "NOPE1" in job.errors
+    assert cs.STATS["yahoo_calls"] == 0 and cs.LAST_ERRORS == {}   # shared state untouched
+    assert cs._JOB.get() is None
+
+
+def test_the_ui_wraps_its_single_downloads_in_a_job():
+    import ast
+    for name in ("frontier.py", "optimizer_tab.py", "tab_black_litterman.py"):
+        tree = ast.parse((Path(cs.__file__).parent / name).read_text(encoding="utf-8"))
+        parents = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                 and getattr(n.func, "attr", "") == "get_data"]
+        assert calls, name
+        for c in calls:
+            node = c
+            while node in parents and not isinstance(node, ast.With):
+                node = parents[node]
+            assert isinstance(node, ast.With) and "own_job" in ast.unparse(node.items[0]), name

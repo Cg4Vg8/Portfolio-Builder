@@ -415,7 +415,8 @@ def _capm_block(selected, start, end):
                                     help="Default benchmark ETFs are shipped with the app. Use this to refresh data or fetch a custom benchmark."):
             for b in benchmarks:
                 try:
-                    df, src = cs.get_data(b, extras=True, start=pd.Timestamp(end)-pd.DateOffset(years=years), end=pd.Timestamp(end) if end < datetime.date.today() else None, add=False)
+                    with cs.own_job():
+                        df, src = cs.get_data(b, extras=True, start=pd.Timestamp(end)-pd.DateOffset(years=years), end=pd.Timestamp(end) if end < datetime.date.today() else None, add=False)
                     if df is None or df.empty or "Adj Close" not in df:
                         st.error(f"{b}: adjusted history unavailable ({src})")
                     else:

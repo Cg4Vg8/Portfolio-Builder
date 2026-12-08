@@ -14,6 +14,9 @@
   JSON left from another generation (crash between the two renames, even with
   the same row count) is detected, the metadata rebuilt from the Parquet file
   and the series flagged by the storage check.
+- Single downloads started from the UI (risk-free refresh, CAPM and BL
+  benchmarks) run as a job of their own (`cache_store.own_job`): their counters
+  and errors never touch the module-level state shared by every session.
 - Cache exports: Close / Adj Close read only that column from each file; the ZIP
   is built one instrument at a time (full histories never all in memory).
 - Black–Litterman states that market capitalizations are current values, not

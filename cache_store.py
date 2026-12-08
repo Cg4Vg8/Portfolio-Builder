@@ -1331,6 +1331,19 @@ _JOB = contextvars.ContextVar("download_job", default=None)
 _STATS_LOCK = threading.Lock()
 
 
+@contextlib.contextmanager
+def own_job():
+    """Run single downloads (get_data) as a job of their own: their counters and
+    errors never touch the module-level ones shared by every session. Used by
+    the UI; scripts and tests may keep the module-level state."""
+    job = Job()
+    token = _JOB.set(job)
+    try:
+        yield job
+    finally:
+        _JOB.reset(token)
+
+
 def _stat(key: str, value):
     job = _JOB.get()
     d = job.stats if job is not None else STATS
