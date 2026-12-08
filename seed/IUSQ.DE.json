@@ -7,13 +7,13 @@
   "country": "WORLD"
  },
  "schema": 3,
- "last_checked": "2026-12-07 21:37:24",
+ "last_checked": "2026-12-08 17:29:53",
  "last_full_download": "2026-12-07 21:22:36",
  "full_download_reason": "new ticker",
- "rows": 3839,
+ "rows": 3840,
  "from": "2011-10-21",
- "to": "2026-12-07",
- "last_close": 106.5199966430664,
+ "to": "2026-12-08",
+ "last_close": 106.4000015258789,
  "columns": [
   "Open",
   "High",
@@ -23,6 +23,6 @@
   "Volume",
   "Dividends"
  ],
- "digest": "6de275ccac4e5b90",
- "saved": "2026-12-07T20:22:36.806960Z"
+ "digest": "11947ff4547eb1e6",
+ "saved": "2026-12-08T17:29:53.349758Z"
 }

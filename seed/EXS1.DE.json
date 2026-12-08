@@ -7,13 +7,13 @@
   "country": "Germany"
  },
  "schema": 3,
- "last_checked": "2026-12-07 21:37:24",
+ "last_checked": "2026-12-08 17:29:53",
  "last_full_download": "2026-12-07 21:22:39",
  "full_download_reason": "new ticker",
- "rows": 4808,
+ "rows": 4809,
  "from": "2008-01-02",
- "to": "2026-12-07",
- "last_close": 212.60000610351562,
+ "to": "2026-12-08",
+ "last_close": 212.3000030517578,
  "columns": [
   "Open",
   "High",
@@ -23,6 +23,6 @@
   "Volume",
   "Dividends"
  ],
- "digest": "225e0e84fca1087a",
- "saved": "2026-12-07T20:22:39.389632Z"
+ "digest": "f8251c7db94bce7a",
+ "saved": "2026-12-08T17:29:53.384259Z"
 }

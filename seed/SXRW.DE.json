@@ -7,13 +7,13 @@
   "country": "United Kingdom"
  },
  "schema": 3,
- "last_checked": "2026-12-07 21:37:24",
+ "last_checked": "2026-12-08 17:29:53",
  "last_full_download": "2026-12-07 21:22:41",
  "full_download_reason": "new ticker",
- "rows": 4078,
+ "rows": 4079,
  "from": "2010-03-16",
- "to": "2026-12-07",
- "last_close": 272.0,
+ "to": "2026-12-08",
+ "last_close": 271.5,
  "columns": [
   "Open",
   "High",
@@ -23,6 +23,6 @@
   "Volume",
   "Dividends"
  ],
- "digest": "408ba3705e3a564d",
- "saved": "2026-12-07T20:22:41.540564Z"
+ "digest": "21b69aa870815aa9",
+ "saved": "2026-12-08T17:29:53.394448Z"
 }

@@ -7,13 +7,13 @@
   "country": "Italy"
  },
  "schema": 3,
- "last_checked": "2026-12-07 21:37:24",
+ "last_checked": "2026-12-08 17:29:53",
  "last_full_download": "2026-12-07 21:22:40",
  "full_download_reason": "new ticker",
- "rows": 1437,
+ "rows": 1438,
  "from": "2021-04-19",
- "to": "2026-12-07",
- "last_close": 25.889999389648438,
+ "to": "2026-12-08",
+ "last_close": 25.875,
  "columns": [
   "Open",
   "High",
@@ -23,6 +23,6 @@
   "Volume",
   "Dividends"
  ],
- "digest": "3c3d9453dd571dea",
- "saved": "2026-12-07T20:22:40.386981Z"
+ "digest": "94c8dd87ae4e03f4",
+ "saved": "2026-12-08T17:29:53.385948Z"
 }
