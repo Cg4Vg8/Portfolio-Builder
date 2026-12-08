@@ -1,4 +1,7 @@
 """README tab (imported only when the tab is open)."""
+import functools
+from pathlib import Path
+
 import streamlit as st
 
 # Map of the app shown in the README: keep it in step with the tabs
@@ -124,6 +127,12 @@ PORTFOLIO OPTIMIZER
     ├── 6. Markowitz optimization — how it works
     └── 7. Black-Litterman — methodology
 """
+
+
+@functools.lru_cache(maxsize=8)
+def _doc(name: str) -> str:
+    """A Markdown document shipped with the app, read once per process."""
+    return (Path(__file__).with_name(name)).read_text(encoding="utf-8")
 
 
 def render():
@@ -738,8 +747,7 @@ borrow cost — 10: 0.03 / 0.01 s, 50: 0.32 / 0.04 s, 100: 2.0 / 0.2 s,
 
     st.divider()
     st.subheader("Black-Litterman — methodology", anchor="readme-bl")
-    from pathlib import Path
-    st.markdown(Path(__file__).with_name("BLACK_LITTERMAN.md").read_text(encoding="utf-8"))
+    st.markdown(_doc("BLACK_LITTERMAN.md"))
     st.latex(r"\Pi=\lambda\Sigma w_{ref},\quad \mu_0=\Pi+r_f\mathbf{1}")
     st.latex(r"T_{ij}=\frac{\Sigma_{ij}}{\Sigma_{jj}},\quad \mu_{final}=\mu_0+\gamma T d")
     st.latex(r"\mu_{BL}=\mu_0+CP^T(PCP^T+\Omega)^{-1}(Q-P\Pi)")

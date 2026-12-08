@@ -91,37 +91,46 @@ def export_payload(selected: list, kind: str, fmt: str, today=None) -> dict:
     included, missing} (data None when nothing can be exported)."""
     stamp = pd.Timestamp(today or pd.Timestamp.today()).strftime("%Y%m%d")
     col = {"close": "Close", "adj": "Adj Close"}.get(kind)
-    frames, missing = {}, []
+    # Close / Adj Close: only that column is read from each Parquet file; the
+    # full kind is checked by its dates and read one ticker at a time below
+    series, missing = {}, []
     for tk in selected:
-        f = cs.export_frame(tk, extended=kind != "close")
-        if f.empty or (col and col not in f.columns):
+        if col:
+            s = cs.load_column(tk, col)
+            ok = s is not None and len(s) > 0
+        else:
+            d = cs.load_dates(tk)
+            s, ok = None, d is not None and len(d) > 0
+        if ok:
+            series[tk] = s
+        else:
             missing.append(tk)
-            continue
-        frames[tk] = f if kind == "full" else f[col]
-    out = {"included": list(frames), "missing": missing, "data": None, "name": "",
+    out = {"included": list(series), "missing": missing, "data": None, "name": "",
            "mime": "", "label": ""}
-    if not frames:
+    if not series:
         return out
     slug = {"close": "close", "adj": "adj_close", "full": "ohlcv_adj_div"}[kind]
-    if len(frames) == 1:
-        tk, f = next(iter(frames.items()))
-        f = f if kind == "full" else f.to_frame(col)
-        out.update(data=f.to_csv(date_format="%Y-%m-%d").encode("utf-8"),
+
+    def frame(tk):                    # the CSV content of one ticker, built when written
+        return cs.export_frame(tk, extended=True) if kind == "full" else series[tk].to_frame(col)
+
+    if len(series) == 1:
+        tk = next(iter(series))
+        out.update(data=frame(tk).to_csv(date_format="%Y-%m-%d").encode("utf-8"),
                    name=f"{tk}_{slug}_{stamp}.csv", mime="text/csv", label=f"💾 {tk} CSV")
     elif kind == "full" or fmt == EXPORT_FORMATS[1]:
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-            for tk, f in frames.items():
-                f = f if kind == "full" else f.to_frame(col)
-                zf.writestr(f"{tk}_{slug}.csv", f.to_csv(date_format="%Y-%m-%d"))
-        out.update(data=buf.getvalue(), name=f"{slug}_{len(frames)}_tickers_{stamp}.zip",
-                   mime="application/zip", label=f"💾 ZIP ({len(frames)} files)")
+            for tk in series:         # one instrument in memory at a time
+                zf.writestr(f"{tk}_{slug}.csv", frame(tk).to_csv(date_format="%Y-%m-%d"))
+        out.update(data=buf.getvalue(), name=f"{slug}_{len(series)}_tickers_{stamp}.zip",
+                   mime="application/zip", label=f"💾 ZIP ({len(series)} files)")
     else:
-        wide = pd.DataFrame(frames).sort_index()
+        wide = pd.DataFrame(series).sort_index()
         wide.index.name = "Date"
         out.update(data=wide.to_csv(date_format="%Y-%m-%d").encode("utf-8"),
-                   name=f"{slug}_{len(frames)}_tickers_{stamp}.csv", mime="text/csv",
-                   label=f"💾 Wide CSV ({len(frames)} tickers)")
+                   name=f"{slug}_{len(series)}_tickers_{stamp}.csv", mime="text/csv",
+                   label=f"💾 Wide CSV ({len(series)} tickers)")
     return out
 
 

@@ -14,6 +14,8 @@
   JSON left from another generation (crash between the two renames, even with
   the same row count) is detected, the metadata rebuilt from the Parquet file
   and the series flagged by the storage check.
+- Cache exports: Close / Adj Close read only that column from each file; the ZIP
+  is built one instrument at a time (full histories never all in memory).
 - Black–Litterman states that market capitalizations are current values, not
   point-in-time.
 - Cache-first: current cached data is served with no provider request and no

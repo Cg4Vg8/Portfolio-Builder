@@ -532,3 +532,34 @@ def test_a_complete_write_carries_the_same_generation_in_both_files(yahoo):
     meta = cs._layer_meta(pq, js)
     assert gen and meta["digest"] == gen and not meta.get("meta_rebuilt")
     assert "AAPL" not in cs.storage_check(["AAPL"])["mismatch"]
+
+
+def test_exports_read_one_column_and_build_the_zip_one_instrument_at_a_time(yahoo, monkeypatch):
+    import io as _io
+    import zipfile as _zip
+
+    import tab_cache
+    for t in ("AAPL", "MSFT"):
+        cs.get_data(t)
+    expected = {t: cs.load_cache(t)[0] for t in ("AAPL", "MSFT")}
+    full_reads = []
+    real, real_load = cs.export_frame, cs.load_cache
+
+    def counted(tk, extended=False):
+        full_reads.append(tk)
+        return real(tk, extended)
+    monkeypatch.setattr(cs, "export_frame", counted)
+    monkeypatch.setattr(cs, "load_cache", lambda *_a, **_k: pytest.fail("full read"))
+    wide = tab_cache.export_payload(["AAPL", "MSFT"], "close", tab_cache.EXPORT_FORMATS[0])
+    got = pd.read_csv(_io.BytesIO(wide["data"]), index_col=0, parse_dates=True)
+    for t, df in expected.items():
+        pd.testing.assert_series_equal(got[t], df["Close"], check_names=False,
+                                       check_freq=False, check_index_type=False)
+    assert not full_reads
+    adj = tab_cache.export_payload(["AAPL"], "adj", tab_cache.EXPORT_FORMATS[0])
+    assert adj["missing"] == ["AAPL"] and adj["data"] is None   # never Close for Adj Close
+    monkeypatch.setattr(cs, "load_cache", real_load)
+    z = tab_cache.export_payload(["AAPL", "MSFT", "NOPE"], "full", tab_cache.EXPORT_FORMATS[1])
+    assert z["missing"] == ["NOPE"] and full_reads == ["AAPL", "MSFT"]
+    with _zip.ZipFile(_io.BytesIO(z["data"])) as zf:
+        assert sorted(zf.namelist()) == ["AAPL_ohlcv_adj_div.csv", "MSFT_ohlcv_adj_div.csv"]
