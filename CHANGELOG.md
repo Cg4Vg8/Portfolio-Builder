@@ -37,6 +37,9 @@
   exchange rate per currency instead of one per title; the eligibility table
   reads the price column the panel uses (read once); faster Parquet reads;
   each dataset resolved once per calculation (`cache_store.snapshot`).
+- €STR is expected from 16:00 Frankfurt of the next business day (was 09:00):
+  the ECB data API can lag the 08:00 CET publication by hours (8 Dec 2026:
+  Monday's value still missing at 13:07 CET), which showed €STR as stale.
 - Adj Close & Dividends download options visible and ticked by default: in
   the Catalog for *Add to my cache* and *Load*, in the Cache tab for Update,
   Download full history and Extend history.

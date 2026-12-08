@@ -438,8 +438,10 @@ def test_rate_publication_calendars():
     # expected value is Thursday's; SONIA of D is published on D+1 (London).
     sat = pd.Timestamp("2026-03-14 12:00", tz="UTC")
     assert cs.expected_last_session("ESTR", sat) == pd.Timestamp("2026-03-12")
-    mon = pd.Timestamp("2026-03-16 12:00", tz="UTC")
+    mon = pd.Timestamp("2026-03-16 16:00", tz="UTC")     # after 16:00 Frankfurt
     assert cs.expected_last_session("ESTR", mon) == pd.Timestamp("2026-03-13")
+    noon = pd.Timestamp("2026-03-16 12:00", tz="UTC")    # ECB API may still lag
+    assert cs.expected_last_session("ESTR", noon) == pd.Timestamp("2026-03-12")
     assert cs.expected_last_session("SONIA", mon) <= pd.Timestamp("2026-03-13")
 
 

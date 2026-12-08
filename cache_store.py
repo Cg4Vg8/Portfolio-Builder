@@ -198,11 +198,16 @@ def _exchange(ticker: str):
     return suffix, _EXCHANGES.get(suffix, _DEFAULT_EXCHANGE)
 
 
+ECB_EXPECTED_AFTER = datetime.time(16, 0)   # Frankfurt; before the 18:15 Rome update
+
+
 def expected_last_session(ticker: str, now=None) -> pd.Timestamp:
     """
     Date of the most recent session of the ticker's exchange that has already
     closed (weekends skipped; NYSE holidays skipped for US tickers). €STR for a
-    day is published by the ECB the next business day, at 08:00 CET.
+    day is published by the ECB the next business day at 08:00 CET, but its
+    data API can lag several hours (2026-12-08: Monday's value still missing at
+    13:07 CET): it is expected from ECB_EXPECTED_AFTER, Frankfurt time.
     """
     if ticker == "SONIA":
         # published by the Bank of England the next London business day; its
@@ -214,12 +219,12 @@ def expected_last_session(ticker: str, now=None) -> pd.Timestamp:
                 d -= datetime.timedelta(days=1)
         return pd.Timestamp(d)
     if ticker in CB_SERIES:
-        # last publication day (a business day, from 09:00 Frankfurt) carries the
-        # value of the business day before: on a weekend the latest is Thursday's
-        # (Friday's value is published on Monday)
+        # last publication day (a business day, from ECB_EXPECTED_AFTER Frankfurt)
+        # carries the value of the business day before: on a weekend the latest
+        # is Thursday's (Friday's value is published on Monday)
         local = _utc(now).tz_convert("Europe/Berlin")
         d = local.date()
-        if d.weekday() < 5 and local.time() < datetime.time(9, 0):
+        if d.weekday() < 5 and local.time() < ECB_EXPECTED_AFTER:
             d -= datetime.timedelta(days=1)
         while d.weekday() >= 5:
             d -= datetime.timedelta(days=1)
