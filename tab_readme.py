@@ -281,8 +281,10 @@ matter**. Names are case-insensitive:
         r"""
 **In practice**
 - Today $AP'_T = P_T$; going back in time, Adj Close falls below Close at every dividend.
-- The **Markowitz** tab uses Adj Close (total return); a title without Adj Close in the
-  cache is reported by name, never replaced by Close.
+- **Markowitz** and **Black-Litterman** use Adj Close (total return). With *Use
+  Adjusted Close only* (on by default) a title without Adj Close in the cache is
+  reported by name, never replaced by Close; turned off, such a title uses its Close
+  (price only, dividends not included) and is listed in the result notes.
 - **Data check**: a dividend worth half the previous close or more
   ($D_{\tau+1} \ge 0.5\,P_\tau$) would make the factor $\le 0.5$ (or negative): it is
   treated as a Yahoo data error, ignored, and Adj Close is rebuilt with the formula
@@ -306,9 +308,10 @@ matter**. Names are case-insensitive:
   disk, no download. Exchange close times are taken into account; US tickers
   also skip NYSE holidays.
 - **Missing sessions** → only those days are downloaded and appended.
-- **Yahoo re-adjusted the history** (a split, or a dividend for Adj Close): one
-  overlapping day is compared and, if it changed, the whole history is
-  downloaded again.
+- **Yahoo re-adjusted the history** (a split, or a dividend for Adj Close): the
+  last 10 stored sessions are compared and, if any changed, the whole history is
+  downloaded again; if that download fails or comes back truncated, the last valid
+  history is kept (never a mix of two adjustment bases) and retried later.
 - **Force refresh** (Catalog tab, next to *Also download Adj Close & Dividends*, off by default) → the whole history of the tickers being loaded is downloaded again.
 - **Show charts and detailed information after download/import** (Catalog tab,
   off by default; also used by the CSV import) → off, a download or import only
@@ -560,8 +563,8 @@ Moving the target only picks a point already computed.
   7 days old; a rate that is zero, negative, infinite or not a number is never
   used, and a date without a valid rate has no price — never 1, never a later
   rate); only the dates on which every title has a price are used, so every
-  return compares the same two dates for all titles. Nothing is filled or replaced
-  by Close. *Data and method* reports the sampling: aligned dates, returns,
+  return compares the same two dates for all titles. Nothing is filled; Close replaces
+  a missing Adjusted Close only when *Use Adjusted Close only* is turned off. *Data and method* reports the sampling: aligned dates, returns,
   returns per year, intervals of 1 / 2 / 3+ business days and the weekdays
   without a common price, with a warning when the sample is irregular (the
   annualisation ×252 assumes one return per trading day).
@@ -581,8 +584,8 @@ Moving the target only picks a point already computed.
     st.markdown("**Returns.** Adjusted Close prices $P_{i,t}$ (total return) from the local "
                 "cache are converted into the analysis currency and aligned on the dates on "
                 "which **every** title has a price, so each return compares the same two dates "
-                "for all titles. Nothing is filled, and Close is never used in place of a "
-                "missing Adjusted Close:")
+                "for all titles. Nothing is filled, and Close is used in place of a missing "
+                "Adjusted Close only when *Use Adjusted Close only* is turned off:")
     st.latex(r"r_{i,t} = \frac{P_{i,t}}{P_{i,t-1}} - 1")
     st.markdown(r"**Currency conversion.** A price in currency $c$ is converted with the "
                 r"daily rate $X_t$ (units of the analysis currency per 1 $c$, Yahoo symbol "
