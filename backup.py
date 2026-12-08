@@ -63,7 +63,7 @@ from capm_settings import KEYS as CAPM_KEYS
 SETTINGS_KEYS = ("mk_start", "mk_end", "mk_base", "mk_rf_sel", "mk_rf", "mk_cons_on",
                  "mk_short", "mk_lo", "mk_lo_s", "mk_hi", "mk_gross", "mk_borrow",
                  "mk_limits_per", "mk_assets", "cat_cov", "cat_cov_start", "cat_cov_end",
-                 "single_ext", "mk_adj_only") + CAPM_KEYS
+                 "single_ext", "cat_ext", "mk_adj_only") + CAPM_KEYS
 _DATE_KEYS = ("mk_start", "mk_end", "cat_cov_start", "cat_cov_end")
 PENDING = "_ws_restore_settings"
 
@@ -127,7 +127,7 @@ def export_zip(state=None) -> bytes:
 MAX_ITEMS = 5000
 _RANGES = {"mk_rf": (-99.0, 1000.0), "mk_lo": (0.0, 100.0), "mk_lo_s": (-100.0, 100.0),
            "mk_hi": (-100.0, 200.0), "mk_gross": (100.0, 500.0), "mk_borrow": (0.0, 50.0)}
-_BOOLS = ("mk_cons_on", "mk_short", "single_ext", "mk_adj_only")
+_BOOLS = ("mk_cons_on", "mk_short", "single_ext", "cat_ext", "mk_adj_only")
 _ASSET_PREFS = ("added", "auto_update", "coverage")
 
 

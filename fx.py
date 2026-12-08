@@ -149,6 +149,7 @@ def convert_prices(prices: pd.DataFrame, currencies: dict, base: str,
     are returned UNCONVERTED with In base = False: callers must not treat them
     as if they were in the base currency (see unconverted())."""
     out, rows = {}, []
+    resolved = {}                 # one rate per currency: every column has the same dates
     for col in prices.columns:
         ccy, scale = major_currency(currencies.get(col))
         px = prices[col] * scale
@@ -159,7 +160,9 @@ def convert_prices(prices: pd.DataFrame, currencies: dict, base: str,
             out[col] = px
             rows.append((col, ccy, "", "already in " + base, True))
         else:
-            rate, sym = resolve_rate(ccy, base, load_rate, dates=px.index)
+            if ccy not in resolved:
+                resolved[ccy] = resolve_rate(ccy, base, load_rate, dates=prices.index)
+            rate, sym = resolved[ccy]
             if rate is None:
                 out[col] = px
                 rows.append((col, ccy, "", f"not converted: {sym}", False))

@@ -140,7 +140,13 @@ def load_adjusted(tickers: list, adj_only: bool = True):
             continue
         cols[t] = adj
         ccys[t] = cs.ticker_currency(t)
-    prices = pd.DataFrame(cols).sort_index() if cols else pd.DataFrame()
+    if cols:                          # one union of the dates, then aligned columns
+        union = pd.DatetimeIndex(np.unique(np.concatenate(
+            [s.index.values for s in cols.values()])), name=next(iter(cols.values())).index.name)
+        prices = pd.DataFrame({t: s[~s.index.duplicated()].reindex(union)
+                               for t, s in cols.items()}, index=union)
+    else:
+        prices = pd.DataFrame()
     prices.attrs["close_used"] = close_used
     return prices, ccys, problems
 
@@ -296,7 +302,9 @@ CLOSE_NOTE = "Close used instead of Adjusted Close (price only, dividends not in
 def build_panel(tickers: list, start, end, base: str, adj_only: bool = True) -> Panel:
     """Return panel of `tickers` from the local cache (no download); see
     load_adjusted for `adj_only`."""
-    prices, ccys, problems = load_adjusted(tickers, adj_only)
+    import cache_store as cs
+    with cs.snapshot():
+        prices, ccys, problems = load_adjusted(tickers, adj_only)
     if problems:
         raise DataError("The data cannot be used:", problems)
     close_used = list(prices.attrs.get("close_used", []))
@@ -323,24 +331,57 @@ def universe_status(tickers: list, start, end, base: str, adj_only: bool = True)
     the common sample). Invalid prices are found when the frontier is
     calculated. Nothing is excluded for its returns or Sharpe ratio."""
     import cache_store as cs
+    with cs.snapshot():
+        return _universe_status(cs, tickers, start, end, base, adj_only)
+
+
+def _day(text):
+    """A metadata date ('YYYY-MM-DD') as a Timestamp, NaT when missing (no
+    format guessing: much faster than pd.to_datetime on one string)."""
+    try:
+        return pd.Timestamp(text) if text else pd.NaT
+    except (TypeError, ValueError):
+        return pd.NaT
+
+
+def _universe_status(cs, tickers, start, end, base, adj_only) -> pd.DataFrame:
     start, end = pd.Timestamp(start), pd.Timestamp(end)
     tol = pd.Timedelta(days=COVER_TOL_DAYS)
-    rows = []
+    # pass 1: metadata and the dates in the period, read from the price column
+    # the panel will use (Adj Close, else Close when allowed), so Calculate
+    # finds it already read
+    info = {}
     for t in tickers:
         meta = cs._read_meta_ro(t)
-        first, last = pd.to_datetime(meta.get("from")), pd.to_datetime(meta.get("to"))
+        first, last = _day(meta.get("from")), _day(meta.get("to"))
         ccy = fx.major_currency(cs.ticker_currency(t))[0]
+        days = None
+        if not (pd.isna(first) or first > end or last < start):
+            has_adj = "Adj Close" in (meta.get("columns") or ["Adj Close"])
+            col = cs.load_column(t, "Adj Close" if has_adj or adj_only else "Close")
+            idx = col.index if col is not None else cs.load_dates(t)
+            days = (pd.DatetimeIndex([]) if idx is None
+                    else idx[(idx >= start) & (idx <= end)])
+        info[t] = (meta, first, last, ccy, days)
+    # one exchange rate per currency, on the union of its titles' dates (the
+    # rate of a date does not depend on the other dates)
+    rates = {}
+    for c in {i[3] for i in info.values() if i[3] not in (None, base) and i[4] is not None}:
+        parts = [i[4] for i in info.values() if i[3] == c and i[4] is not None]
+        union = parts[0].append(parts[1:]).unique().sort_values() if parts else None
+        rates[c] = fx.resolve_rate(c, base, cache_rate, dates=union)[0]
+    rows = []
+    for t in tickers:
+        meta, first, last, ccy, days = info[t]
         status, why = "Eligible", ""
-        if pd.isna(first) or first > end or last < start:
+        if days is None:
             status, why = "Excluded", "Incompatible analysis period (no data in it)"
         else:
-            idx = cs.load_dates(t)
-            n = 0 if idx is None else int(((idx >= start) & (idx <= end)).sum())
+            n = len(days)
             fx_cover = None
             if n > MIN_RETURNS and ccy is not None and ccy != base:
-                days = idx[(idx >= start) & (idx <= end)]
-                rate, _how = fx.resolve_rate(ccy, base, cache_rate, dates=days)
-                fx_cover = None if rate is None else float(rate.notna().mean())
+                rate = rates.get(ccy)
+                fx_cover = None if rate is None else float(rate.reindex(days).notna().mean())
             if n <= MIN_RETURNS:
                 status, why = "Excluded", f"Insufficient historical data ({n} prices in the period)"
             elif adj_only and "Adj Close" not in (meta.get("columns") or ["Adj Close"]):
@@ -359,7 +400,8 @@ def universe_status(tickers: list, start, end, base: str, adj_only: bool = True)
                 why = f"starts {first.date()}: shortens the common sample"
             elif last < end - tol:
                 why = f"ends {last.date()}: shortens the common sample"
-        if status == "Eligible" and not why and not adj_only                 and "Adj Close" not in (meta.get("columns") or ["Adj Close"]):
+        if (status == "Eligible" and not why and not adj_only
+                and "Adj Close" not in (meta.get("columns") or ["Adj Close"])):
             why = "uses Close: price only, dividends not included"
         rows.append({"Ticker": t, "Status": status, "Reason": why,
                      "From": None if pd.isna(first) else str(first.date()),
@@ -582,6 +624,24 @@ def min_variance(mu: pd.Series, sigma: pd.DataFrame, target: float | None = None
             if chk["ok"]:
                 return done(k["w"], chk, True, k["strict"], "", "active set from the "
                             "previous point (KKT)")
+    # 1b. no warm start, no target (the GMV): the same active-set method from the
+    #     whole allowed set — exact and far faster than SLSQP on many titles;
+    #     accepted only when the KKT conditions hold, otherwise SLSQP below
+    elif tgt is None and allowed.sum() > 1:
+        start = np.where(allowed, 1.0 / allowed.sum(), 0.0)
+        idx = np.flatnonzero(allowed)
+        try:                          # the unconstrained GMV: its positive weights are
+            u = np.linalg.solve(S[np.ix_(idx, idx)], np.ones(len(idx)))   # a close guess
+            if np.isfinite(u).all() and (u > 0).any():
+                start = np.zeros(n)
+                start[idx] = np.maximum(u, 0.0)
+        except np.linalg.LinAlgError:
+            pass
+        k = _kkt(S, m, None, allowed, start)
+        if k is not None and not k["degenerate"]:
+            chk = _check(k["w"], m, None, allowed)
+            if chk["ok"]:
+                return done(k["w"], chk, True, k["strict"], "", "active set (KKT)")
     # 2. SLSQP, then the same exact polish
     try:
         x, success, msg = _slsqp(S, m, tgt, allowed, w0)

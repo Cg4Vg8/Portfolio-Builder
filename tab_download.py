@@ -95,6 +95,11 @@ def render():
                  "and details (each built only when you open it). Applies to *Add to my "
                  "cache*, *Load* and the CSV import; charts stay available in the Cache "
                  "tab.")
+        st.checkbox(
+            "Download Adj Close & Dividends", value=True, key="cat_ext",
+            help="On (default): Add to my cache also downloads Adj Close (adjusted for "
+                 "splits and dividends) and the Dividends paid, kept and updated from then "
+                 "on. Off: OHLCV only.")
         p1, p2 = st.columns([1, 1], vertical_alignment="bottom")
         if p1.button(f"Add to my cache ({len(picked)})", key="btn_cat_dl",
                      type="primary", disabled=not picked or start is None, width="stretch",
@@ -145,6 +150,7 @@ def render():
     cat_load = st.session_state.pop("_cat_load", None)
     if cat_load:
         load_clicked, ticker_text = True, " ".join(cat_load)
+        want_ext = bool(st.session_state.get("cat_ext", True))   # the catalog's own option
     if load_clicked and ticker_text.strip():
         tickers_in, invalid = cs.normalize_tickers(ticker_text)
         results = []                                      # (ticker, source)

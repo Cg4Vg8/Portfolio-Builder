@@ -374,6 +374,47 @@ folder; the download code is unchanged apart from counters and log lines):
 No rate limit was provoked live (it would hammer Yahoo); the retry, the log line
 and the UI status are covered by a test with a simulated 429.
 
+### 2026-12-08 — download pacing and Markowitz speed (before = 423f1e4)
+
+Live Yahoo, temporary cache, 100 catalog stocks, 10 years with Adj Close &
+Dividends, one call per ticker (catalog metadata hints): 0.25 s pacing and 4
+workers 27.2 s; 0.15 s and 6 workers 16.9 s (other 100 tickers; 40 tickers 10.6
+s, 100 more 17.3 s at 0.12 s). No 429 in any run. Constants:
+`cache_store.YAHOO_MIN_INTERVAL`, `DOWNLOAD_WORKERS`.
+
+Markowitz, local cache, 5 years, EUR (eligibility table + panel + frontier with
+r_f; fresh process, imports warmed):
+
+| Titles | Before | After |
+|---|---|---|
+| 50 | 1.57 s | 0.80 s |
+| 100 | 3.35 s | 1.26 s |
+| 200 | 7.10 s | 2.67 s |
+
+Where the time went and what changed: the GMV by SLSQP (1.4 s at 100 titles)
+→ exact active set (KKT) from the unconstrained GMV, SLSQP only as fallback;
+an FX path resolved per title (twice: eligibility and conversion) → once per
+currency; each Parquet file read twice (index, then column) → the column the
+panel uses, once; `pd.read_parquet` → `ParquetFile.read` (2.4× faster on one
+small file, identical frame); `pd.to_datetime` on metadata strings →
+`pd.Timestamp`; the layer of each dataset probed ~6 times per title →
+once per calculation (`cache_store.snapshot`).
+
+### Extension points
+
+- A new expected-return or covariance estimator: `capm.py` / `shrinkage.py`
+  return μ or Σ; the solver (`frontier.compute_frontier`, or
+  `constraints.compute` with weight limits) only needs (μ, Σ, r_f).
+- A new data source: `cache_store._get_data` (one ticker) behind
+  `fetch_many` (pacing, retries, per-job errors); keep one Parquet + JSON pair
+  per dataset written by `_save_cache` (generation stamp in the footer).
+- A new eligibility rule: `frontier._universe_status` (shared by Markowitz and
+  Black–Litterman).
+- A new UI download: call `cs.fetch_many` (many tickers) or `cs.get_data`
+  inside `with cs.own_job():` (one ticker) so counters and errors stay in the
+  session.
+- A composite read of many datasets: wrap it in `with cs.snapshot():`.
+
 ## 7. Quantitative equivalence
 
 Same dataset (the full seed of 9fcb86d), 20 titles in USD, EUR and GBp, 2021-12-01 to

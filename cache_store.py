@@ -345,9 +345,39 @@ def _prefer_seed(cache_meta: dict, seed_meta: dict) -> bool:
             and str(seed_meta.get("saved") or "") > str(cache_meta.get("saved") or ""))
 
 
+_SNAPSHOT = contextvars.ContextVar("read_snapshot", default=None)
+
+
+@contextlib.contextmanager
+def snapshot():
+    """Resolve each dataset once for the duration of a composite read (the
+    eligibility table, a panel of returns): the layer chosen for a ticker is
+    remembered instead of probing private/cache/seed files again on every
+    access. Read-only callers only: a write inside the block is not seen by
+    the resolution (nested blocks share the outer one)."""
+    if _SNAPSHOT.get() is not None:
+        yield
+        return
+    token = _SNAPSHOT.set({})
+    try:
+        yield
+    finally:
+        _SNAPSHOT.reset(token)
+
+
 def _resolve(ticker: str):
     """(layer, parquet, json) of the dataset to read; layer None (and the
     cache/ paths, where a download would go) when nothing is stored."""
+    memo = _SNAPSHOT.get()
+    if memo is None:
+        return _resolve_now(ticker)
+    hit = memo.get(ticker)
+    if hit is None:
+        hit = memo[ticker] = _resolve_now(ticker)
+    return hit
+
+
+def _resolve_now(ticker: str):
     c = _layer_candidates(ticker)
     if "private" in c:
         return ("private",) + c["private"]
@@ -729,15 +759,23 @@ def load_dates(ticker: str):
 
 
 def _read_index(path):
-    return pd.read_parquet(path, columns=[])
+    return _pq_columns(path, [])
+
+
+def _pq_columns(path, columns: list) -> pd.DataFrame:
+    """`columns` of the Parquet file and its date index. ParquetFile.read is
+    about 2x faster than pd.read_parquet for one small file (no dataset
+    discovery) and returns the same frame."""
+    import pyarrow.parquet as pqt
+    return pqt.ParquetFile(path).read(columns=columns, use_pandas_metadata=True).to_pandas()
 
 
 def _column_reader(column):
     def read(path):
         try:
-            return pd.read_parquet(path, columns=[column])
+            return _pq_columns(path, [column])
         except Exception:                     # the column is not in the file
-            return pd.read_parquet(path, columns=[])
+            return _pq_columns(path, [])
     return read
 
 
@@ -1283,10 +1321,11 @@ class _ErrorCatcher(logging.Handler):
 # Every Yahoo call goes through _yahoo_gate (a minimum interval between calls);
 # a rate-limited history download is retried after RATE_LIMIT_WAITS seconds,
 # and the optional info calls are skipped for INFO_COOLDOWN_S seconds. The
-# interval is adaptive: YAHOO_MIN_INTERVAL normally (measured on 300 tickers:
-# no 429 at this pace), YAHOO_SLOW_INTERVAL for INFO_COOLDOWN_S seconds after
-# any rate-limit answer.
-YAHOO_MIN_INTERVAL = 0.25
+# interval is adaptive: YAHOO_MIN_INTERVAL normally, YAHOO_SLOW_INTERVAL for
+# INFO_COOLDOWN_S seconds after any rate-limit answer. Measured live from an
+# empty cache, 100 tickers, 10 years with Adj Close: 0.25 s and 4 workers
+# 27.2 s; 0.15 s and 6 workers 16.9 s; no 429 at either pace (2026-12-08).
+YAHOO_MIN_INTERVAL = 0.15
 YAHOO_SLOW_INTERVAL = 1.0
 RATE_LIMIT_WAITS = (5.0, 15.0, 30.0)
 INFO_COOLDOWN_S = 120.0
@@ -1775,7 +1814,7 @@ def add_to_workspace(tickers):
 #     Streamlit elements).
 # yfinance asks Yahoo one ticker per HTTP request even for a multi-ticker
 # yf.download, so the job schedules tickers rather than multi-ticker calls.
-DOWNLOAD_WORKERS = 4
+DOWNLOAD_WORKERS = 6
 TRANSIENT_ERRORS = ("error",)
 
 

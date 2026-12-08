@@ -117,7 +117,7 @@ OUTCOMES = {"updated": "Updated", "up_to_date": "Up to date", "market_closed": "
 
 def update(tickers: list, retries: int = RETRIES, backoff: float = BACKOFF_S,
            pause: float = PAUSE_S, sleep=time.sleep, progress=None, start=None,
-           end=None, add: bool = True, now=None) -> dict:
+           end=None, add: bool = True, now=None, extras: bool = True) -> dict:
     """Update (or download) `tickers` through the download engine
     (cache_store.fetch_many: bounded concurrency, shared pacing, per-job
     errors). `retries`: attempts per ticker for transient errors; `pause` is
@@ -143,7 +143,7 @@ def update(tickers: list, retries: int = RETRIES, backoff: float = BACKOFF_S,
     results, _job = cs.fetch_many(
         tickers, attempts=retries, backoff=backoff, sleep=sleep, progress=step,
         add=add, info_hints=bulk_download_info(tickers), check=check,
-        extras=True, start=start, end=end)
+        extras=extras, start=start, end=end)
     for r in results:
         if r.ok:
             cs.note_failure(r.ticker, None)

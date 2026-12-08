@@ -545,12 +545,12 @@ def test_missing_seed_dir_is_harmless(yahoo, tmp_path, monkeypatch):
 def test_selective_parquet_reads(yahoo, monkeypatch):
     cs.get_data("AAPL", extras=True)
     calls = []
-    real = pd.read_parquet
+    real = cs._pq_columns
 
-    def spy(path, *a, **k):
-        calls.append(k.get("columns"))
-        return real(path, *a, **k)
-    monkeypatch.setattr(pd, "read_parquet", spy)
+    def spy(path, columns):
+        calls.append(columns)
+        return real(path, columns)
+    monkeypatch.setattr(cs, "_pq_columns", spy)
     cs._FILE_MEMO["column"].clear()
     s = cs.load_column("AAPL", "Adj Close")
     d = cs.load_dates("AAPL")

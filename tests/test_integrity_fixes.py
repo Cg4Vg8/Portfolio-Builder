@@ -590,3 +590,54 @@ def test_the_ui_wraps_its_single_downloads_in_a_job():
             while node in parents and not isinstance(node, ast.With):
                 node = parents[node]
             assert isinstance(node, ast.With) and "own_job" in ast.unparse(node.items[0]), name
+
+
+def test_the_gmv_active_set_matches_an_independent_slsqp_solve():
+    import frontier as fr
+    rng = np.random.default_rng(11)
+    for n in (5, 40, 120):
+        f = rng.normal(0, 0.01, (1000, 3))
+        R = pd.DataFrame(f @ rng.normal(0.8, 0.3, (3, n)) + rng.normal(0.0003, 0.012, (1000, n)),
+                         columns=[f"T{i}" for i in range(n)])
+        mu, S = fr.estimate(R)
+        g = fr.min_variance(mu, S)
+        assert g.ok and g.certified and g.method == "active set (KKT)"
+        x, _ok, _msg = fr._slsqp(S.to_numpy(), mu.to_numpy(), None, np.ones(n, bool), None)
+        assert g.vol ** 2 <= float(x @ S.to_numpy() @ x) + 1e-12      # never worse
+        assert abs(g.weights.sum() - 1) < 1e-9 and g.weights.min() >= 0
+
+
+def test_eligibility_resolves_one_exchange_rate_per_currency(yahoo, monkeypatch):
+    import frontier as fr
+    import fx
+    for t in ("AAPL", "MSFT", "ACWI", "EURUSD=X"):
+        cs.get_data(t, extras=True)
+    calls = []
+    real = fx.resolve_rate
+
+    def spy(*a, **k):
+        calls.append(a[:2])
+        return real(*a, **k)
+    monkeypatch.setattr(fx, "resolve_rate", spy)
+    st = fr.universe_status(["AAPL", "MSFT", "ACWI"], "2020-01-01", "2024-12-31", "EUR")
+    assert calls.count(("USD", "EUR")) == 1, calls
+    assert len(st) == 3
+
+
+def test_adj_close_download_options_are_visible_and_on_by_default(app):
+    assert app.checkbox(key="cat_ext").value is True              # Catalog: Add to my cache
+    assert app.checkbox(key="single_ext").value is True           # Catalog: Load
+
+
+def test_extend_and_full_history_follow_the_adj_close_option(yahoo, monkeypatch):
+    import market_update as mu
+    seen = []
+    real = cs.fetch_many
+
+    def spy(tickers, **kw):
+        seen.append(kw.get("extras"))
+        return real(tickers, **kw)
+    monkeypatch.setattr(cs, "fetch_many", spy)
+    mu.update(["AAPL"])
+    mu.update(["MSFT"], extras=False)
+    assert seen == [True, False]

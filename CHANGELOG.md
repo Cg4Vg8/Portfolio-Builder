@@ -23,10 +23,23 @@
   point-in-time.
 - Cache-first: current cached data is served with no provider request and no
   metadata write.
-- One download engine (`cache_store.fetch_many`): 4 workers, shared pacing,
+- One download engine (`cache_store.fetch_many`): 6 workers, shared pacing
+  (0.15 s between Yahoo calls, slowed to 1 s after a rate-limit answer),
   backoff with jitter for transient errors only, per-job errors and counters,
-  one workspace write per job. Measured live from an empty cache: 10 tickers
-  5.8 s, 50 in 15.5 s, 100 in 27.2 s.
+  one workspace write per job. Measured live from an empty cache, 100 tickers
+  with Adj Close: 27.2 s at the former 0.25 s / 4 workers, 16.9 s now; no
+  rate limit at either pace.
+- Markowitz speed (measured on the local cache, 5 years, EUR; eligibility +
+  panel + frontier): 50 titles 1.57 s → 0.80 s, 100 titles 3.35 s → 1.26 s,
+  200 titles 7.1 s → 2.67 s.
+  The global minimum-variance portfolio is solved by the exact active-set
+  (KKT) method from the unconstrained solution (SLSQP only as fallback); one
+  exchange rate per currency instead of one per title; the eligibility table
+  reads the price column the panel uses (read once); faster Parquet reads;
+  each dataset resolved once per calculation (`cache_store.snapshot`).
+- Adj Close & Dividends download options visible and ticked by default: in
+  the Catalog for *Add to my cache* and *Load*, in the Cache tab for Update,
+  Download full history and Extend history.
 - Eligibility shared by Markowitz and Black–Litterman: Adjusted Close and FX
   coverage (≥ 95% of the title's dates) checked.
 - Scheduled update at 18:15 (after the European closes) and 22:45 Rome;

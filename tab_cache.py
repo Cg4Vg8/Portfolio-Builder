@@ -546,6 +546,10 @@ def _actions(selected: list, overview: pd.DataFrame):
         with r:
             ui.add_to_watchlist(selected, "cache", width="content")
 
+        add_ext = r.checkbox(
+            "Download Adj Close & Dividends", value=True, key="cache_upd_ext",
+            help="On (default): Update, Download full history and Extend history also "
+                 "download Adj Close and Dividends (kept and updated from then on).")
         e = ui.flow_row()
         period = e.selectbox("Extend history to", [p for p in cs.HISTORY_PERIODS
                                                      if p != "1 year"],
@@ -569,7 +573,7 @@ def _actions(selected: list, overview: pd.DataFrame):
                 st.rerun()
         if ext or full_hist:
             start = cs.FULL if full_hist else cs.history_start(period)
-            stt = mu.update(personal, start=start)
+            stt = mu.update(personal, start=start, extras=add_ext)
             st.session_state["cache_msg"] = (
                 f"History {'extended to the full history' if full_hist else f'extended to {period}'}"
                 f": {len(personal) - len(stt['failed'])} of {len(personal)}"
@@ -582,8 +586,6 @@ def _actions(selected: list, overview: pd.DataFrame):
         with st.expander("⚙️ Update options"):
             full = st.checkbox("Full re-download on Update", key="cache_upd_full",
                                help="Ignore the stored history and download it again.")
-            add_ext = st.checkbox("Add Adj Close & Dividends on Update", value=True,
-                                  key="cache_upd_ext")
         if upd:
             msg = _update_cached(selected, imported, full, add_ext)
             note = euro_note_text(selected)
