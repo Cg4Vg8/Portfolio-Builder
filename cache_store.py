@@ -370,12 +370,31 @@ def _state_path(ticker: str) -> Path:
     return CACHE_DIR / f"{file_stem(ticker)}{STATE_SUFFIX}"
 
 
+GENERATION_KEY = b"pb_generation"
+
+
 def _pq_summary(path):
-    """(rows, columns) from the Parquet footer (no data read)."""
+    """(rows, columns, generation) from the Parquet footer (no data read).
+    `generation` is the digest save_cache stamped into the file (None for files
+    written before the stamp existed)."""
     import pyarrow.parquet as pqt
     md = pqt.ParquetFile(path).metadata
     names = [n for n in md.schema.names if n in PRICE_COLS]
-    return md.num_rows, names
+    gen = (md.metadata or {}).get(GENERATION_KEY)
+    return md.num_rows, names, gen.decode() if gen else None
+
+
+def _write_parquet(path: Path, df: pd.DataFrame, generation: str):
+    """Write `df` to `path` with `generation` in the footer: the JSON written
+    next to it carries the same value as its digest, so a reader detects a pair
+    left half-written by a crash (_layer_meta) even when the row count agrees."""
+    import pyarrow as pa
+    import pyarrow.parquet as pqt
+    table = pa.Table.from_pandas(df)
+    table = table.replace_schema_metadata(
+        {**(table.schema.metadata or {}), GENERATION_KEY: generation.encode()})
+    pqt.write_table(table, path, compression=PARQUET_OPTS["compression"],
+                    compression_level=PARQUET_OPTS["compression_level"])
 
 
 _LAYER_MEMO: dict = {}
@@ -403,10 +422,11 @@ def _layer_meta(pq: Path, js: Path) -> dict:
         raw = None
     meta = raw if isinstance(raw, dict) else {}
     try:
-        rows, cols = _memo_read(pq, _pq_summary, "column")
+        rows, cols, gen = _memo_read(pq, _pq_summary, "column")
     except Exception:                                                # noqa: BLE001
-        rows, cols = None, None
-    if rows is not None and (meta.get("rows") != rows or not meta.get("to")):
+        rows, cols, gen = None, None, None
+    stale = gen is not None and meta.get("digest") != gen     # pair from two generations
+    if rows is not None and (stale or meta.get("rows") != rows or not meta.get("to")):
         meta = dict(meta)
         try:
             idx = _memo_read(pq, _read_index, "column").index
@@ -417,6 +437,8 @@ def _layer_meta(pq: Path, js: Path) -> dict:
                          "last_close": float(close["Close"].iloc[-1])
                          if rows and "Close" in close else None,
                          "meta_rebuilt": True})
+            if gen is not None:
+                meta["digest"] = gen
             meta.setdefault("schema", SCHEMA_VERSION)
         except Exception:                                            # noqa: BLE001
             pass
@@ -759,11 +781,12 @@ def _save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
     })
     data = json.dumps(_clean_meta(meta), indent=1, default=str)
     # the pair is written under the dataset's lock (two writers never interleave
-    # a Parquet of one with the JSON of the other); a reader that comes between
-    # the two renames sees the row count differ and rebuilds the dates from the
-    # Parquet file (_layer_meta)
+    # a Parquet of one with the JSON of the other); the Parquet footer carries
+    # the digest as its generation, so a reader that comes between the two
+    # renames, or after a crash between them, sees the generations differ and
+    # rebuilds the metadata from the Parquet file (_layer_meta)
     with _write_lock(ticker, layer):
-        _atomic_write(pq, lambda p: df.to_parquet(p, **PARQUET_OPTS))
+        _atomic_write(pq, lambda p: _write_parquet(p, df, meta["digest"]))
         _atomic_write(js, lambda p: p.write_text(data))
         if layer == "cache":                   # state of the seed copy: superseded
             _state_path(ticker).unlink(missing_ok=True)
@@ -996,7 +1019,7 @@ def storage_check(tickers=None, full: bool = False, now=None) -> dict:
                    state=file_stem(t) in states)
         problems = []
         try:
-            rows, _cols = _memo_read(pq, _pq_summary, "column")
+            rows, _cols, _gen = _memo_read(pq, _pq_summary, "column")
             idx = _memo_read(pq, _read_index, "column").index
         except Exception as e:                                       # noqa: BLE001
             row["problems"] = [f"parquet unreadable ({type(e).__name__})"]
@@ -1018,6 +1041,8 @@ def storage_check(tickers=None, full: bool = False, now=None) -> dict:
                     if k in raw and raw.get(k) != v]
             if not raw.get("to"):
                 diff.append("to missing")
+            if _gen is not None and raw.get("digest") != _gen:
+                diff.append("generation")
             if diff:
                 problems.append("metadata disagrees with the parquet file: " + ", ".join(diff))
                 out["mismatch"].append(t)

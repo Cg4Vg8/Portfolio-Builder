@@ -1,6 +1,7 @@
 """Regression tests of the integrity audit (2026-12-08): corporate actions and
 historical corrections, special dividends, FX coverage, ticker migrations of
 my index memberships, workspace ownership in worker threads, the update lock."""
+import json
 import logging
 from pathlib import Path
 
@@ -494,3 +495,40 @@ def test_the_adjusted_close_toggle_exists_in_markowitz_and_black_litterman(app):
         open_tab(app, tab)
         box = app.checkbox(key=key)
         assert box.value is True and box.label == "Use Adjusted Close only"
+
+
+def _crash_between_the_two_writes(monkeypatch, ticker, df, meta):
+    """save_cache dies after the Parquet rename, before the JSON one."""
+    real = cs._atomic_write
+
+    def dying(path, fn):
+        if str(path).endswith(".json"):
+            raise OSError("simulated crash")
+        return real(path, fn)
+    monkeypatch.setattr(cs, "_atomic_write", dying)
+    with pytest.raises(OSError):
+        cs.save_cache(ticker, df, meta)
+    monkeypatch.setattr(cs, "_atomic_write", real)
+
+
+def test_a_crash_between_parquet_and_json_is_detected_with_the_same_row_count(yahoo, monkeypatch):
+    cs.get_data("AAPL")
+    df, meta = cs.load_cache("AAPL")
+    old_digest = meta["digest"]
+    df.loc[df.index[-1], "Close"] *= 1.05            # same rows, same dates, new data
+    _crash_between_the_two_writes(monkeypatch, "AAPL", df, meta)
+    pq, js = cs._paths("AAPL")[:2]
+    assert json.loads(js.read_text())["digest"] == old_digest   # the JSON is the old one
+    healed = cs._layer_meta(pq, js)
+    assert healed["meta_rebuilt"] and healed["digest"] != old_digest
+    assert healed["last_close"] == pytest.approx(float(df["Close"].iloc[-1]))
+    assert "AAPL" in cs.storage_check(["AAPL"])["mismatch"]
+
+
+def test_a_complete_write_carries_the_same_generation_in_both_files(yahoo):
+    cs.get_data("AAPL")
+    pq, js = cs._paths("AAPL")[:2]
+    _rows, _cols, gen = cs._pq_summary(pq)
+    meta = cs._layer_meta(pq, js)
+    assert gen and meta["digest"] == gen and not meta.get("meta_rebuilt")
+    assert "AAPL" not in cs.storage_check(["AAPL"])["mismatch"]

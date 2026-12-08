@@ -341,7 +341,7 @@ def render():
         loaded=ss.get('bl_seed_caps') or {}
         seed=([loaded.get(t,row) for t,row in zip(selected,defaults)] if loaded
               else ss.get('bl_cap_'+key,defaults))
-        st.caption('Current data only. Confirm issuer identity and capitalization currency in major units; enter missing values manually. Retrieved: '+ss.get('bl_cap_time_'+key,'not fetched'))
+        st.caption('Current values only, not as of the end of the estimation period (no point-in-time history): the market-weight prior reflects the capitalizations of today. Confirm issuer identity and capitalization currency in major units; enter missing values manually. Retrieved: '+ss.get('bl_cap_time_'+key,'not fetched'))
         df=pd.DataFrame(seed); df['Amount']=pd.to_numeric(df['Amount'],errors='coerce')
         caps=st.data_editor(df,hide_index=True,disabled=['Ticker','Source'],key='bl_ref_editor_'+_sig(key,ss.get('bl_cap_revision_'+key,0),ss.get('bl_form_revision',0))[:16],width='stretch').to_dict('records')
     elif ref==REFS[5]:

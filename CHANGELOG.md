@@ -10,6 +10,12 @@
   replacement keeps the last valid history (`adjustment_pending`), never mixes
   adjustment bases; truncated replacements rejected; special dividends up to
   100% of the price kept.
+- Dataset generations: the Parquet footer carries the digest of its write; a
+  JSON left from another generation (crash between the two renames, even with
+  the same row count) is detected, the metadata rebuilt from the Parquet file
+  and the series flagged by the storage check.
+- Black–Litterman states that market capitalizations are current values, not
+  point-in-time.
 - Cache-first: current cached data is served with no provider request and no
   metadata write.
 - One download engine (`cache_store.fetch_many`): 4 workers, shared pacing,
