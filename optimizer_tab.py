@@ -19,10 +19,10 @@ import datetime
 
 import numpy as np
 import pandas as pd
-import workspace as ws
 import streamlit as st
 
 import frontier as fr
+import workspace as ws
 from cache_store import cached_tickers, display_name
 from fx import BASE_CURRENCIES
 from ui import metric_row, money_col, pct_col, show_df
@@ -294,7 +294,7 @@ def _data_block(titles: list):
         rf, rf_txt, sel, manual = _rf_block(base, end)
         capm_settings, capm_ready = _capm_block(selected, start, end)
         capm_settings["adj_only"] = st.session_state.get("mk_adj_only", True)
-        from shrinkage import SAMPLE, LEDOIT_WOLF
+        from shrinkage import LEDOIT_WOLF, SAMPLE
         capm_settings["mk_cov_estimator"] = st.selectbox(
             "Covariance estimation", [SAMPLE, LEDOIT_WOLF], key="mk_cov_estimator",
             help="Ledoit–Wolf automatically shrinks the daily covariance toward a scaled identity matrix. The historical sample is the original estimator.")
@@ -366,8 +366,8 @@ def _data_block(titles: list):
 
 
 def _capm_block(selected, start, end):
-    import capm
     import cache_store as cs
+    import capm
     import indices
     ss = st.session_state
     method = st.selectbox("Expected returns estimation", ["Historical", "CAPM", "Hybrid"],
@@ -646,7 +646,7 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
         with st.spinner("Estimating μ and Σ and computing the frontier..."):
             panel = fr.build_panel(tickers, start, end, base,
                                    (capm_settings or {}).get("adj_only", True))
-            from shrinkage import SAMPLE, LEDOIT_WOLF, ledoit_wolf
+            from shrinkage import LEDOIT_WOLF, SAMPLE, ledoit_wolf
             covariance_method = (capm_settings or {}).get("mk_cov_estimator", SAMPLE)
             if covariance_method == LEDOIT_WOLF:
                 mu = panel.R.mean() * fr.PPY

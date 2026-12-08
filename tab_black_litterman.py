@@ -1,23 +1,34 @@
 """Independent, explicitly calculated Black-Litterman UI. No automatic fetches."""
 from __future__ import annotations
+
 import datetime as dt
 import hashlib
 import json
+
 import numpy as np
 import pandas as pd
 import streamlit as st
+
+import analyses
 import black_litterman as bl
+import cache_store as cs
+import constraints as cn
 import frontier as fr
+import fx
 import optimizer_tab as mk
 import ui
-import constraints as cn
-import analyses
-import cache_store as cs
-import fx
+from bl_settings import (
+    CAL,
+    INPUT_KEYS,
+    METHODS,
+    OBJECTIVES,
+    REFS,
+    capitalization_currencies,
+    objective_seed,
+    validate_settings,
+)
+from bl_settings import DATES as _DATES
 from indices import GLOBAL_BENCHMARK
-
-from bl_settings import (METHODS, REFS, CAL, OBJECTIVES, INPUT_KEYS, DATES as _DATES,
-                         validate_settings, capitalization_currencies, objective_seed)
 
 
 def _inputs(ss) -> dict:
@@ -324,7 +335,7 @@ def render():
             with st.spinner('Fetching current market capitalizations...'):
                 ss.pop('bl_seed_caps',None)
                 ss['bl_cap_'+key]=_fetch_caps(selected)
-                ss['bl_cap_time_'+key]=dt.datetime.now(dt.timezone.utc).isoformat()
+                ss['bl_cap_time_'+key]=dt.datetime.now(dt.UTC).isoformat()
                 ss['bl_cap_revision_'+key]=ss.get('bl_cap_revision_'+key,0)+1
         defaults=[{'Ticker':t,'Amount':None,'Currency':base,'Issuer':'','Source':'Manual'} for t in selected]
         loaded=ss.get('bl_seed_caps') or {}

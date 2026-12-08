@@ -10,8 +10,9 @@ import datetime as dt
 import math
 import re
 
-import black_litterman as bl
 import numpy as np
+
+import black_litterman as bl
 import fx
 
 METHODS = ['Textbook — Benninga–Mofkadi', 'Bayesian — individual confidence']

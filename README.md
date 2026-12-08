@@ -77,7 +77,6 @@ line per series and per downloaded ticker and the timing breakdown.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — layers, modules, storage, locking
 - [CAPM.md](CAPM.md) · [BLACK_LITTERMAN.md](BLACK_LITTERMAN.md) — models
 - [CHANGELOG.md](CHANGELOG.md) — release history
-- [CAPM_VALIDATION.md](CAPM_VALIDATION.md) · [LOCAL_VALIDATION.md](LOCAL_VALIDATION.md) — validation reports
 - The **📖 README** tab inside the app explains every formula.
 
 ## Disclaimer

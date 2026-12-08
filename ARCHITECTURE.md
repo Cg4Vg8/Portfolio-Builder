@@ -64,7 +64,8 @@ capm_settings.py        benchmark defaults and saved-settings validation
 catalog/assets.csv      catalog metadata (public)
 seed/                   core data (public), 13 series: EURUSD, GBPUSD, GBPEUR, GBPCHF,
                         GBPJPY, ESTR, ^IRX, SONIA and five benchmark ETFs; status file, extra_tickers.txt
-tools/                  update_seed.py (GitHub Actions), update_cache.py (local),
+run_slots.py            schedule of the data update (standard library only)
+tools/                  update_seed.py and due.py (GitHub Actions), update_cache.py (local),
                         build_seed.py, build_catalog.py
 cache/                  shared public histories (ignored by git)
 users/<space>/          private: workspace.json, imported/, watchlists/, portfolios/,
@@ -173,7 +174,7 @@ Streamlit secrets — not introduced without authorisation.
 
 ## 4b. Black-Litterman tab
 
-`black_litterman.py` is a pure NumPy estimation layer. `tab_black_litterman.py` is dispatched lazily and uses the existing price panel, rate and constraint controls, solver, risk and allocation. State keys use `bl_` independently of `mk_`. Public historical data remains in the existing cache; fetched capitalization inputs are session-local (never shared). Saved results use the existing private portfolio storage. Saved results store the inputs (`settings.bl_inputs`) so they can be reopened in the form. Method: `BLACK_LITTERMAN.md`; validation: `LOCAL_VALIDATION.md`.
+`black_litterman.py` is a pure NumPy estimation layer. `tab_black_litterman.py` is dispatched lazily and uses the existing price panel, rate and constraint controls, solver, risk and allocation. State keys use `bl_` independently of `mk_`. Public historical data remains in the existing cache; fetched capitalization inputs are session-local (never shared). Saved results use the existing private portfolio storage. Saved results store the inputs (`settings.bl_inputs`) so they can be reopened in the form. Method: `BLACK_LITTERMAN.md`.
 
 ## 4c. Index registry, my index groups, Local CAPM
 

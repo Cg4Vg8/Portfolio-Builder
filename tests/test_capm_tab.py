@@ -88,6 +88,7 @@ def test_optional_shrinkage_ui(app, yahoo):
 
 def test_historical_ledoit_wolf_save_invalidate_and_reopen(app, yahoo):
     from conftest import open_tab
+
     from shrinkage import LEDOIT_WOLF, SAMPLE, ledoit_wolf
     at = ready(app, TITLES)
     yahoo.calls.clear()

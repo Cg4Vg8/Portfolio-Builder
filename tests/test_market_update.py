@@ -18,12 +18,12 @@ ROME = mu.ROME
 
 
 def test_schedule_follows_cet_and_cest():
-    summer = dt.datetime(2026, 7, 1, 16, 15, tzinfo=dt.timezone.utc)     # 18:15 CEST
-    winter = dt.datetime(2026, 12, 1, 17, 15, tzinfo=dt.timezone.utc)    # 18:15 CET
+    summer = dt.datetime(2026, 7, 1, 16, 15, tzinfo=dt.UTC)     # 18:15 CEST
+    winter = dt.datetime(2026, 12, 1, 17, 15, tzinfo=dt.UTC)    # 18:15 CET
     assert mu.is_due(summer, None) and mu.is_due(winter, None)
-    assert not mu.is_due(dt.datetime(2026, 7, 1, 16, 14, tzinfo=dt.timezone.utc), None)
-    assert not mu.is_due(dt.datetime(2026, 12, 1, 17, 14, tzinfo=dt.timezone.utc), None)
-    sat = dt.datetime(2026, 12, 5, 17, 15, tzinfo=dt.timezone.utc)     # every day, weekends too
+    assert not mu.is_due(dt.datetime(2026, 7, 1, 16, 14, tzinfo=dt.UTC), None)
+    assert not mu.is_due(dt.datetime(2026, 12, 1, 17, 14, tzinfo=dt.UTC), None)
+    sat = dt.datetime(2026, 12, 5, 17, 15, tzinfo=dt.UTC)     # every day, weekends too
     assert mu.is_due(sat, None)
     nxt = mu.next_scheduled(sat)                                       # the evening slot
     assert (nxt.day, nxt.hour, nxt.minute) == (5, 22, 45) and nxt.tzinfo == ROME
@@ -138,22 +138,22 @@ def test_download_tab_stops_on_a_persistent_rate_limit(yahoo, monkeypatch):
 
 
 def test_due_after_18_15_rome_once_per_day_despite_delays():
-    late = dt.datetime(2026, 12, 1, 19, 40, tzinfo=dt.timezone.utc)      # 20:40 CET, delayed
+    late = dt.datetime(2026, 12, 1, 19, 40, tzinfo=dt.UTC)      # 20:40 CET, delayed
     assert mu.is_due(late, None)
     done = {"started": "2026-12-01T18:20:00+01:00", "status": "partial"}
     assert not mu.is_due(late, done)                                     # once a day
     assert mu.is_due(late, {**done, "status": "failed"})                 # retried after a failure
-    assert not mu.is_due(dt.datetime(2026, 7, 1, 16, 14, tzinfo=dt.timezone.utc), None)
-    assert mu.is_due(dt.datetime(2026, 7, 1, 16, 15, tzinfo=dt.timezone.utc), None)  # CEST
+    assert not mu.is_due(dt.datetime(2026, 7, 1, 16, 14, tzinfo=dt.UTC), None)
+    assert mu.is_due(dt.datetime(2026, 7, 1, 16, 15, tzinfo=dt.UTC), None)  # CEST
 
 
 def test_evening_slot_after_the_new_york_close():
     """The 18:15 Rome run cannot have the New York session of the day (closes
     at 22:30 Rome): a second slot at 22:45 runs once more, in CET and CEST."""
     afternoon = {"started": "2026-12-07T18:20:00+01:00", "status": "ok"}
-    assert not mu.is_due(dt.datetime(2026, 12, 7, 21, 23, tzinfo=dt.timezone.utc), afternoon)
-    for evening in (dt.datetime(2026, 12, 7, 21, 53, tzinfo=dt.timezone.utc),   # 22:53 CET
-                    dt.datetime(2026, 7, 7, 20, 53, tzinfo=dt.timezone.utc)):   # 22:53 CEST
+    assert not mu.is_due(dt.datetime(2026, 12, 7, 21, 23, tzinfo=dt.UTC), afternoon)
+    for evening in (dt.datetime(2026, 12, 7, 21, 53, tzinfo=dt.UTC),   # 22:53 CET
+                    dt.datetime(2026, 7, 7, 20, 53, tzinfo=dt.UTC)):   # 22:53 CEST
         done = {**afternoon, "started": evening.replace(hour=17).isoformat()}
         assert mu.is_due(evening, done)                                  # second slot
         assert not mu.is_due(evening, {"started": evening.isoformat(), "status": "ok"})

@@ -3,11 +3,18 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
+
+from capm_settings import (  # noqa: F401
+    DEFAULTS,
+    FREQUENCIES,
+    GLOBAL,
+    KEYS,
+    LOCAL,
+    local_key,
+    migrate_settings,
+    validate_settings,
+)
 from shrinkage import adjusted_beta
-
-from capm_settings import (GLOBAL, LOCAL, DEFAULTS, KEYS, FREQUENCIES,  # noqa: F401
-                           local_key, migrate_settings, validate_settings)
-
 
 SOURCES = {"override": "Manual", "self": "Itself (configured benchmark)",
            "index": "Index membership", "global": "Global benchmark"}

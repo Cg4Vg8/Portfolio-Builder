@@ -30,14 +30,14 @@ Space names are checked against SPACE_RE, so no path can be built from them.
 from __future__ import annotations
 
 import contextlib
+import contextvars
+import datetime as dt
 import errno
 import functools
-import datetime as dt
 import hashlib
 import json
 import os
 import re
-import contextvars
 import secrets
 import shutil
 import threading
@@ -193,8 +193,7 @@ def _canonical(p) -> Path:
     give two threads two different lock files for the same path (no mutual
     exclusion)."""
     s = os.path.normcase(os.path.abspath(str(p)))
-    if s.startswith("\\\\?\\"):
-        s = s[4:]
+    s = s.removeprefix("\\\\?\\")
     return Path(s)
 
 

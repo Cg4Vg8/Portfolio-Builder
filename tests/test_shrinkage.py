@@ -2,11 +2,12 @@
 import numpy as np
 import pandas as pd
 import pytest
-from shrinkage import ledoit_wolf, adjusted_beta, SAMPLE, LEDOIT_WOLF
-import capm_settings as cfg
-import capm
-import frontier as fr
 from test_capm import prices, settings
+
+import capm
+import capm_settings as cfg
+import frontier as fr
+from shrinkage import LEDOIT_WOLF, SAMPLE, adjusted_beta, ledoit_wolf
 
 
 @pytest.mark.parametrize('shape', [(250, 5), (20, 50), (100, 1), (100, 10)])
@@ -84,9 +85,10 @@ def test_invalid_settings(key,value):
 
 
 def test_persistence():
-    import backup
-    import analyses
     import json
+
+    import analyses
+    import backup
     s = {'mk_cov_estimator':LEDOIT_WOLF,'mk_capm_beta_adjusted':True,'mk_capm_beta_shrinkage':25.}
     assert cfg.DEFAULTS['mk_cov_estimator'] == SAMPLE
     assert not cfg.DEFAULTS['mk_capm_beta_adjusted']

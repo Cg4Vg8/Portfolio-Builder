@@ -6,6 +6,7 @@ return blending); Bayesian extension: Black & Litterman (1992), Idzorek
 No network, Streamlit or file operations here.
 """
 from dataclasses import dataclass
+
 import numpy as np
 
 

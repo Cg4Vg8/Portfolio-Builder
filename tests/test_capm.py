@@ -1,14 +1,13 @@
 """CAPM mathematical and persistence regressions. Offline synthetic prices only."""
 import json
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
+import cache_store as cs
 import capm
 import capm_settings as cfg
-import cache_store as cs
 import catalog
 import frontier as fr
 import indices
@@ -132,7 +131,8 @@ def test_invalid_saved_settings(key,value):
 
 
 def test_saved_and_backup_settings_roundtrip():
-    import analyses, backup
+    import analyses
+    import backup
     s={**settings('Hybrid'), 'mk_assets':['A','B']}
     pf={'name':'CAPM test','kind':'frontier','weights':{'A':.5,'B':.5},'settings':s}
     assert analyses.parse_import(json.dumps(pf).encode())[0]['settings']==s

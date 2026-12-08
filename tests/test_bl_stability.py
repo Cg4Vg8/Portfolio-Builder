@@ -150,8 +150,7 @@ def test_dead_process_releases_lock(private_space,tmp_path):
         while not ready.exists() and child.poll() is None and time.monotonic()<until:
             time.sleep(.02)
         assert ready.exists()
-        with pytest.raises(TimeoutError):
-            with ws.user_lock(timeout=.05): pass
+        with pytest.raises(TimeoutError), ws.user_lock(timeout=.05): pass
         child.kill();child.wait(timeout=5)
         with ws.user_lock(timeout=1): pass
     finally:

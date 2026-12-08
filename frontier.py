@@ -53,10 +53,10 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
-import workspace as ws
 
 import fx
 import rates
+import workspace as ws
 
 PPY = 252                 # trading days per year (annualisation, applied once)
 MIN_RETURNS = 20          # fewer common daily returns: the calculation is refused

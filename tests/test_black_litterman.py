@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+
 import black_litterman as bl
 
 S = np.array([[.04, .01], [.01, .09]])
@@ -89,6 +90,7 @@ def test_bayesian_matches_independent_precision_formula():
 
 def test_reference_recovered_by_existing_solver():
     import pandas as pd
+
     import frontier as fr
     idx=['A','B']; cov=pd.DataFrame(S,index=idx,columns=idx)
     for post in (bl.textbook(S,mu,{},.5).adjusted,bl.bayesian(S,mu,[],[]).adjusted):

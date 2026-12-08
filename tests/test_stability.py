@@ -505,7 +505,7 @@ def test_one_download_per_ticker_when_two_sessions_ask_together(yahoo, monkeypat
 
 def test_restore_public_ticker_collision_keeps_existing_membership(monkeypatch):
     ws.add_assets(['AAPL'], auto_update=False, coverage='20 years')
-    monkeypatch.setattr(cs,'private_tickers',lambda:[])
+    monkeypatch.setattr(cs,'private_tickers',list)
     monkeypatch.setattr(cs,'shared_tickers',lambda:['AAPL'])
     def must_not_save(*a, **k):
         pytest.fail('A private import must not shadow the existing public ticker')

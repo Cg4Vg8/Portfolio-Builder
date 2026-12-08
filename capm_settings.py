@@ -1,6 +1,10 @@
 """Lightweight CAPM defaults and saved-settings validation; no network or solver."""
-from indices import GLOBAL_BENCHMARK as GLOBAL, LOCAL_BENCHMARKS as LOCAL, LOCAL_BY_ID  # noqa: F401
 import math
+
+from indices import GLOBAL_BENCHMARK as GLOBAL  # noqa: F401
+from indices import LOCAL_BENCHMARKS as LOCAL
+from indices import LOCAL_BY_ID
+
 SAMPLE = "Historical sample"
 LEDOIT_WOLF = "Ledoit–Wolf"
 

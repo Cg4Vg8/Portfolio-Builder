@@ -2,7 +2,7 @@
 import numpy as np
 import pandas as pd
 
-from capm_settings import SAMPLE, LEDOIT_WOLF
+from capm_settings import LEDOIT_WOLF, SAMPLE
 
 
 def ledoit_wolf(R: pd.DataFrame, annualization=252):

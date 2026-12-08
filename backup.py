@@ -136,8 +136,8 @@ def _num(v) -> bool:
 
 
 def _check_settings(s: dict):
-    import fx
     import capm_settings
+    import fx
     capm_settings.validate_settings(s, cs.is_valid_ticker)
     for k, v in s.items():
         if k not in SETTINGS_KEYS or v is None:
