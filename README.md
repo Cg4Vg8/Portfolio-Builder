@@ -34,8 +34,8 @@ Live app: https://portfolio-builder-v1-0-0.streamlit.app
   Div (wide CSV or ZIP); Adj Close is never replaced by Close (tickers without it
   are left out and listed; *Fetch / repair Adj Close* downloads it from Yahoo,
   CSV imports untouched, exchange and risk-free rates not applicable).
-- **Black-Litterman** — market-implied prior from a reference portfolio,
-  textbook or Bayesian views, posterior optimized with the same engine. See
+- **Black-Litterman** — market-cap weights, market-implied returns and
+  Bayesian absolute or relative views, optimized with the same engine. See
   [BLACK_LITTERMAN.md](BLACK_LITTERMAN.md).
 - **Watchlists, saved portfolios, Workspace Backup & Restore** — per user,
   isolated from other users; a backup is a ZIP you download and restore.

@@ -579,7 +579,7 @@ def test_single_ui_downloads_run_as_their_own_job(yahoo):
 
 def test_the_ui_wraps_its_single_downloads_in_a_job():
     import ast
-    for name in ("frontier.py", "optimizer_tab.py", "tab_black_litterman.py"):
+    for name in ("frontier.py", "optimizer_tab.py"):
         tree = ast.parse((Path(cs.__file__).parent / name).read_text(encoding="utf-8"))
         parents = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
         calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)

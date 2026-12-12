@@ -102,9 +102,9 @@ PORTFOLIO OPTIMIZER
 │
 ├── 📈 BLACK-LITTERMAN OPTIMIZATION
 │   ├── Select assets, dates, currency and risk-free rate
-│   ├── Six reference portfolio methods and four calibrations
+│   ├── Market capitalizations and market risk aversion δ
 │   ├── Calculate market-implied returns
-│   ├── Textbook views / global confidence or Bayesian views
+│   ├── Absolute and relative views with standard errors · prior uncertainty τ
 │   ├── Independent final constraints · Calculate portfolio
 │   └── Frontier, weights, historical risk and saved results
 │
@@ -774,7 +774,6 @@ borrow cost — 10: 0.03 / 0.01 s, 50: 0.32 / 0.04 s, 100: 2.0 / 0.2 s,
     st.divider()
     st.subheader("Black-Litterman — methodology", anchor="readme-bl")
     st.markdown(_doc("BLACK_LITTERMAN.md"))
-    st.latex(r"\Pi=\lambda\Sigma w_{ref},\quad \mu_0=\Pi+r_f\mathbf{1}")
-    st.latex(r"T_{ij}=\frac{\Sigma_{ij}}{\Sigma_{jj}},\quad \mu_{final}=\mu_0+\gamma T d")
+    st.latex(r"\Pi=\delta\Sigma w_{mkt},\quad \mu_0=\Pi+r_f\mathbf{1}")
     st.latex(r"\mu_{BL}=\mu_0+CP^T(PCP^T+\Omega)^{-1}(Q-P\Pi)")
-    st.latex(r"C=\tau\Sigma,\quad \Sigma_{pred}=\Sigma+C-CP^T(PCP^T+\Omega)^{-1}PC")
+    st.latex(r"C=\tau\Sigma,\quad \Omega=\mathrm{diag}(s_1^2,\ldots,s_k^2)")

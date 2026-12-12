@@ -125,18 +125,17 @@ def test_minor_unit_quotes_are_converted_to_the_major_unit(yahoo, monkeypatch):
 
 def test_historical_end_date_accepts_point_in_time_capitalizations(yahoo, monkeypatch):
     import tab_black_litterman as tb
-    from bl_settings import REFS
     _cached_stock(yahoo, monkeypatch)
     end = dt.date(2021, 6, 30)
     rows = [dict(tb._cap_from_cache("AAPL", end)[0]),
             {"Ticker": "MSFT", "Amount": 1.5e12, "Currency": "USD", "Issuer": "Microsoft",
              "Source": "Manual"}]
-    w = tb._reference(["AAPL", "MSFT"], REFS[0], None, None, 0.0, rows, [], None, "USD", end)
+    w = tb._market_weights(["AAPL", "MSFT"], rows, "USD", end)
     a = rows[0]["Amount"]
     assert w == pytest.approx(np.array([a, 1.5e12]) / (a + 1.5e12))
     rows[1]["Source"] = tb.CURRENT_SOURCE                           # today's value, old date
-    with pytest.raises(ValueError, match="only for an end date of today"):
-        tb._reference(["AAPL", "MSFT"], REFS[0], None, None, 0.0, rows, [], None, "USD", end)
+    with pytest.raises(ValueError, match="available for today"):
+        tb._market_weights(["AAPL", "MSFT"], rows, "USD", end)
 
 
 
@@ -144,7 +143,6 @@ def test_current_yahoo_caps_stand_only_for_an_end_date_of_today(monkeypatch):
     """One rule for the Fetch button and the prior, also for a saved analysis
     reopened later with a row of the current source."""
     import tab_black_litterman as tb
-    from bl_settings import REFS
     today = dt.date.today()
     assert tb.current_caps_allowed(today)
     assert not tb.current_caps_allowed(today - dt.timedelta(days=1))
@@ -152,11 +150,11 @@ def test_current_yahoo_caps_stand_only_for_an_end_date_of_today(monkeypatch):
              "Source": tb.CURRENT_SOURCE},
             {"Ticker": "B", "Amount": 1.0e9, "Currency": "USD", "Issuer": "B inc",
              "Source": "Manual"}]
-    w = tb._reference(["A", "B"], REFS[0], None, None, 0.0, rows, [], None, "USD", today)
+    w = tb._market_weights(["A", "B"], rows, "USD", today)
     assert w == pytest.approx([2 / 3, 1 / 3])
     for back in (1, 3, 6):          # within the old 7-day tolerance: now refused
-        with pytest.raises(ValueError, match="only for an end date of today"):
-            tb._reference(["A", "B"], REFS[0], None, None, 0.0, rows, [], None, "USD",
+        with pytest.raises(ValueError, match="available for today"):
+            tb._market_weights(["A", "B"], rows, "USD",
                           today - dt.timedelta(days=back))
 
 
@@ -388,3 +386,87 @@ def test_stored_market_caps_of_an_older_version_are_computed_again(yahoo, monkey
     cs._update_meta("AAPL", {"market_cap": {**good, "value": 1.0, "v": 1}})
     got = cs.cache_overview().set_index("Ticker").loc["AAPL", "Market cap (bn)"]
     assert got == pytest.approx(good["value"] / 1e9)
+
+
+def test_market_cap_fetch_worker_preserves_the_requesting_workspace(yahoo, monkeypatch):
+    import shares
+    import tab_black_litterman as tb
+    import workspace as ws
+
+    _cached_stock(yahoo, monkeypatch)
+    monkeypatch.delenv("OHLCV_USER_SPACE")
+    checked = str(dt.date.today())
+    new_record = {"history": [[checked, 1.5e10]], "splits": [], "checked": checked}
+
+    def fetch(ticker):
+        assert ws.space() == "test"
+        assert ticker == "AAPL"
+        return new_record
+
+    monkeypatch.setattr(shares, "fetch", fetch)
+    with ws.bound("test"):
+        assert tb._fetch_missing(["AAPL"], dt.date.today()) == {}
+        assert cs._read_meta_ro("AAPL")["shares"] == new_record
+
+
+@pytest.mark.parametrize("cap", [223147032576, 22314703257600])
+def test_current_minor_unit_market_cap_is_checked_and_normalized(cap):
+    import tab_black_litterman as tb
+
+    result, currency = tb._current_cap_from_info({
+        "quoteType": "EQUITY", "currency": "GBp", "marketCap": cap,
+        "sharesOutstanding": 1550924624, "regularMarketPrice": 14388.0,
+    })
+    assert currency == "GBP"
+    assert result == pytest.approx(223147032576)
+
+
+def test_current_yahoo_cap_is_reused_for_today_only(yahoo, monkeypatch):
+    from types import SimpleNamespace
+
+    import tab_black_litterman as tb
+
+    _cached_stock(yahoo, monkeypatch, rec={
+        "history": [["2020-01-02", 1.5e10]], "splits": [],
+    })
+    today = dt.date.today()
+    payload = {"quoteType": "EQUITY", "marketCap": 3.5e12, "currency": "USD",
+               "longName": "Apple Inc."}
+    import yfinance as yf
+    monkeypatch.setattr(yf, "Ticker", lambda ticker: SimpleNamespace(get_info=lambda: payload))
+    rows = tb._fetch_caps(["AAPL"], today)
+    assert rows["AAPL"]["Amount"] == 3.5e12
+    assert tb._cap_from_cache("AAPL", today)[0] == rows["AAPL"]
+    yesterday = today - dt.timedelta(days=1)
+    assert tb._cap_from_cache("AAPL", yesterday)[0] is None
+    assert tb._fetch_caps(["AAPL"], yesterday) == {}
+
+
+def test_duplicate_issuer_uses_the_largest_cap_in_the_analysis_currency(monkeypatch):
+    import tab_black_litterman as tb
+
+    end = dt.date.today()
+    alt = {"Ticker": "XYZ", "Amount": 80., "Currency": "GBP", "Issuer": "Same Corp"}
+    main = {"Ticker": "XYZA", "Amount": 90., "Currency": "EUR", "Issuer": " same corp "}
+    other = {"Ticker": "OTHER", "Amount": 150., "Currency": "EUR", "Issuer": "Other Corp"}
+    rates = {"GBPEUR=X": pd.Series([1.25], index=[pd.Timestamp(end)])}
+    monkeypatch.setattr(tb.fr, "cache_rate", rates.get)
+    retained, skipped = tb._representative_caps([other, main, alt], "EUR", end)
+    assert retained == [other, alt]
+    assert skipped == {"XYZA": "XYZ"}
+    assert tb._market_weights(["OTHER", "XYZ"], retained, "EUR", end) == pytest.approx([.6, .4])
+
+    monkeypatch.setattr(tb.fr, "cache_rate", lambda symbol: None)
+    retained, skipped = tb._representative_caps([alt, main, other], "EUR", end)
+    assert retained == [main, other]
+    assert skipped == {"XYZ": "XYZA"}
+
+
+def test_equal_capitalizations_choose_a_stable_representative():
+    import tab_black_litterman as tb
+
+    end = dt.date.today()
+    rows = [{"Ticker": t, "Amount": 10., "Currency": "EUR", "Issuer": "Same Corp"}
+            for t in ("B", "A")]
+    assert tb._representative_caps(rows, "EUR", end) == ([rows[1]], {"B": "A"})
+    assert tb._representative_caps(rows[::-1], "EUR", end) == ([rows[1]], {"B": "A"})

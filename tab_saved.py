@@ -56,8 +56,8 @@ def _show(stem: str, markowitz_label: str, bl_label=None):
     is_bl = data.get("optimization_model") == "Black-Litterman"
     if is_bl:
         st.caption("Black-Litterman: the results as saved, with every assumption (JSON export). "
-                   "*Open in Black-Litterman* puts the universe, the settings and the views "
-                   "back in the form; calculate again to update them on the current data.")
+                   "*Open in Black-Litterman* loads the universe and compatible settings "
+                   "into the current market-cap workflow.")
     else:
         st.caption("These are the results as saved: updates of the market data never change "
                "them. *Recalculate* opens the Markowitz tab with the same settings and "
@@ -72,7 +72,7 @@ def _show(stem: str, markowitz_label: str, bl_label=None):
                          key=f"dl_json_{stem}", width="content")
     if c.button("Open in Black-Litterman" if is_bl else "🔁 Recalculate using current data", key=f"btn_load_{stem}",
                    disabled=not data.get("settings"), width="content",
-                   help="Opens Black-Litterman with the saved universe, settings and views." if is_bl else
+                   help="Opens the market-cap model with the saved universe and compatible settings." if is_bl else
                         "Opens the Markowitz tab with the saved assets, period, currency, "
                         "risk-free choice and limits, and recalculates; the saved point is "
                         "selected again. This file is not changed."):

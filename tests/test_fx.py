@@ -125,8 +125,7 @@ def test_cross_rate_dates_in_black_litterman_capitalizations(monkeypatch):
         rates = {'GBPUSD=X': pd.Series([1.25], index=[today]),
                  'USDCHF=X': pd.Series([.8], index=[usdchf_day])}
         monkeypatch.setattr(fr, 'cache_rate', rates.get)
-        return tbl._reference(['A', 'B'], tbl.REFS[0], None, None, .02, caps, None, None,
-                              'CHF', dt.date.today())
+        return tbl._market_weights(['A', 'B'], caps, 'CHF', dt.date.today())
     assert weights(today - pd.Timedelta(days=7)) == pytest.approx([.5, .5])  # 1e9 GBP = 1e9 CHF
     with pytest.raises(ValueError, match='stale'):
         weights(today - pd.Timedelta(days=14))

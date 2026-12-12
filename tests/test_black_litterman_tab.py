@@ -1,4 +1,5 @@
 """UI tests of the Black-Litterman tab (AppTest, fake Yahoo: no network)."""
+import datetime as dt
 import json
 
 import numpy as np
@@ -10,38 +11,45 @@ from test_optimizer_tab import APP, load
 import analyses
 import backup
 import black_litterman as bl
+import bl_settings as bs
+import cache_store as cs
 
 TITLES = ["AAPL", "MSFT", "ENI.MI"]
 
 
 @pytest.fixture
 def bl_app(yahoo):
-    import cache_store as cs
     cs.get_data("ESTR")
     cs.get_data("^IRX")
     at = AppTest.from_file(APP, default_timeout=300)
     at.run()
     load(at, ", ".join(TITLES) + ", USDEUR=X")
+    for ticker, count in zip(TITLES, (1.5e10, 7.4e9, 3.2e9)):
+        set_shares(ticker, count)
     at.session_state["_bl_load_assets"] = TITLES
     open_tab(at, "Black-Litterman")
     assert not at.exception, at.exception
     return at
 
 
-def _prior(at, method="Textbook — Benninga–Mofkadi"):
-    at.radio(key="bl_method").set_value(method).run()
-    at.selectbox(key="bl_ref").set_value("Equal weighted").run()
-    at.selectbox(key="bl_cal").set_value("Manual market risk aversion").run()
+def set_shares(ticker, count, days_old=90):
+    info = dict(cs._read_meta_ro(ticker).get("info") or {}, type="Stock", name=f"{ticker} Corp")
+    cs._update_meta(ticker, {"info": info, "shares": {
+        "history": [[str(dt.date.today() - dt.timedelta(days=days_old)), count]], "splits": [],
+        "checked": str(dt.date.today())}})
+
+
+def _prior(at):
     at.button(key="btn_bl_prior").click().run()
     assert not at.exception, at.exception
     assert not at.error, [e.value for e in at.error]
     return at
 
 
-@pytest.mark.parametrize("method", ["Textbook — Benninga–Mofkadi",
-                                    "Bayesian — individual confidence"])
-def test_prior_portfolio_and_save(bl_app, method):
-    at = _prior(bl_app, method)
+def test_prior_portfolio_and_save(bl_app):
+    at = _prior(bl_app)
+
+
     at.button(key="btn_bl_calc").click().run()
     assert not at.exception, at.exception
     assert not at.error, [e.value for e in at.error]
@@ -52,14 +60,14 @@ def test_prior_portfolio_and_save(bl_app, method):
     assert np.allclose(mu, prior["prior"], atol=1e-12)
     rf = at.session_state["bl_result"]["front"].rf
     assert np.allclose(prior["prior"], bl.prior(prior["S"], prior["w"], 2.5, rf), atol=1e-12)
-    assert np.allclose(prior["w"], 1 / 3)
+    assert np.isclose(prior["w"].sum(), 1) and np.all(prior["w"] > 0)
     at.text_input(key="bl_save_name").set_value("BL one").run()
     at.button(key="btn_bl_save").click().run()
     assert not at.exception and not at.error, [e.value for e in at.error]
     stem = analyses.find("BL one")
     data = analyses.load_allocation(stem)
     assert data["optimization_model"] == "Black-Litterman"
-    assert data["settings"]["bl_model"] == method
+    assert data["settings"]["bl_model"] == bs.BAYESIAN
     json.dumps(data, allow_nan=False)
     # same name again: refused, the first one kept
     at.button(key="btn_bl_save").click().run()
@@ -68,7 +76,7 @@ def test_prior_portfolio_and_save(bl_app, method):
 
 
 def test_saved_result_reopens_with_its_settings(bl_app):
-    at = _prior(bl_app, "Bayesian — individual confidence")
+    at = _prior(bl_app)
     at.number_input(key="bl_tau").set_value(0.1).run()
     at.button(key="btn_bl_calc").click().run()
     at.text_input(key="bl_save_name").set_value("BL keep").run()
@@ -77,8 +85,7 @@ def test_saved_result_reopens_with_its_settings(bl_app):
     saved = analyses.load_allocation(stem)["settings"]
     assert saved["bl_inputs"]["bl_tau"] == pytest.approx(0.1)
     # change the form, then reopen the saved portfolio
-    at.radio(key="bl_method").set_value("Textbook — Benninga–Mofkadi").run()
-    at.selectbox(key="bl_ref").set_value("Custom weights").run()
+    at.number_input(key="bl_lambda").set_value(4.).run()
     at.session_state["_bl_load_assets"] = ["AAPL", "MSFT"]
     at.run()
     open_tab(at, "Saved")
@@ -88,8 +95,6 @@ def test_saved_result_reopens_with_its_settings(bl_app):
     at.button(key=f"btn_load_{stem}").click().run()
     assert not at.exception, at.exception
     ss = at.session_state
-    assert ss["bl_method"] == "Bayesian — individual confidence"
-    assert ss["bl_ref"] == "Equal weighted" and ss["bl_cal"] == "Manual market risk aversion"
     assert ss["bl_lambda"] == pytest.approx(2.5) and ss["bl_tau"] == pytest.approx(0.1)
     assert sorted(ss["bl_uni_sel"]) == sorted(TITLES)
     at.button(key="btn_bl_prior").click().run()                     # same inputs: same prior
@@ -167,58 +172,32 @@ def test_prior_invalidated_when_a_cached_fx_rate_changes(bl_app):
     assert _outdated(at) and "bl_result" not in at.session_state
 
 
-def test_prior_invalidated_when_saved_reference_weights_change(bl_app):
+def test_prior_invalidated_when_capitalization_changes(bl_app):
     at = _prior(bl_app)
     at.button(key="btn_bl_calc").click().run()
-    at.text_input(key="bl_save_name").set_value("BL ref").run()
-    at.button(key="btn_bl_save").click().run()
-    stem = analyses.find("BL ref")
-    import bl_settings as bs
-    at.selectbox(key="bl_ref").set_value(bs.REFS[4]).run()
-    at.selectbox(key="bl_saved_ref").set_value(stem).run()
-    at.button(key="btn_bl_prior").click().run()
-    assert not at.exception and not at.error, [e.value for e in at.error]
     assert not _outdated(at)
-    data = analyses.load_allocation(stem)
-    w = data["weights"]
-    a, b = list(w)[:2]
-    w[a], w[b] = w[a] + 0.1, w[b] - 0.1                 # edited elsewhere, same id
-    analyses.save_allocation("BL ref", data, keep_date=True, _stem=stem)
+    set_shares("AAPL", 1.6e10)
     at.run()
     assert _outdated(at)
 
 
-def test_missing_expected_return_is_a_warning_not_an_error(bl_app):
-    at = bl_app
-    at.selectbox(key="bl_ref").set_value("Equal weighted").run()
-    at.selectbox(key="bl_cal").set_value("Expected reference portfolio return").run()
-    at.checkbox(key="bl_historical").uncheck().run()
-    at.button(key="btn_bl_prior").click().run()
-    assert not at.exception, at.exception
-    assert not at.error, [e.value for e in at.error]
-    assert any("Enter the expected annual arithmetic return" in w.value for w in at.warning)
-    assert "bl_prior" not in at.session_state
+def test_missing_capitalization_disables_prior(bl_app):
+    set_shares("AAPL", 1.5e10, days_old=600)
+    bl_app.run()
+    assert "AAPL" in next(w.value for w in bl_app.warning if "Missing capitalization" in w.value)
+    assert bl_app.button(key="btn_bl_prior").disabled
+    assert "bl_prior" not in bl_app.session_state
 
 
 def test_market_cap_reference_is_filled_from_cached_shares(bl_app):
-    import datetime as dt
-
-    import bl_settings as bs
-    import cache_store as cs
     at = bl_app
-    shares = {"AAPL": 1.5e10, "MSFT": 7.4e9, "ENI.MI": 3.2e9}
-    for t, n in shares.items():
-        info = dict(cs._read_meta_ro(t).get("info") or {}, type="Stock", name=f"{t} Corp")
-        cs._update_meta(t, {"info": info, "shares": {
-            "history": [[str(dt.date.today() - dt.timedelta(days=90)), n]], "splits": [],
-            "checked": str(dt.date.today())}})
-    at.run()
-    assert at.selectbox(key="bl_ref").value == bs.REFS[0]
-    assert at.selectbox(key="bl_cal").value == bs.CAL[1]
-    assert at.radio(key="bl_method").value == bs.BAYESIAN
+    assert not any(w.key in {"bl_ref", "bl_cal", "bl_method", "bl_cov"}
+                   for w in [*at.selectbox, *at.radio])
     assert at.number_input(key="bl_lambda").value == pytest.approx(2.5)
     assert not at.exception, at.exception
-    assert any("shares outstanding of the last report" in c.value for c in at.caption)
+    assert any("3 of 3 capitalizations available" in c.value for c in at.caption)
+
+
     at.button(key="btn_bl_prior").click().run()
     assert not at.exception, at.exception
     assert not at.error, [e.value for e in at.error]
@@ -267,43 +246,44 @@ def test_market_cap_reference_is_filled_from_cached_shares(bl_app):
     np.testing.assert_allclose(at.session_state["bl_result"]["result"].adjusted, updated.adjusted)
 
 
-def test_a_bl1_analysis_without_its_model_reopens_with_the_confidence_method(bl_app):
-    import bl_settings as bs
-    at = _prior(bl_app, bs.METHODS[1])
-    at.session_state["bl_seed_rows"] = [{"Type": "Absolute", "Long group": "AAPL",
-                                         "Short group": "", "Value (%) / pp": 10.0,
-                                         "Confidence (%)": 50.0, "Weighting": "Equal"}]
+def test_legacy_record_opens_in_the_single_workflow(bl_app):
+    from test_bl_stability import _saved
+
+    record = _saved(bs.METHODS[1])
+    record["settings"]["bl_start"] = "2021-01-01"
+    record["settings"]["bl_end"] = str(dt.date.today())
+    bl_app.session_state["_bl_load_settings"] = record["settings"]
+    bl_app.run()
+    assert not bl_app.exception, bl_app.exception
+    assert any("different confidence convention" in msg.value for msg in bl_app.info)
+    assert any("uses market-cap weights" in msg.value for msg in bl_app.info)
+    assert not any(w.key in {"bl_method", "bl_ref", "bl_cal"} for w in [*bl_app.radio, *bl_app.selectbox])
+    assert record["settings"]["bl_views"]["confidence"] == [0.7]
+
+
+def test_dual_listing_uses_one_asset_through_calculation_and_save(bl_app):
+    at = bl_app
+    end = at.date_input(key="bl_end").value
+    rows = {
+        ticker: {"Ticker": ticker, "Amount": amount, "Currency": "EUR",
+                 "Issuer": issuer, "Source": "Manual entry"}
+        for ticker, amount, issuer in [
+            ("AAPL", 100., "Same company"), ("MSFT", 150., "Same company"), ("ENI.MI", 50., "Other company")
+        ]
+    }
+    at.session_state["bl_seed_caps"] = (end, rows)
     at.run()
+    assert any("AAPL → MSFT" in note.value for note in at.info)
+    _prior(at)
+    prior = at.session_state["bl_prior"]
+    assert sorted(at.session_state["bl_uni_sel"]) == sorted(TITLES)
+    assert set(prior["panel"].titles) == {"MSFT", "ENI.MI"}
+    assert dict(zip(prior["panel"].titles, prior["w"])) == pytest.approx({"MSFT": .75, "ENI.MI": .25})
+
     at.button(key="btn_bl_calc").click().run()
-    at.text_input(key="bl_save_name").set_value("BL legacy").run()
+    at.text_input(key="bl_save_name").set_value("One listing per issuer").run()
     at.button(key="btn_bl_save").click().run()
-    assert not at.exception and not at.error, [e.value for e in at.error]
-    settings = analyses.load_allocation(analyses.find("BL legacy"))["settings"]
-    settings.pop("bl_model")
-    (settings.get("bl_inputs") or {}).pop("bl_method", None)
-    at.session_state["_bl_load_settings"] = settings
-    at.run()
-    assert at.radio(key="bl_method").value == bs.METHODS[1]
-    at.button(key="btn_bl_prior").click().run()
-    at.button(key="btn_bl_calc").click().run()
-    assert not at.exception and not at.warning, [w.value for w in at.warning]
-    assert len(at.session_state["bl_result"]["result"].P) == 1
-
-
-@pytest.mark.parametrize("first, second", [
-    ("Bayesian — view uncertainty", "Bayesian — individual confidence"),
-    ("Bayesian — individual confidence", "Bayesian — view uncertainty")])
-def test_view_rows_of_one_method_are_not_carried_into_the_other(bl_app, first, second):
-    import bl_settings as bs
-    at = _prior(bl_app, first)
-    at.session_state["bl_seed_rows"] = (
-        [{"Type": "Absolute", "Asset": "AAPL", "Versus": None, bs.VIEW_VALUE: 12.,
-          bs.VIEW_ERROR: 3.}] if first == bs.BAYESIAN else
-        [{"Type": "Absolute", "Long group": "AAPL", "Short group": "", "Value (%) / pp": 10.,
-          "Confidence (%)": 50., "Weighting": "Equal"}])
-    at.run()
-    _prior(at, second)
-    assert not at.warning, [w.value for w in at.warning]
-    at.button(key="btn_bl_calc").click().run()
-    assert not at.exception and not at.error
-    assert len(at.session_state["bl_result"]["result"].P) == 0       # no views carried over
+    assert not at.exception and not at.error, [error.value for error in at.error]
+    saved = analyses.load_allocation(analyses.find("One listing per issuer"))
+    assert set(saved["assets"]) == {"MSFT", "ENI.MI"}
+    assert [row["Ticker"] for row in saved["settings"]["bl_market_capitalizations"]] == saved["assets"]
