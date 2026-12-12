@@ -86,6 +86,7 @@ def yahoo(tmp_path, monkeypatch):
     monkeypatch.setattr(cs, "CACHE_DIR", tmp_path)
     monkeypatch.setattr(cs.yf, "download", fake.download)
     monkeypatch.setattr(cs, "fetch_info", lambda t: {"currency": "EUR" if "." in t else "USD"})
+    monkeypatch.setattr(cs, "fetch_shares", lambda t: None)          # no network
     # the ECB (EUR risk-free rate) is never contacted: a synthetic €STR in % p.a.
     import rates
     estr_idx = pd.bdate_range("2019-10-01", cs.expected_last_session("AAPL"))

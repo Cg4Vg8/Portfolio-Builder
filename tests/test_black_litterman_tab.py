@@ -198,3 +198,27 @@ def test_missing_expected_return_is_a_warning_not_an_error(bl_app):
     assert not at.error, [e.value for e in at.error]
     assert any("Enter the expected annual arithmetic return" in w.value for w in at.warning)
     assert "bl_prior" not in at.session_state
+
+
+def test_market_cap_reference_is_filled_from_cached_shares(bl_app):
+    import datetime as dt
+
+    import cache_store as cs
+    at = bl_app
+    shares = {"AAPL": 1.5e10, "MSFT": 7.4e9, "ENI.MI": 3.2e9}
+    for t, n in shares.items():
+        info = dict(cs._read_meta_ro(t).get("info") or {}, type="Stock", name=f"{t} Corp")
+        cs._update_meta(t, {"info": info, "shares": {
+            "history": [[str(dt.date.today() - dt.timedelta(days=90)), n]],
+            "checked": str(dt.date.today()), "source": cs.SHARES_SOURCE}})
+    at.selectbox(key="bl_ref").set_value("Market capitalization weighted").run()
+    at.selectbox(key="bl_cal").set_value("Manual market risk aversion").run()
+    assert not at.exception, at.exception
+    assert any("shares outstanding of the last report" in c.value for c in at.caption)
+    at.button(key="btn_bl_prior").click().run()
+    assert not at.exception, at.exception
+    assert not at.error, [e.value for e in at.error]
+    w = at.session_state["bl_prior"]["w"]
+    assert np.all(w > 0) and w.sum() == pytest.approx(1.0)
+    i = TITLES.index("AAPL")
+    assert w[i] == max(w)                                   # the largest capitalization

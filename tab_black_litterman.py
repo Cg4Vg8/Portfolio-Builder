@@ -140,10 +140,54 @@ def _fetch_caps(titles):
             if c in fx.MINOR_UNITS or not c or not np.isfinite(v) or v <= 0:
                 raise ValueError('Missing or ambiguous capitalization currency/value')
             row.update(Amount=v, Currency=c, Issuer=str(info.get('longName') or info.get('shortName') or ''),
-                       Source='Yahoo Finance (current; exact as-of unknown)')
+                       Source=CURRENT_SOURCE)
         except Exception as e:
             row['Source'] = f'Manual required: {e}'
         rows.append(row)
+    return rows
+
+
+CAP_PRICE_DAYS = 7      # the Close used for a capitalization is at most a week before the end date
+CURRENT_SOURCE = 'Yahoo Finance (current; exact as-of unknown)'
+
+
+def _cap_from_cache(ticker, end):
+    """Market capitalization of a cached stock at the end date: shares
+    outstanding of the last report on or before it (split basis of the stored
+    prices) × the last stored Close on or before it, in the major unit of the
+    quote currency. A capitalization row, or None with the reason."""
+    if cs.is_private(ticker) or cs.asset_info(ticker).get('type') != 'Stock':
+        return None, 'not a stock: enter its capitalization manually'
+    end = pd.Timestamp(end).normalize()
+    close = cs.load_column(ticker, 'Close')
+    if close is None or close.empty:
+        return None, 'no stored prices'
+    close = close[close.index <= end].dropna()
+    if close.empty or (end - close.index[-1]).days > CAP_PRICE_DAYS:
+        return None, f'no stored Close within {CAP_PRICE_DAYS} days before {end.date()}'
+    shares, at = cs.shares_on(ticker, close.index[-1])
+    if shares is None:
+        return None, at
+    ccy = cs.ticker_currency(ticker)
+    if not ccy:
+        return None, 'unknown quote currency'
+    major, factor = fx.MINOR_UNITS.get(ccy, (ccy, 1.0))
+    amount = shares * float(close.iloc[-1]) * factor
+    if not np.isfinite(amount) or amount <= 0:
+        return None, 'non-finite capitalization'
+    name = cs.asset_info(ticker).get('name') or ''
+    return {'Ticker': ticker, 'Amount': amount, 'Currency': major, 'Issuer': str(name),
+            'Source': f'Shares {at.date()} × Close {close.index[-1].date()} (Yahoo)'}, None
+
+
+def _cache_caps(titles, end, base):
+    """Capitalization rows from the cache (see _cap_from_cache); a manual row,
+    with the reason in Source, where none can be computed."""
+    rows = []
+    for t in titles:
+        row, why = _cap_from_cache(t, end)
+        rows.append(row or {'Ticker': t, 'Amount': None, 'Currency': base, 'Issuer': '',
+                            'Source': f'Manual ({why})'})
     return rows
 
 
@@ -158,8 +202,11 @@ def _reference_snapshot(stem):
 def _reference(titles, ref, hist, S, rf, caps, custom, saved_data, base, end):
     n = len(titles)
     if ref == REFS[0]:
-        if end < dt.date.today():
-            raise ValueError('Current capitalizations cannot be used at a historical valuation date. Choose manual reference weights.')
+        if end < dt.date.today() - dt.timedelta(days=CAP_PRICE_DAYS) and any(
+                str(row.get('Source', '')).startswith(CURRENT_SOURCE) for row in caps):
+            raise ValueError('Current capitalizations cannot be used at a historical valuation date: '
+                             'press Fetch / refresh market capitalizations for values at the end date, '
+                             'or enter them manually.')
         amounts, issuers = [], []
         if [row.get('Ticker') for row in caps] != list(titles):
             raise ValueError('Capitalization rows must match the selected assets in order.')
@@ -330,20 +377,41 @@ def render():
         return
     caps=[]; custom=[]; saved=None
     if ref==REFS[0]:
-        key=_sig(selected)[:12]
-        if st.button('Fetch / refresh market capitalizations',key='btn_bl_caps'):
-            with st.spinner('Fetching current market capitalizations...'):
+        key=_sig(selected,str(end))[:12]
+        if st.button('Fetch / refresh market capitalizations',key='btn_bl_caps',
+                     help='Downloads the shares outstanding of the stocks again (capitalization at the '
+                          'end date = shares × Close of that date). For a stock Yahoo has no shares '
+                          'history for, and an end date of today, its current capitalization is used.'):
+            with st.spinner('Fetching shares outstanding...'):
                 ss.pop('bl_seed_caps',None)
-                ss['bl_cap_'+key]=_fetch_caps(selected)
+                for t in selected:
+                    if not cs.is_private(t) and cs.asset_info(t).get('type')=='Stock':
+                        cs.refresh_shares(t, force=True)
+                rows=_cache_caps(selected,end,base)
+                missing=[i for i,r in enumerate(rows) if r['Amount'] is None]
+                if missing and end >= dt.date.today()-dt.timedelta(days=CAP_PRICE_DAYS):
+                    current=_fetch_caps([selected[i] for i in missing])
+                    for i,r in zip(missing,current):
+                        if r['Amount'] is not None: rows[i]=r
+                ss['bl_cap_'+key]=rows
                 ss['bl_cap_time_'+key]=dt.datetime.now(dt.UTC).isoformat()
                 ss['bl_cap_revision_'+key]=ss.get('bl_cap_revision_'+key,0)+1
-        defaults=[{'Ticker':t,'Amount':None,'Currency':base,'Issuer':'','Source':'Manual'} for t in selected]
+        defaults=_cache_caps(selected,end,base)
         loaded=ss.get('bl_seed_caps') or {}
         seed=([loaded.get(t,row) for t,row in zip(selected,defaults)] if loaded
               else ss.get('bl_cap_'+key,defaults))
-        st.caption('Current values only, not as of the end of the estimation period (no point-in-time history): the market-weight prior reflects the capitalizations of today. Confirm issuer identity and capitalization currency in major units; enter missing values manually. Retrieved: '+ss.get('bl_cap_time_'+key,'not fetched'))
+        n_manual=sum(1 for r in seed if r.get('Amount') is None)
+        st.caption(f'Capitalization at the end date ({end}) = shares outstanding of the last report on or '
+                   'before it × the stored Close of that date (both from Yahoo, the shares restated on the '
+                   'split basis of the prices), in the quote currency, converted at the exchange rate of '
+                   'the end date. Shares are stored with the prices when a stock is downloaded and '
+                   'refreshed monthly. ETFs, funds and imports: enter the value manually (as of the end date). '
+                   'Confirm issuer identity; one issuer listed twice is double counted.'
+                   + (f' {n_manual} row(s) without a value: press Fetch / refresh market capitalizations '
+                      'or enter them.' if n_manual else '')
+                   + (' Last refresh: '+ss['bl_cap_time_'+key] if 'bl_cap_time_'+key in ss else ''))
         df=pd.DataFrame(seed); df['Amount']=pd.to_numeric(df['Amount'],errors='coerce')
-        caps=st.data_editor(df,hide_index=True,disabled=['Ticker','Source'],key='bl_ref_editor_'+_sig(key,ss.get('bl_cap_revision_'+key,0),ss.get('bl_form_revision',0))[:16],width='stretch').to_dict('records')
+        caps=st.data_editor(df,hide_index=True,disabled=['Ticker','Source'],key='bl_ref_editor_'+_sig(key,ss.get('bl_cap_revision_'+key,0),ss.get('bl_form_revision',0),_sig(seed))[:16],width='stretch').to_dict('records')
     elif ref==REFS[5]:
         sc=ss.get('bl_seed_custom') or {}
         df=pd.DataFrame({'Ticker':selected,'Weight (%)':[sc.get(t,100/len(selected)) for t in selected]})
