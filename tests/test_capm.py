@@ -53,7 +53,7 @@ def test_beta_from_joint_price_endpoints(frequency):
 
 def test_skips_missing_calendar_bucket():
     p=prices(); p=p[p.index.to_period('M')!=pd.Period('2021-06')]
-    r=capm.returns_from_prices(p,'Monthly')
+    r=capm._returns_with_starts(p,'Monthly')[0]
     assert pd.Period('2021-07') not in set(r.index.to_period('M'))
 
 

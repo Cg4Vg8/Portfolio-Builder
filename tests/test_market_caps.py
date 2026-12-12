@@ -1,101 +1,110 @@
-"""Market capitalizations for Black-Litterman: shares outstanding stored with the
-prices (split basis of the stored Close) × Close at the end date. Offline."""
+"""Market capitalizations for Black-Litterman: shares outstanding as reported
+(shipped for catalog stocks, fetched on request otherwise) restated with the
+splits up to the last stored price × Close at the end date. Offline."""
 import datetime as dt
+import json
 
 import numpy as np
 import pandas as pd
 import pytest
 
 import cache_store as cs
+import shares
 
 
-def test_clean_shares_restates_splits_removes_spikes_and_keeps_changes():
-    idx = pd.to_datetime(["2019-01-02", "2019-04-01", "2019-04-01", "2019-07-01", "2019-10-01",
-                          "2020-01-02", "2020-10-01", "2021-01-04", "2021-04-01"]).tz_localize(
+def test_clean_keeps_real_changes_and_drops_spikes_and_noise():
+    idx = pd.to_datetime(["2019-01-02", "2019-01-03", "2019-01-03", "2019-02-01", "2019-03-01",
+                          "2019-04-01", "2019-08-01", "2020-01-02", "2020-01-03"]).tz_localize(
         "America/New_York")
-    raw = pd.Series([4.8e9, 4.7e9, 4.6e9, 4.6e9, 46e9, 4.5e9, 17.1e9, 17.0e9, 17.0e9], index=idx)
-    splits = pd.Series([4.0], index=pd.to_datetime(["2020-08-31"]).tz_localize("America/New_York"))
-    s = cs.clean_shares(raw, splits)
+    raw = pd.Series([4.80e9, 4.81e9, 4.79e9, 4.79e9, 48e9, 4.78e9, 4.60e9, 4.60e9, 4.60e9],
+                    index=idx)
+    s = shares.clean(raw)
     assert s.index.tz is None
-    assert pd.Timestamp("2019-10-01") not in s.index                # x10 spike dropped
-    assert s[pd.Timestamp("2019-04-01")] == pytest.approx(4.6e9 * 4)   # last of the day, x4
-    assert s[pd.Timestamp("2020-01-02")] == pytest.approx(18.0e9)       # before the split: x4
-    assert s[pd.Timestamp("2020-10-01")] == pytest.approx(17.1e9)       # after: unchanged
-    assert pd.Timestamp("2021-04-01") in s.index                     # last point always kept
-    assert (s > 0).all() and s.index.is_monotonic_increasing
-
-
-def test_clean_shares_handles_empty_and_bad_values():
-    assert cs.clean_shares(pd.Series(dtype="float64")).empty
-    s = cs.clean_shares(pd.Series([np.nan, -1.0, 0.0, 5.0],
-                                  index=pd.date_range("2020-01-01", periods=4)))
+    assert pd.Timestamp("2019-03-01") not in s.index                # x10 spike dropped
+    assert pd.Timestamp("2019-01-03") not in s.index                # within 2%: not kept
+    assert pd.Timestamp("2019-08-01") in s.index                    # -3.8%: kept
+    assert pd.Timestamp("2020-01-02") in s.index                    # a quarter later: kept
+    assert s.index[-1] == pd.Timestamp("2020-01-03")                # the last always
+    assert shares.clean([]).empty
+    s = shares.clean(pd.Series([np.nan, -1.0, 0.0, 5.0],
+                               index=pd.date_range("2020-01-01", periods=4)))
     assert list(s) == [5.0]
 
 
-def _store_stock(yahoo, monkeypatch, ticker="AAPL", history=None):
-    monkeypatch.setattr(cs, "fetch_info", lambda t: {"currency": "USD", "type": "Stock",
-                                                     "name": "Apple Inc."})
-    got = {"history": history or [["2015-01-02", 2.0e10], ["2021-01-04", 1.7e10]],
-           "checked": dt.date.today().isoformat(), "source": cs.SHARES_SOURCE}
-    monkeypatch.setattr(cs, "fetch_shares", lambda t: got)
-    cs.get_data(ticker)
-    return got
+REC = {"history": [["2019-01-02", 4.4e9], ["2021-01-04", 1.7e10]],
+       "splits": [["2020-08-31", 4.0]], "checked": "2026-12-01"}
 
 
-def test_shares_are_stored_with_a_stock_download_and_looked_up_by_date(yahoo, monkeypatch):
-    _store_stock(yahoo, monkeypatch)
-    meta = cs._read_meta_ro("AAPL")
-    assert meta["shares"]["history"][0] == ["2015-01-02", 2.0e10]
-    v, at = cs.shares_on("AAPL", "2015-06-30")
-    assert v == 2.0e10 and at == pd.Timestamp("2015-01-02")
-    v, at = cs.shares_on("AAPL", "2021-06-30")
+def test_counts_are_restated_with_the_splits_up_to_the_stored_prices(monkeypatch):
+    monkeypatch.setattr(shares, "_shipped", lambda: {"AAPL": REC})
+    monkeypatch.setattr(cs, "_read_meta_ro", lambda t: {})
+    v, at = shares.on("AAPL", "2019-12-31", prices_end="2026-12-11")
+    assert v == pytest.approx(4.4e9 * 4) and at == pd.Timestamp("2019-01-02")
+    v, _ = shares.on("AAPL", "2019-12-31", prices_end="2020-06-30")   # prices before the split
+    assert v == pytest.approx(4.4e9)
+    v, at = shares.on("AAPL", "2021-06-30", prices_end="2026-12-11")
     assert v == 1.7e10 and at == pd.Timestamp("2021-01-04")
-    v, why = cs.shares_on("AAPL", "2014-06-30")
+    v, why = shares.on("AAPL", "2018-06-30", prices_end="2026-12-11")
     assert v is None and "after" in why
-    v, why = cs.shares_on("AAPL", "2019-06-30")                    # 4.5 years after the report
+    v, why = shares.on("AAPL", "2023-06-30", prices_end="2026-12-11")
     assert v is None and "over a year" in why
+    assert shares.on("MSFT", "2021-06-30", "2026-12-11")[0] is None
 
 
-def test_no_shares_request_for_non_stocks(yahoo, monkeypatch):
+def test_a_fetched_record_in_the_cache_takes_precedence(yahoo, monkeypatch):
+    monkeypatch.setattr(shares, "_shipped", lambda: {"AAPL": REC})
+    cs.get_data("AAPL")
+    own = {"history": [["2021-01-04", 1.6e10]], "splits": [], "checked": "2026-12-12"}
+    monkeypatch.setattr(shares, "fetch", lambda t: own)
+    assert shares.refresh("AAPL")
+    assert shares.record("AAPL") == own
+    monkeypatch.setattr(shares, "fetch", lambda t: None)              # Yahoo fails
+    assert not shares.refresh("AAPL") and shares.record("AAPL") == own
+
+
+def test_a_download_makes_no_shares_or_info_request_for_catalog_stocks(yahoo, monkeypatch):
+    import catalog
     calls = []
-    monkeypatch.setattr(cs, "fetch_info", lambda t: {"currency": "USD", "type": "ETF"})
-    monkeypatch.setattr(cs, "fetch_shares", lambda t: calls.append(t))
-    cs.get_data("ACWI")
-    assert calls == [] and "shares" not in cs._read_meta_ro("ACWI")
+    monkeypatch.setattr(shares, "fetch", lambda t: calls.append(("shares", t)))
+    monkeypatch.setattr(cs, "fetch_info", lambda t: calls.append(("info", t)) or {})
+    cs.fetch_many(["AAPL"], info_hints=catalog.bulk_download_info(["AAPL"]))
+    assert calls == []
+    assert cs.asset_info("AAPL")["type"] == "Stock"
 
 
-def test_failed_shares_after_a_split_readjustment_drop_the_old_basis(yahoo, monkeypatch):
-    _store_stock(yahoo, monkeypatch)
-    monkeypatch.setattr(cs, "fetch_shares", lambda t: None)
-    meta = cs._read_meta_ro("AAPL")
-    cs._full_download("AAPL", dict(meta), "split/dividend adjustment", True)
-    assert "shares" not in cs._read_meta_ro("AAPL")
-    got = _store_stock(yahoo, monkeypatch)
-    cs._update_meta("AAPL", {"shares": got})
-    monkeypatch.setattr(cs, "fetch_shares", lambda t: None)
-    cs._full_download("AAPL", dict(cs._read_meta_ro("AAPL")), "history extended", True)
-    assert "shares" in cs._read_meta_ro("AAPL")                      # same basis: kept
+def test_shipped_file_is_valid_and_covers_the_catalog_stocks():
+    import catalog
+    doc = json.loads(shares.SHIPPED.read_text(encoding="utf-8"))
+    rows = catalog.load()
+    stocks = set(rows[rows.Type == "Stock"].Ticker)
+    assert len(stocks & set(doc["stocks"])) >= 0.95 * len(stocks)
+    for t, rec in doc["stocks"].items():
+        dates = [d for d, _ in rec["history"]]
+        assert dates == sorted(dates) and all(v > 0 for _, v in rec["history"]), t
+        assert all(r > 0 for _, r in rec["splits"]), t
 
 
-def test_refresh_shares_only_when_due_or_forced(yahoo, monkeypatch):
-    _store_stock(yahoo, monkeypatch)
-    calls = []
-    monkeypatch.setattr(cs, "fetch_shares", lambda t: calls.append(t) or {
-        "history": [["2022-01-03", 1.6e10]], "checked": dt.date.today().isoformat(),
-        "source": cs.SHARES_SOURCE})
-    assert cs.refresh_shares("AAPL") and calls == []                  # checked today
-    assert cs.refresh_shares("AAPL", force=True) and calls == ["AAPL"]
-    assert cs.shares_on("AAPL", "2022-06-30")[0] == 1.6e10
+def _cached_stock(yahoo, monkeypatch, ticker="AAPL", rec=None, info=None):
+    monkeypatch.setattr(cs, "fetch_info", lambda t: info or {"currency": "USD", "type": "Stock",
+                                                             "name": "Apple Inc."})
+    monkeypatch.setattr(shares, "_shipped", lambda: {ticker: rec or {
+        "history": [["2015-01-02", 2.0e10], ["2021-01-04", 1.7e10]], "splits": []}})
+    if ticker not in yahoo.data:
+        yahoo.data[ticker] = yahoo.data["AAPL"].copy()
+    cs.get_data(ticker)
+
+
+def _close_on(ticker, end):
+    close = cs.load_column(ticker, "Close")
+    return float(close[close.index <= pd.Timestamp(end)].iloc[-1])
 
 
 def test_capitalization_at_the_end_date_from_cache(yahoo, monkeypatch):
     import tab_black_litterman as tb
-    _store_stock(yahoo, monkeypatch)
+    _cached_stock(yahoo, monkeypatch)
     end = dt.date(2021, 6, 30)
     row, why = tb._cap_from_cache("AAPL", end)
-    close = cs.load_column("AAPL", "Close")
-    c = float(close[close.index <= pd.Timestamp(end)].iloc[-1])
-    assert why is None and row["Amount"] == pytest.approx(1.7e10 * c)
+    assert why is None and row["Amount"] == pytest.approx(1.7e10 * _close_on("AAPL", end))
     assert row["Currency"] == "USD" and row["Issuer"] == "Apple Inc."
     assert row["Source"].startswith("Shares 2021-01-04 × Close 2021-06-30")
     rows = tb._cache_caps(["AAPL", "ACWI"], end, "EUR")
@@ -104,25 +113,19 @@ def test_capitalization_at_the_end_date_from_cache(yahoo, monkeypatch):
 
 def test_minor_unit_quotes_are_converted_to_the_major_unit(yahoo, monkeypatch):
     import tab_black_litterman as tb
-    yahoo.data["AZN.L"] = yahoo.data["AAPL"].copy()
-    monkeypatch.setattr(cs, "fetch_info", lambda t: {"currency": "GBp", "type": "Stock",
-                                                     "name": "AstraZeneca PLC"})
-    monkeypatch.setattr(cs, "fetch_shares", lambda t: {
-        "history": [["2021-01-04", 1.5e9]], "checked": dt.date.today().isoformat(),
-        "source": cs.SHARES_SOURCE})
-    cs.get_data("AZN.L")
+    _cached_stock(yahoo, monkeypatch, "AZN.L", {"history": [["2021-01-04", 1.5e9]], "splits": []},
+                  {"currency": "GBp", "type": "Stock", "name": "AstraZeneca PLC"})
     end = dt.date(2021, 6, 30)
     row, why = tb._cap_from_cache("AZN.L", end)
     assert why is None, why
-    close = cs.load_column("AZN.L", "Close")
-    c = float(close[close.index <= pd.Timestamp(end)].iloc[-1])
-    assert row["Currency"] == "GBP" and row["Amount"] == pytest.approx(1.5e9 * c / 100)
+    assert row["Currency"] == "GBP"
+    assert row["Amount"] == pytest.approx(1.5e9 * _close_on("AZN.L", end) / 100)
 
 
 def test_historical_end_date_accepts_point_in_time_capitalizations(yahoo, monkeypatch):
     import tab_black_litterman as tb
     from bl_settings import REFS
-    _store_stock(yahoo, monkeypatch)
+    _cached_stock(yahoo, monkeypatch)
     end = dt.date(2021, 6, 30)
     rows = [dict(tb._cap_from_cache("AAPL", end)[0]),
             {"Ticker": "MSFT", "Amount": 1.5e12, "Currency": "USD", "Issuer": "Microsoft",
@@ -133,18 +136,3 @@ def test_historical_end_date_accepts_point_in_time_capitalizations(yahoo, monkey
     rows[1]["Source"] = tb.CURRENT_SOURCE                           # today's value, old date
     with pytest.raises(ValueError, match="historical valuation date"):
         tb._reference(["AAPL", "MSFT"], REFS[0], None, None, 0.0, rows, [], None, "USD", end)
-
-
-def test_shares_are_refreshed_monthly_with_an_update_request(yahoo, monkeypatch):
-    got = _store_stock(yahoo, monkeypatch)
-    old = dict(got, checked=(dt.date.today() - dt.timedelta(days=40)).isoformat())
-    cs._update_meta("AAPL", {"shares": old})
-    calls = []
-    monkeypatch.setattr(cs, "fetch_shares", lambda t: calls.append(t) or dict(
-        got, checked=dt.date.today().isoformat()))
-    cs.get_data("AAPL")                                     # up to date: no request at all
-    assert calls == []
-    later = pd.Timestamp.now(tz="UTC") + pd.Timedelta(days=5)   # a new session is due
-    cs.get_data("AAPL", now=later)
-    assert calls == ["AAPL"]
-    assert cs._read_meta_ro("AAPL")["shares"]["checked"] == dt.date.today().isoformat()

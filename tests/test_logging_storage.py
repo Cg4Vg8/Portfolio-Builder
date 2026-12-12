@@ -137,7 +137,7 @@ def test_download_counters_and_per_ticker_debug_line(yahoo, captured):
     assert any("ticker=NOPE source=empty" in x and "error=not_found" in x for x in lines)
 
 
-def test_rate_limit_is_logged_and_shown(yahoo, monkeypatch, captured):
+def test_rate_limit_is_logged(yahoo, monkeypatch, captured):
     calls = {"n": 0}
 
     def limited(ticker, **kw):
@@ -148,17 +148,11 @@ def test_rate_limit_is_logged_and_shown(yahoo, monkeypatch, captured):
         return yahoo.download(ticker, **kw)
     monkeypatch.setattr(cs.yf, "download", limited)
     monkeypatch.setattr(cs, "_sleep", lambda s: None)
-    shown = []
-    cs.set_status_hook(shown.append)
-    try:
-        cs.stats_reset()
-        assert not cs.download("AAPL").empty
-    finally:
-        cs.set_status_hook(None)
+    cs.stats_reset()
+    assert not cs.download("AAPL").empty
     assert cs.STATS["rate_limits"] == 1 and cs.STATS["retries"] == 1
     assert any("download.rate_limit ticker=AAPL attempt=1" in x
                for x in _lines(captured, "download.rate_limit"))
-    assert shown and "rate limit" in shown[0].lower()
 
 
 def test_batch_summary_from_the_download_tab(yahoo, captured):

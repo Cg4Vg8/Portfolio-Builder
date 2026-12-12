@@ -110,10 +110,6 @@ def benchmark_map(tickers, mode, global_ticker, local, overrides=None, groups_of
     return r.mapping
 
 
-def returns_from_prices(p, frequency):
-    return _returns_with_starts(p, frequency)[0]
-
-
 def _returns_with_starts(p, frequency):
     """(returns, start date of each return): daily returns between
     consecutive dates, or between the last prices of consecutive weeks /

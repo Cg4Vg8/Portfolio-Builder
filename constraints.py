@@ -359,7 +359,7 @@ def solve(S, mu, lim: Limits, target=None, rf=None, w0=None, qp=None):
         k0 = 1.0 / ex if ex > 1e-6 else 1.0
     x, ok, msg = q.solve(q.start(w0, k0))
     if q.short:                     # u, v rebuilt from w: real long and short parts only
-        n, k = q.n, x[-1]
+        k = x[-1]
         w = q.w(x)
         x = np.r_[np.maximum(w, 0.0), np.maximum(-w, 0.0), k]
     cert = q.kkt(x)

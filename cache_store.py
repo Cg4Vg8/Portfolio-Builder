@@ -958,47 +958,6 @@ def running_commit() -> str:
     return "unknown"
 
 
-@ws.consistent_read
-def storage_report(tickers=None) -> list:
-    """Diagnostic lines for the server log (no personal data, no absolute
-    paths): the commit running, whether seed/ is used, and per core series the
-    layer read, the files of the pair, the last date of the Parquet file and of
-    its metadata, digest, save time, the other copies, orphan metadata and
-    operational state files."""
-    import indices
-    shared_pq = _stems(CACHE_DIR, ("parquet",))
-    shared_js = {x for x in _stems(CACHE_DIR, ("json",)) if not x.endswith(".state")}
-    states = {x[:-len(".state")] for x in _stems(CACHE_DIR, ("json",)) if x.endswith(".state")}
-    orphans = sorted(shared_js - shared_pq)
-    out = [f"commit {running_commit()} · seed/ "
-           + ("OFF (OHLCV_NO_SEED=1)" if os.environ.get("OHLCV_NO_SEED") == "1"
-              else "on" if _seed_dir() is not None else "missing")
-           + f" · cache/: {len(shared_pq)} histories, {len(orphans)} orphan metadata "
-             f"files, {len(states)} state files"]
-    for t in tickers or sorted(set(indices.core_tickers()) | set(CB_SERIES)):
-        layer, pq, js = _resolve(t)
-        if layer is None:
-            out.append(f"{t}: not stored")
-            continue
-        meta = _layer_meta(pq, js)
-        d = load_dates(t)
-        last = str(d.max().date()) if d is not None and len(d) else "-"
-        stem = file_stem(t)
-        flags = [f"layers {'+'.join(sorted(_layer_candidates(t)))}"]
-        if stem in orphans:
-            flags.append("orphan cache/ metadata ignored")
-        if stem in states:
-            flags.append("state file")
-        if meta.get("meta_rebuilt"):
-            flags.append("metadata rebuilt from the Parquet file")
-        out.append(f"{t}: {layer} ({pq.parent.name}/{pq.name} + {js.parent.name}/{js.name})"
-                   f" · parquet to {last} · metadata to {meta.get('to')}"
-                   f" · digest {meta.get('digest')} · saved {meta.get('saved')}"
-                   f" · {', '.join(flags)}"
-                   + ("  <-- MISMATCH" if str(meta.get("to")) != last else ""))
-    return out
-
-
 def _digest(df: pd.DataFrame) -> str:
     return f"{int(pd.util.hash_pandas_object(df).sum()) & (2**64 - 1):016x}"
 
@@ -1210,10 +1169,6 @@ def export_frame(ticker: str, extended: bool = False) -> pd.DataFrame:
     return df[[c for c in wanted if c in df.columns]]
 
 
-def export_csv_bytes(ticker: str, extended: bool = False) -> bytes:
-    return export_frame(ticker, extended).to_csv(date_format="%Y-%m-%d").encode("utf-8")
-
-
 @ws.consistent_read
 def save_imported(ticker: str, df: pd.DataFrame, imported_at: str | None = None):
     """Store a user-provided history (never refreshed from Yahoo).
@@ -1342,7 +1297,6 @@ _clock = time.monotonic
 # the Download tab for the download.timing log line. Never holds data.
 STATS = {}
 _LOG_DL = logging.getLogger("portfolio_builder.download")   # handler: app_logging
-_STATUS_HOOK = [None]          # callable(text) shown in the UI while waiting
 
 
 def _zero_stats(d: dict) -> dict:
@@ -1401,19 +1355,10 @@ def _errs() -> dict:
     return job.errors if job is not None else LAST_ERRORS
 
 
-def set_status_hook(fn=None):
-    """A callable(text) told what the download is waiting for (None: off)."""
-    _STATUS_HOOK[0] = fn
-
-
 def _status(text: str):
     job = _JOB.get()
     if job is not None:                  # shown by the job's caller thread
         job.status = text
-        return
-    if _STATUS_HOOK[0] is not None:
-        with contextlib.suppress(Exception):
-            _STATUS_HOOK[0](text)
 
 
 _GATE_LOCK = threading.Lock()
@@ -1626,104 +1571,6 @@ def _fetch_info(ticker: str) -> dict:
 
 
 # --- Shares outstanding (market capitalization at any date) ------------------------
-SHARES_RECHECK_DAYS = 30          # refreshed at most monthly, with a history request
-SHARES_SPIKE = 1.5                # a point beyond x1.5 / /1.5 of its neighbours: a data error
-SHARES_SOURCE = ("Yahoo Finance shares outstanding, restated on the split basis of the "
-                 "stored prices")
-
-
-def clean_shares(shares: pd.Series, splits: pd.Series | None = None) -> pd.Series:
-    """Daily shares outstanding on the split basis of the stored prices.
-    Yahoo reports the count of each date as it was (AAPL 2019: ~4.4 bn), while
-    the stored Close is restated for later splits (÷4 for the 2020 split): each
-    count is multiplied by the ratios of the splits AFTER its date, so that
-    shares × Close is the market capitalization of that date. Non-positive or
-    non-finite values are dropped, one value per day (the last), isolated
-    spikes (beyond x1.5 of the median of their neighbours, a known provider
-    error) removed, and only the changes kept."""
-    s = pd.to_numeric(pd.Series(shares, dtype="float64"), errors="coerce")
-    idx = pd.to_datetime(s.index)
-    s.index = (idx.tz_localize(None) if idx.tz is not None else idx).normalize()
-    s = s[np.isfinite(s) & (s > 0)]
-    s = s[~s.index.duplicated(keep="last")].sort_index()
-    if s.empty:
-        return s
-    if splits is not None and len(splits):
-        sp = pd.to_numeric(pd.Series(splits, dtype="float64"), errors="coerce")
-        sidx = pd.to_datetime(sp.index)
-        sp.index = (sidx.tz_localize(None) if sidx.tz is not None else sidx).normalize()
-        sp = sp[np.isfinite(sp) & (sp > 0)]
-        for d, ratio in sp.items():
-            s[s.index < d] *= float(ratio)
-    if len(s) >= 3:
-        med = s.rolling(5, center=True, min_periods=3).median()
-        s = s[(s / med).between(1 / SHARES_SPIKE, SHARES_SPIKE)]
-    keep = s.pct_change().abs().fillna(1.0) > 1e-4
-    keep.iloc[-1] = True
-    return s[keep]
-
-
-def fetch_shares(ticker: str) -> dict | None:
-    """Shares outstanding history from Yahoo, on the price split basis
-    (clean_shares): {"history": [[date, shares], ...], "checked": date,
-    "source": ...}. None when Yahoo is rate limiting or unreachable (the
-    stored history is kept); an empty history when it has none."""
-    if _info_paused():
-        return None
-    try:
-        _yahoo_gate()
-        tk = yf.Ticker(ticker)
-        raw = tk.get_shares_full(start="1990-01-01")
-        _yahoo_gate()
-        splits = tk.get_splits()
-    except Exception as e:                                           # noqa: BLE001
-        if _is_rate_limit(e):
-            _pause_info()
-        return None
-    s = clean_shares(raw if raw is not None else pd.Series(dtype="float64"), splits)
-    return {"history": [[str(d.date()), float(v)] for d, v in s.items()],
-            "checked": pd.Timestamp.today().strftime("%Y-%m-%d"), "source": SHARES_SOURCE}
-
-
-def _is_stock(meta: dict) -> bool:
-    return (meta.get("info") or {}).get("type") == "Stock" and not meta.get("imported")
-
-
-def _shares_due(meta: dict) -> bool:
-    checked = pd.to_datetime((meta.get("shares") or {}).get("checked"), errors="coerce")
-    return pd.isna(checked) or pd.Timestamp.today() - checked > pd.Timedelta(
-        days=SHARES_RECHECK_DAYS)
-
-
-def refresh_shares(ticker: str, force: bool = False) -> bool:
-    """Download the shares outstanding of a cached stock again (force: even if
-    checked recently). True if a history was stored."""
-    meta = _read_meta_ro(ticker)
-    if not _is_stock(meta) or not (force or _shares_due(meta)):
-        return bool((meta.get("shares") or {}).get("history"))
-    got = fetch_shares(ticker)
-    if got is None:
-        return bool((meta.get("shares") or {}).get("history"))
-    _update_meta(ticker, {"shares": got})
-    return bool(got["history"])
-
-
-def shares_on(ticker: str, date, max_age_days: int = 400):
-    """(shares, as-of date) of the last report on or before `date`, on the
-    split basis of the stored prices, or (None, reason)."""
-    hist = (_read_meta_ro(ticker).get("shares") or {}).get("history") or []
-    if not hist:
-        return None, "no shares outstanding stored"
-    d = pd.Timestamp(date).normalize()
-    past = [(pd.Timestamp(a), v) for a, v in hist if pd.Timestamp(a) <= d]
-    if not past:
-        return None, f"shares outstanding start on {hist[0][0]}, after {d.date()}"
-    at, v = past[-1]
-    if (d - at).days > max_age_days:
-        return None, f"last shares outstanding report {at.date()} is over a year before {d.date()}"
-    return float(v), at
-
-
 def _info_fallback(ticker: str) -> dict:
     """Name, type, sector, industry, exchange, currency without Ticker.info:
     Yahoo's search API (no crumb) and the chart metadata (the source of the
@@ -1853,15 +1700,6 @@ def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None,
             if k in ("currency", "exchange", "info", "history_start", "history_end", "shares")}
     if info:
         meta["info"] = {**meta.get("info", {}), **info}
-    if _is_stock(meta):
-        # a full download (new ticker, extension, split re-adjustment) also brings
-        # the shares outstanding, on the split basis of the new prices; if that
-        # fails after a re-adjustment, the old counts are on the old basis: dropped
-        got = fetch_shares(ticker)
-        if got is not None:
-            meta["shares"] = got
-        elif reason in ("split/dividend adjustment", "forced"):
-            meta.pop("shares", None)
     meta.update({"schema": SCHEMA_VERSION, "last_checked": _now_str(),
                  "last_full_download": _now_str(), "full_download_reason": reason})
     return save_cache(ticker, new, meta)
@@ -2113,11 +1951,6 @@ def _get_data(ticker, force, extras, now, start, end, info_hint=None):
             return df, "cache"
 
     _retry_incomplete_info(ticker, meta)
-    if _is_stock(meta) and _shares_due(meta):          # monthly, only with a request anyway
-        got = fetch_shares(ticker)
-        if got is not None:
-            meta["shares"] = got
-            _update_meta(ticker, {"shares": got})
     # a few sessions before the last cached one are requested again, so a
     # re-adjustment is detected on several overlapping observations
     new = download(ticker, start=last_cached - pd.Timedelta(days=OVERLAP_DAYS), now=now,

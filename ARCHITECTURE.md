@@ -56,17 +56,20 @@ workspace.py            user space resolution, private folders, atomic writes, l
 backup.py               Workspace Backup & Restore (versioned JSON / ZIP, validation)
 analyses.py             saved portfolios (index, versioned JSON exchange format)
 cache_store.py          storage, downloads, metadata, fingerprints, freshness
+shares.py               shares outstanding for market capitalizations (Black-Litterman):
+                        shipped catalog/shares.json, or fetched on request into the cache metadata
 market_update.py        the single update/download path (scheduled job and buttons)
 frontier.py cla.py constraints.py allocation.py risk.py fx.py rates.py   quantitative engine
 indices.py              index lists and core tickers
 capm.py                 CAPM/hybrid expected-return estimation (lazy)
 capm_settings.py        benchmark defaults and saved-settings validation
 catalog/assets.csv      catalog metadata (public)
+catalog/shares.json     shares outstanding (as reported) and splits of the catalog stocks, weekly
 seed/                   core data (public), 13 series: EURUSD, GBPUSD, GBPEUR, GBPCHF,
                         GBPJPY, ESTR, ^IRX, SONIA and five benchmark ETFs; status file, extra_tickers.txt
 run_slots.py            schedule of the data update (standard library only)
 tools/                  update_seed.py and due.py (GitHub Actions), update_cache.py (local),
-                        build_seed.py, build_catalog.py
+                        build_seed.py, build_catalog.py, build_shares.py (weekly, GitHub Actions)
 cache/                  shared public histories (ignored by git)
 users/<space>/          private: workspace.json, imported/, watchlists/, portfolios/,
                         _update_status.json (ignored by git)
@@ -381,6 +384,11 @@ Dividends, one call per ticker (catalog metadata hints): 0.25 s pacing and 4
 workers 27.2 s; 0.15 s and 6 workers 16.9 s (other 100 tickers; 40 tickers 10.6
 s, 100 more 17.3 s at 0.12 s). No 429 in any run. Constants:
 `cache_store.YAHOO_MIN_INTERVAL`, `DOWNLOAD_WORKERS`.
+
+A download asks Yahoo for prices only: catalog tickers take their metadata
+from the catalog (also a single ticker, since 2026-12-12) and shares
+outstanding never come with a download (`shares.py`). Fresh stock, live Yahoo:
+about 0.6 s instead of about 2 s (prices 0.6 s + info 0.6 s + shares 0.8 s).
 
 Markowitz, local cache, 5 years, EUR (eligibility table + panel + frontier with
 r_f; fresh process, imports warmed):

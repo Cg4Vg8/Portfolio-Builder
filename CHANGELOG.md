@@ -1,17 +1,22 @@
 # Changelog
 
-## 2026-12-12 — Market capitalizations at the end date (Black–Litterman)
+## 2026-12-12 — Market capitalizations at the end date (Black–Litterman), faster downloads
 
-- Shares outstanding (Yahoo) are stored with the prices of every stock: fetched
-  with its full download, refreshed at most monthly with an update and after a
-  split re-adjustment; restated on the split basis of the stored Close, spikes
-  ignored (`cache_store.clean_shares`, `fetch_shares`, `shares_on`).
+- Shares outstanding (Yahoo, as reported, with the stock splits) of the 281
+  catalog stocks ship in `catalog/shares.json`, rebuilt weekly by GitHub Actions
+  (`tools/build_shares.py`); other stocks: *Fetch / refresh market
+  capitalizations*, stored in their cache metadata (`shares.py`).
 - The market-cap reference is filled automatically: shares of the last report on
-  or before the end date × Close of that date, minor units converted, FX of the
-  end date. Historical end dates are now possible with these values; the
-  current Yahoo market cap remains a fallback for an end date of today only.
-  Checked on real data: AAPL 2019-12-31 1.305 T$, NVDA 2024-01-02 1.19 T$,
-  today's values equal Yahoo's market cap.
+  or before the end date, restated with the splits up to the last stored price,
+  × Close of that date; minor units converted, FX of the end date. Historical end
+  dates now work; the current Yahoo market cap remains a fallback for an end date
+  of today only. Checked on real data: AAPL 2021-06-30 2.29 T$, today's values
+  equal Yahoo's market cap.
+- Downloads ask Yahoo for prices only: no shares request, and catalog metadata
+  also for a single ticker (no Ticker.info request): about 0.6 s per new stock
+  instead of about 2 s.
+- Dead code removed: `storage_report`, `export_csv_bytes`, `set_status_hook`,
+  `capm.returns_from_prices`, an unused import and variable.
 - A missing expected return in the Black–Litterman calibration is a warning.
 
 ## 2026-12-12 — Theory and speed audit (Benninga & Mofkadi, 5th ed.)

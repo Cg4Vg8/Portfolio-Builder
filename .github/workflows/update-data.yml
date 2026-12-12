@@ -8,7 +8,8 @@
 # CEST, run_slots.py). A standard-library preflight (tools/due.py) decides
 # that before any dependency is installed: the other triggers end in seconds. Instruments added by the user:
 # seed/extra_tickers.txt (one public symbol per line) and every history
-# already stored in seed/. The status file is committed with the
+# already stored in seed/. Once a week also catalog/shares.json (shares
+# outstanding of the catalog stocks, tools/build_shares.py). The status file is committed with the
 # data, so runs without price changes are visible in the Cache tab too.
 name: Update market data
 
@@ -47,17 +48,21 @@ jobs:
           else
             python tools/update_seed.py
           fi
+      - name: Shares outstanding of the catalog stocks (weekly)
+        if: steps.preflight.outputs.due == 'true'
+        continue-on-error: true
+        run: python tools/build_shares.py
       - name: Commit changed data and the run report (also after a failure)
         if: always() && steps.preflight.outputs.due == 'true'
         run: |
           # only the public data files and the run report: runtime locks and
           # temporary files (seed/.locks/, *.lock, *.tmp) are never staged
-          git add -- 'seed/*.parquet' 'seed/*.json' seed/extra_tickers.txt
+          git add -- 'seed/*.parquet' 'seed/*.json' seed/extra_tickers.txt catalog/shares.json
           if git diff --cached --name-only | grep -E '(^|/)\.locks/|\.lock$|\.tmp$'; then
             echo "Runtime lock or temporary files staged: refusing to commit."
             exit 1
           fi
-          if git diff --cached --quiet -- seed/; then
+          if git diff --cached --quiet -- seed/ catalog/shares.json; then
             echo "Nothing ran or changed: no commit."
             exit 0
           fi

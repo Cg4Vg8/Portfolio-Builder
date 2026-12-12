@@ -37,9 +37,8 @@ def load() -> pd.DataFrame:
 
 
 def bulk_download_info(tickers):
-    """Reuse shipped instrument metadata only for multi-symbol price requests."""
-    if len(tickers) < 2:
-        return {}
+    """Shipped instrument metadata of catalog tickers: their download asks
+    Yahoo for the prices only (no Ticker.info request)."""
     fields = ("Name", "Type", "Currency", "Industry", "Sector", "Country", "Exchange")
     rows = load()
     result = {}

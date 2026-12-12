@@ -209,8 +209,8 @@ def test_market_cap_reference_is_filled_from_cached_shares(bl_app):
     for t, n in shares.items():
         info = dict(cs._read_meta_ro(t).get("info") or {}, type="Stock", name=f"{t} Corp")
         cs._update_meta(t, {"info": info, "shares": {
-            "history": [[str(dt.date.today() - dt.timedelta(days=90)), n]],
-            "checked": str(dt.date.today()), "source": cs.SHARES_SOURCE}})
+            "history": [[str(dt.date.today() - dt.timedelta(days=90)), n]], "splits": [],
+            "checked": str(dt.date.today())}})
     at.selectbox(key="bl_ref").set_value("Market capitalization weighted").run()
     at.selectbox(key="bl_cal").set_value("Manual market risk aversion").run()
     assert not at.exception, at.exception

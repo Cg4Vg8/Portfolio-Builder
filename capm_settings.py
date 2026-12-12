@@ -2,7 +2,7 @@
 import math
 
 from indices import GLOBAL_BENCHMARK as GLOBAL  # noqa: F401
-from indices import LOCAL_BENCHMARKS as LOCAL
+from indices import LOCAL_BENCHMARKS as LOCAL  # noqa: F401  (re-exported)
 from indices import LOCAL_BY_ID
 
 SAMPLE = "Historical sample"

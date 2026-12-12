@@ -42,7 +42,7 @@ def assert_euro_history(ticker, yahoo):
         assert (df["Adj Close"] > 0).all()
     ov = cs.cache_overview().set_index("Ticker")
     assert ov.at[ticker, "From"] >= EURO and not ov.at[ticker, "Stale"]
-    first_exported = cs.export_csv_bytes(ticker, extended=True).splitlines()[1][:10].decode()
+    first_exported = cs.export_frame(ticker, extended=True).to_csv(date_format="%Y-%m-%d").encode().splitlines()[1][:10].decode()
     assert first_exported >= "2002-01-01"
 
 
@@ -298,10 +298,10 @@ def test_consistent_data_is_left_untouched():
 def test_export_and_delete(yahoo):
     cs.get_data("AAPL", extras=True)
     cs.get_data("ENI.MI")
-    assert cs.export_csv_bytes("AAPL").splitlines()[0] == b"Date,Open,High,Low,Close,Volume"
-    assert cs.export_csv_bytes("AAPL", extended=True).splitlines()[0] == \
+    assert cs.export_frame("AAPL").to_csv(date_format="%Y-%m-%d").encode().splitlines()[0] == b"Date,Open,High,Low,Close,Volume"
+    assert cs.export_frame("AAPL", extended=True).to_csv(date_format="%Y-%m-%d").encode().splitlines()[0] == \
         b"Date,Open,High,Low,Close,Adj Close,Volume,Dividends"
-    assert cs.export_csv_bytes("ENI.MI", extended=True).splitlines()[0] == \
+    assert cs.export_frame("ENI.MI", extended=True).to_csv(date_format="%Y-%m-%d").encode().splitlines()[0] == \
         b"Date,Open,High,Low,Close,Volume"                  # no extras cached
     cs.delete_cached_ticker("AAPL")
     assert "AAPL" not in cs.cached_tickers()

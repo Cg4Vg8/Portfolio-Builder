@@ -16,6 +16,7 @@ import constraints as cn
 import frontier as fr
 import fx
 import optimizer_tab as mk
+import shares as sh
 import ui
 from bl_settings import (
     CAL,
@@ -162,10 +163,11 @@ def _cap_from_cache(ticker, end):
     close = cs.load_column(ticker, 'Close')
     if close is None or close.empty:
         return None, 'no stored prices'
+    prices_end = close.index.max()
     close = close[close.index <= end].dropna()
     if close.empty or (end - close.index[-1]).days > CAP_PRICE_DAYS:
         return None, f'no stored Close within {CAP_PRICE_DAYS} days before {end.date()}'
-    shares, at = cs.shares_on(ticker, close.index[-1])
+    shares, at = sh.on(ticker, close.index[-1], prices_end)
     if shares is None:
         return None, at
     ccy = cs.ticker_currency(ticker)
@@ -379,14 +381,15 @@ def render():
     if ref==REFS[0]:
         key=_sig(selected,str(end))[:12]
         if st.button('Fetch / refresh market capitalizations',key='btn_bl_caps',
-                     help='Downloads the shares outstanding of the stocks again (capitalization at the '
-                          'end date = shares × Close of that date). For a stock Yahoo has no shares '
-                          'history for, and an end date of today, its current capitalization is used.'):
+                     help='Downloads the shares outstanding of the selected stocks from Yahoo again '
+                          '(catalog stocks have them already, updated weekly). For a stock Yahoo has '
+                          'no shares history for, and an end date of today, its current '
+                          'capitalization is used.'):
             with st.spinner('Fetching shares outstanding...'):
                 ss.pop('bl_seed_caps',None)
                 for t in selected:
                     if not cs.is_private(t) and cs.asset_info(t).get('type')=='Stock':
-                        cs.refresh_shares(t, force=True)
+                        sh.refresh(t)
                 rows=_cache_caps(selected,end,base)
                 missing=[i for i,r in enumerate(rows) if r['Amount'] is None]
                 if missing and end >= dt.date.today()-dt.timedelta(days=CAP_PRICE_DAYS):
@@ -404,8 +407,9 @@ def render():
         st.caption(f'Capitalization at the end date ({end}) = shares outstanding of the last report on or '
                    'before it × the stored Close of that date (both from Yahoo, the shares restated on the '
                    'split basis of the prices), in the quote currency, converted at the exchange rate of '
-                   'the end date. Shares are stored with the prices when a stock is downloaded and '
-                   'refreshed monthly. ETFs, funds and imports: enter the value manually (as of the end date). '
+                   'the end date. Shares of catalog stocks ship with the app (updated weekly); other stocks: '
+                   'press Fetch / refresh market capitalizations. ETFs, funds and imports: enter the value '
+                   'manually (as of the end date). '
                    'Confirm issuer identity; one issuer listed twice is double counted.'
                    + (f' {n_manual} row(s) without a value: press Fetch / refresh market capitalizations '
                       'or enter them.' if n_manual else '')

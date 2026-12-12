@@ -86,7 +86,6 @@ def test_exact_cloud_scenario_sonia(layers):
     assert meta_on_disk(files(shared, "SONIA")[1])["to"] == "2026-12-01"
     assert cs._read_paths("SONIA") == files(seed, "SONIA")
     assert cs._read_meta_ro("SONIA")["to"] == "2026-12-02"
-    assert any("orphan" in line for line in cs.storage_report(["SONIA"]))
 
 
 # --- 2. missing, corrupt, inconsistent metadata ---------------------------------------
@@ -286,17 +285,3 @@ def test_restoring_a_backup_never_replaces_a_core_series(layers):
     assert rep["imported"] == ["SONIA-CSV"] and any("core series" in x for x in rep["renamed"])
     assert cs._read_paths("SONIA") == files(seed, "SONIA")
     assert cs.private_tickers() == ["SONIA-CSV"]
-
-
-# --- 6. diagnostics -------------------------------------------------------------------------
-def test_storage_report_is_useful_and_private(layers, monkeypatch):
-    shared, seed = layers
-    monkeypatch.setenv("OHLCV_USER_SPACE", "u_secret")
-    for t in TICKERS[:3]:
-        put(seed, t, hist(t))
-    lines = cs.storage_report(TICKERS[:3])
-    text = "\n".join(lines)
-    assert lines[0].startswith("commit ") and "seed/ on" in lines[0]
-    assert "SONIA: seed (seed/SONIA.parquet + seed/SONIA.json)" in text
-    assert "MISMATCH" not in text
-    assert str(shared.parent) not in text and "u_secret" not in text and "users" not in text
