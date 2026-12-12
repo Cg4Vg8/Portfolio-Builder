@@ -21,8 +21,11 @@ def test_schedule_follows_cet_and_cest():
     summer = dt.datetime(2026, 7, 1, 16, 15, tzinfo=dt.UTC)     # 18:15 CEST
     winter = dt.datetime(2026, 12, 1, 17, 15, tzinfo=dt.UTC)    # 18:15 CET
     assert mu.is_due(summer, None) and mu.is_due(winter, None)
-    assert not mu.is_due(dt.datetime(2026, 7, 1, 16, 14, tzinfo=dt.UTC), None)
-    assert not mu.is_due(dt.datetime(2026, 12, 1, 17, 14, tzinfo=dt.UTC), None)
+    # before 18:15, with yesterday's 22:45 slot served: nothing to do
+    night = {"started": "2026-06-30T23:00:00+02:00", "status": "ok"}
+    assert not mu.is_due(dt.datetime(2026, 7, 1, 16, 14, tzinfo=dt.UTC), night)
+    night = {"started": "2026-11-30T23:00:00+01:00", "status": "ok"}
+    assert not mu.is_due(dt.datetime(2026, 12, 1, 17, 14, tzinfo=dt.UTC), night)
     sat = dt.datetime(2026, 12, 5, 17, 15, tzinfo=dt.UTC)     # every day, weekends too
     assert mu.is_due(sat, None)
     nxt = mu.next_scheduled(sat)                                       # the evening slot
@@ -143,8 +146,9 @@ def test_due_after_18_15_rome_once_per_day_despite_delays():
     done = {"started": "2026-12-01T18:20:00+01:00", "status": "partial"}
     assert not mu.is_due(late, done)                                     # once a day
     assert mu.is_due(late, {**done, "status": "failed"})                 # retried after a failure
-    assert not mu.is_due(dt.datetime(2026, 7, 1, 16, 14, tzinfo=dt.UTC), None)
-    assert mu.is_due(dt.datetime(2026, 7, 1, 16, 15, tzinfo=dt.UTC), None)  # CEST
+    night = {"started": "2026-06-30T23:00:00+02:00", "status": "ok"}
+    assert not mu.is_due(dt.datetime(2026, 7, 1, 16, 14, tzinfo=dt.UTC), night)
+    assert mu.is_due(dt.datetime(2026, 7, 1, 16, 15, tzinfo=dt.UTC), night)  # CEST
 
 
 def test_evening_slot_after_the_new_york_close():

@@ -408,6 +408,20 @@ def test_morning_manual_run_does_not_block_the_18_15_run():
     assert mu.is_due(dt.datetime(2026, 3, 11, 18, 15, tzinfo=ROME), done)      # next day
 
 
+def test_a_late_scheduled_run_after_midnight_serves_yesterdays_slot():
+    """GitHub started the scheduled runs hours late (02:54, 09:15 Rome): they
+    must still update, once, for the 22:45 slot of the day before."""
+    before = {"started": dt.datetime(2026, 12, 8, 18, 29, tzinfo=ROME).isoformat(),
+              "status": "ok"}
+    assert mu.is_due(dt.datetime(2026, 12, 9, 2, 54, tzinfo=ROME), before)
+    assert mu.is_due(dt.datetime(2026, 12, 12, 9, 15, tzinfo=ROME), before)
+    served = {"started": dt.datetime(2026, 12, 9, 2, 55, tzinfo=ROME).isoformat(),
+              "status": "ok"}
+    assert not mu.is_due(dt.datetime(2026, 12, 9, 9, 15, tzinfo=ROME), served)  # once
+    assert mu.is_due(dt.datetime(2026, 12, 9, 18, 15, tzinfo=ROME), served)     # next slot
+    assert mu.is_due(dt.datetime(2026, 12, 9, 2, 54, tzinfo=ROME), None)
+
+
 def test_schedule_follows_cet_and_cest():
     winter = mu.next_scheduled(dt.datetime(2026, 1, 15, 10, tzinfo=ROME))
     summer = mu.next_scheduled(dt.datetime(2026, 7, 15, 10, tzinfo=ROME))

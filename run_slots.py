@@ -36,17 +36,18 @@ def next_scheduled(now: dt.datetime | None = None) -> dt.datetime:
 
 
 def is_due(now: dt.datetime | None = None, status: dict | None = None) -> bool:
-    """A run slot of today has passed in Rome and no completed run since that
-    slot: the job is triggered several times (UTC cron, CET/CEST, scheduler
-    delays) and only the first trigger after each slot does the update. A run
-    started before the slot (e.g. by hand) does not count, and a failed run is
-    retried at the next trigger."""
+    """No completed run since the last run slot that has passed in Rome: the
+    job is triggered several times (UTC cron, CET/CEST, scheduler delays) and
+    only the first trigger after each slot does the update. The last slot may
+    be of the previous day: GitHub can start a scheduled run hours late, after
+    midnight, and that run must still serve yesterday's 22:45 slot (otherwise
+    no update happens while the delays last). A run started before the slot
+    (e.g. by hand) does not count, and a failed run is retried at the next
+    trigger."""
     now = (now or dt.datetime.now(ROME)).astimezone(ROME)
-    passed = [dt.datetime.combine(now.date(), t, ROME) for t in RUN_SLOTS]
-    passed = [s for s in passed if s <= now]
-    if not passed:
-        return False
-    slot = passed[-1]
+    passed = [dt.datetime.combine(now.date() - dt.timedelta(days=back), t, ROME)
+              for back in (1, 0) for t in RUN_SLOTS]
+    slot = max(s for s in passed if s <= now)
     try:
         last = dt.datetime.fromisoformat((status or {}).get("started", "")).astimezone(ROME)
     except ValueError:
