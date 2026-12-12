@@ -2,9 +2,18 @@
 
 This module estimates expected returns from a reference portfolio and optional investor views, then passes the estimates to the existing mean–variance optimizer. It is an educational model, not an assurance of investment performance.
 
+## Default workflow
+
+1. Select the assets, sample period and analysis currency. The reference weights are each asset's capitalization in the analysis currency divided by the total capitalization of the selected universe. The market cap editor shows the source and lets you supply a missing value.
+2. Enter market risk aversion δ (default 2.5). The equilibrium excess returns are π = δΣw. Adding the annual arithmetic risk-free rate gives the total returns displayed in the table.
+3. Enter optional views and prior uncertainty τ (default 0.05). An absolute view specifies an asset's annual total return. A relative view specifies the annual return of the first asset minus the annual return of the second, in percentage points.
+4. Calculate the posterior and select an optimization objective. The results show the change in expected returns and weights from the reference.
+
+Each view has a standard error in percentage points. For example, an 8% absolute view with a 3-point standard error enters Q in total-return units and sets the diagonal of Ω to 0.03². View errors are assumed independent. Ω is fixed when τ changes, so a higher τ generally shifts the blend toward the views. Historical covariance is the default risk input. The optional posterior predictive covariance adds uncertainty about the posterior mean.
+
 ## Units and prior
 
-All quantities in the calculation are decimals on the same annual arithmetic scale (252 × mean daily simple returns; 252 × sample daily covariance). The risk-free input uses the existing effective-to-arithmetic conversion. An expected return entered as a percentage is an annual **arithmetic** expected return, not a CAGR. A view is also expressed in the analysis currency.
+The calculation uses decimal units. Historical means are annualized from daily simple returns. Covariance is annualized from the configured daily or weekly frequency. The risk-free input uses the existing effective-to-arithmetic conversion. An expected return entered as a percentage is an annual **arithmetic** expected return, not a CAGR. A view is also expressed in the analysis currency.
 
 Given a covariance matrix Σ and a nonnegative reference vector w summing to one, the prior total-return vector is μ₀ = r_f 1 + λΣw. Four positive-λ calibrations are available:
 

@@ -17,6 +17,14 @@ import fx
 from capm_settings import COV_ESTIMATORS, COV_FREQUENCIES
 
 METHODS = ['Textbook — Benninga–Mofkadi', 'Bayesian — individual confidence']
+BAYESIAN = 'Bayesian — view uncertainty'
+MODEL_OPTIONS = (BAYESIAN, *METHODS)
+VIEW_TYPES = ('Absolute', 'Relative')
+VIEW_VALUE = 'Return (%) / spread (pp)'
+VIEW_ERROR = 'Uncertainty (pp)'
+VIEW_COLUMNS = ('Type', 'Asset', 'Versus', VIEW_VALUE, VIEW_ERROR)
+DEFAULT_VIEW_ERROR = 3.0
+MIN_VIEW_ERROR = 0.000001
 REFS = ['Market capitalization weighted', 'Maximum Sharpe Ratio', 'Global Minimum Variance',
         'Equal weighted', 'Saved portfolio', 'Custom weights']
 CAL = ['Expected reference portfolio return', 'Manual market risk aversion',
@@ -72,6 +80,49 @@ def _choice(v, options, field):
     _require(isinstance(v, str) and v in options, field)
 
 
+def absolute_relative_views(assets, rows):
+    """Compile annual arithmetic views and positive standard errors from the editor.
+
+    Absolute targets are total returns. Relative targets are signed spreads.
+    We keep both on the same percent input scale until compiling Q.
+    """
+    _require(isinstance(rows, list) and len(rows) <= 2000, 'views')
+    positions = {t: i for i, t in enumerate(assets)}
+    P, Q, errors = [], [], []
+    for i, row in enumerate(rows, start=1):
+        field = f'view {i}'
+        _require(isinstance(row, dict), field)
+        kind, asset, versus = (row.get(k) for k in ('Type', 'Asset', 'Versus'))
+        _choice(kind, VIEW_TYPES, f'{field} type')
+        _require(isinstance(asset, str) and asset in positions, f'{field} asset')
+        weights = [0.0] * len(assets)
+        weights[positions[asset]] = 1.0
+        if kind == 'Relative':
+            _require(isinstance(versus, str) and versus in positions and versus != asset,
+                     f'{field} comparison asset (choose a different asset)')
+            weights[positions[versus]] = -1.0
+        else:
+            _require(versus in (None, ''), f'{field} comparison asset (clear it for an absolute view)')
+        value, error = row.get(VIEW_VALUE), row.get(VIEW_ERROR)
+        _require(_number(value), f'{field} return or spread')
+        _require(_number(error, MIN_VIEW_ERROR), f'{field} uncertainty (enter a positive value)')
+        P.append(weights)
+        Q.append(value / 100)
+        errors.append(error / 100)
+    return P, Q, errors
+
+
+def _validate_uncertainty_views(views, assets):
+    P, Q, errors = absolute_relative_views(assets, views.get('rows'))
+    _matrix(views.get('P'), len(P), len(assets), 'picking matrix')
+    _vector(views.get('Q'), len(Q), 'view returns')
+    _vector(views.get('standard_errors'), len(errors), 'view standard errors')
+    _require(views['P'] == P and views['Q'] == Q and views['standard_errors'] == errors,
+             'inconsistent view rows')
+    _require(_number(views.get('tau'), .000001), 'tau')
+    _choice(views.get('covariance'), COVARIANCES, 'covariance method')
+
+
 def validate_settings(s, is_ticker):
     """Reject malformed saved inputs before a JSON import or before UI loading."""
     _require(isinstance(s, dict), 'settings')
@@ -80,7 +131,7 @@ def validate_settings(s, is_ticker):
              and all(isinstance(t, str) and is_ticker(t) for t in assets)
              and len(set(assets)) == len(assets), 'selected assets')
     n = len(assets)
-    choices = {'bl_model': METHODS, 'bl_reference': REFS, 'bl_calibration': CAL,
+    choices = {'bl_model': MODEL_OPTIONS, 'bl_reference': REFS, 'bl_calibration': CAL,
                'bl_base': fx.BASE_CURRENCIES}
     for k, options in choices.items():
         if k in s:
@@ -150,6 +201,8 @@ def validate_settings(s, is_ticker):
             _require(len({int(i) for i in opinions}) == len(opinions), 'duplicate opinions')
             _require(_number(views.get('confidence'), 0, 1), 'global confidence')
             _choice(views.get('mode'), ['target','shock'], 'opinion mode')
+        elif s.get('bl_model') == BAYESIAN:
+            _validate_uncertainty_views(views, assets)
         else:
             _require(s.get('bl_model', METHODS[1]) == METHODS[1], 'view methodology')
             P = views.get('P')
@@ -198,7 +251,7 @@ def validate_settings(s, is_ticker):
                 _require(np.any(p) or views['confidence'][j]==0,'zero-exposure view')
     inputs = s.get('bl_inputs', {})
     _require(isinstance(inputs, dict), 'form inputs')
-    options = {'bl_base': fx.BASE_CURRENCIES, 'bl_method': METHODS, 'bl_ref': REFS,
+    options = {'bl_base': fx.BASE_CURRENCIES, 'bl_method': MODEL_OPTIONS, 'bl_ref': REFS,
                'bl_cal': CAL, 'bl_opinion_type': OPINION_TYPES, 'bl_cov': COVARIANCES,
                'bl_objective': OBJECTIVES, 'bl_cov_estimator': COV_ESTIMATORS,
                'bl_cov_frequency': COV_FREQUENCIES}

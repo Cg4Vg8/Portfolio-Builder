@@ -203,6 +203,7 @@ def test_missing_expected_return_is_a_warning_not_an_error(bl_app):
 def test_market_cap_reference_is_filled_from_cached_shares(bl_app):
     import datetime as dt
 
+    import bl_settings as bs
     import cache_store as cs
     at = bl_app
     shares = {"AAPL": 1.5e10, "MSFT": 7.4e9, "ENI.MI": 3.2e9}
@@ -211,8 +212,11 @@ def test_market_cap_reference_is_filled_from_cached_shares(bl_app):
         cs._update_meta(t, {"info": info, "shares": {
             "history": [[str(dt.date.today() - dt.timedelta(days=90)), n]], "splits": [],
             "checked": str(dt.date.today())}})
-    at.selectbox(key="bl_ref").set_value("Market capitalization weighted").run()
-    at.selectbox(key="bl_cal").set_value("Manual market risk aversion").run()
+    at.run()
+    assert at.selectbox(key="bl_ref").value == bs.REFS[0]
+    assert at.selectbox(key="bl_cal").value == bs.CAL[1]
+    assert at.radio(key="bl_method").value == bs.BAYESIAN
+    assert at.number_input(key="bl_lambda").value == pytest.approx(2.5)
     assert not at.exception, at.exception
     assert any("shares outstanding of the last report" in c.value for c in at.caption)
     at.button(key="btn_bl_prior").click().run()
@@ -222,3 +226,84 @@ def test_market_cap_reference_is_filled_from_cached_shares(bl_app):
     assert np.all(w > 0) and w.sum() == pytest.approx(1.0)
     i = TITLES.index("AAPL")
     assert w[i] == max(w)                                   # the largest capitalization
+
+    at.button(key="btn_bl_calc").click().run()
+    no_views = at.session_state["bl_result"]["front"]
+    assert no_views.mu.to_numpy() == pytest.approx(at.session_state["bl_prior"]["prior"])
+    assert no_views.tangency.weights.reindex(no_views.mu.index).to_numpy() == pytest.approx(w, abs=1e-7)
+
+    at.session_state["bl_seed_rows"] = [
+        {"Type": "Absolute", "Asset": "AAPL", "Versus": None, bs.VIEW_VALUE: 12., bs.VIEW_ERROR: 3.},
+        {"Type": "Relative", "Asset": "MSFT", "Versus": "ENI.MI", bs.VIEW_VALUE: 2., bs.VIEW_ERROR: 4.},
+    ]
+    at.run()
+    at.button(key="btn_bl_calc").click().run()
+    result = at.session_state["bl_result"]["result"]
+    positions = {t: no_views.mu.index.get_loc(t) for t in TITLES}
+    expected_P = np.zeros((2, len(TITLES)))
+    expected_P[0, positions["AAPL"]] = 1.
+    expected_P[1, positions["MSFT"]] = 1.
+    expected_P[1, positions["ENI.MI"]] = -1.
+    np.testing.assert_allclose(result.P, expected_P)
+    np.testing.assert_allclose(result.Q, [.12 - no_views.rf, .02])
+    np.testing.assert_allclose(result.omega, np.diag([.03**2, .04**2]))
+
+    at.number_input(key="bl_tau").set_value(.2).run()
+    at.button(key="btn_bl_calc").click().run()
+    updated = at.session_state["bl_result"]["result"]
+    assert not np.allclose(updated.adjusted, result.adjusted)
+    np.testing.assert_allclose(updated.omega, result.omega)
+
+    at.text_input(key="bl_save_name").set_value("Market outlook").run()
+    at.button(key="btn_bl_save").click().run()
+    assert not at.exception and not at.error, [e.value for e in at.error]
+    saved = analyses.load_allocation(analyses.find("Market outlook"))
+    restored = analyses.parse_import(json.dumps(saved).encode())[0]
+    at.session_state["_bl_load_settings"] = restored["settings"]
+    at.run()
+    at.button(key="btn_bl_prior").click().run()
+    at.button(key="btn_bl_calc").click().run()
+    assert not at.exception and not at.error, [e.value for e in at.error]
+    np.testing.assert_allclose(at.session_state["bl_result"]["result"].adjusted, updated.adjusted)
+
+
+def test_a_bl1_analysis_without_its_model_reopens_with_the_confidence_method(bl_app):
+    import bl_settings as bs
+    at = _prior(bl_app, bs.METHODS[1])
+    at.session_state["bl_seed_rows"] = [{"Type": "Absolute", "Long group": "AAPL",
+                                         "Short group": "", "Value (%) / pp": 10.0,
+                                         "Confidence (%)": 50.0, "Weighting": "Equal"}]
+    at.run()
+    at.button(key="btn_bl_calc").click().run()
+    at.text_input(key="bl_save_name").set_value("BL legacy").run()
+    at.button(key="btn_bl_save").click().run()
+    assert not at.exception and not at.error, [e.value for e in at.error]
+    settings = analyses.load_allocation(analyses.find("BL legacy"))["settings"]
+    settings.pop("bl_model")
+    (settings.get("bl_inputs") or {}).pop("bl_method", None)
+    at.session_state["_bl_load_settings"] = settings
+    at.run()
+    assert at.radio(key="bl_method").value == bs.METHODS[1]
+    at.button(key="btn_bl_prior").click().run()
+    at.button(key="btn_bl_calc").click().run()
+    assert not at.exception and not at.warning, [w.value for w in at.warning]
+    assert len(at.session_state["bl_result"]["result"].P) == 1
+
+
+@pytest.mark.parametrize("first, second", [
+    ("Bayesian — view uncertainty", "Bayesian — individual confidence"),
+    ("Bayesian — individual confidence", "Bayesian — view uncertainty")])
+def test_view_rows_of_one_method_are_not_carried_into_the_other(bl_app, first, second):
+    import bl_settings as bs
+    at = _prior(bl_app, first)
+    at.session_state["bl_seed_rows"] = (
+        [{"Type": "Absolute", "Asset": "AAPL", "Versus": None, bs.VIEW_VALUE: 12.,
+          bs.VIEW_ERROR: 3.}] if first == bs.BAYESIAN else
+        [{"Type": "Absolute", "Long group": "AAPL", "Short group": "", "Value (%) / pp": 10.,
+          "Confidence (%)": 50., "Weighting": "Equal"}])
+    at.run()
+    _prior(at, second)
+    assert not at.warning, [w.value for w in at.warning]
+    at.button(key="btn_bl_calc").click().run()
+    assert not at.exception and not at.error
+    assert len(at.session_state["bl_result"]["result"].P) == 0       # no views carried over

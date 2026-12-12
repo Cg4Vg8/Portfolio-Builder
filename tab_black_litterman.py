@@ -19,11 +19,21 @@ import optimizer_tab as mk
 import shares as sh
 import ui
 from bl_settings import (
+    BAYESIAN,
     CAL,
+    COVARIANCES,
+    DEFAULT_VIEW_ERROR,
     INPUT_KEYS,
     METHODS,
+    MIN_VIEW_ERROR,
+    MODEL_OPTIONS,
     OBJECTIVES,
     REFS,
+    VIEW_COLUMNS,
+    VIEW_ERROR,
+    VIEW_TYPES,
+    VIEW_VALUE,
+    absolute_relative_views,
     capitalization_currencies,
     objective_seed,
     validate_settings,
@@ -75,6 +85,10 @@ def _apply_saved(ss, settings: dict, titles):
         ss[k] = v
     # Early BL-1 exports did not contain every widget. Reuse explicitly saved
     # assumptions rather than retaining unrelated values from the previous form.
+    # Without bl_model a saved analysis is BL-1 (validated as such): its method
+    # follows its views, not today's default.
+    if 'bl_method' not in ss and settings.get('bl_model') is None:
+        ss['bl_method'] = METHODS[0] if 'opinions' in (settings.get('bl_views') or {}) else METHODS[1]
     for k, field in [('bl_method','bl_model'),('bl_ref','bl_reference'),
                      ('bl_cal','bl_calibration'),('bl_base','bl_base'),
                      ('bl_rf_sel','bl_rf_sel'),('bl_historical','bl_historical'),
@@ -234,7 +248,11 @@ def _reference(titles, ref, hist, S, rf, caps, custom, saved_data, base, end):
         if [row.get('Ticker') for row in caps] != list(titles):
             raise ValueError('Capitalization rows must match the selected assets in order.')
         for row in caps:
-            value = float(row['Amount'])
+            ticker = row['Ticker']
+            try:
+                value = float(row['Amount'])
+            except (TypeError, ValueError):
+                raise ValueError(f'{ticker}: enter a positive capitalization in the market cap table.') from None
             raw_currency = row['Currency']
             if not isinstance(raw_currency,str) or raw_currency.strip() in fx.MINOR_UNITS:
                 raise ValueError('Enter capitalization in major currency units.')
@@ -244,12 +262,12 @@ def _reference(titles, ref, hist, S, rf, caps, custom, saved_data, base, end):
             currency = currencies[0]
             issuer = row['Issuer'].strip().casefold() if isinstance(row['Issuer'],str) else ''
             if not np.isfinite(value) or value <= 0 or not currency or not issuer:
-                raise ValueError('Positive capitalization, currency and issuer required for every asset.')
+                raise ValueError(f'{ticker}: enter a positive capitalization, a currency and an issuer.')
             issuers.append(issuer)
             if currency != base:
                 rate, why = fx.resolve_rate(currency, base, fr.cache_rate, dates=pd.DatetimeIndex([pd.Timestamp(end)]))
                 if rate is None:
-                    raise ValueError(str(why))
+                    raise ValueError(f'{ticker}: {why}')
                 value *= float(rate.iloc[0])
             if not np.isfinite(value) or value <= 0:
                 raise ValueError(f"{row['Ticker']}: missing, stale or non-finite converted capitalization.")
@@ -275,7 +293,52 @@ def _reference(titles, ref, hist, S, rf, caps, custom, saved_data, base, end):
     return bl.reference_weights(np.asarray(custom, float)/100, n)
 
 
+def _seed_rows_of(method):
+    """The saved view rows written for `method` only: the two Bayesian editors
+    have different columns, so rows of the other one are not carried over when
+    the methodology changes."""
+    mark = 'Asset' if method == BAYESIAN else 'Long group'
+    return [r for r in (st.session_state.get('bl_seed_rows') or []) if isinstance(r, dict) and mark in r]
+
+
+def _uncertainty_rows(titles):
+    st.caption('Add an absolute return or a spread between two assets. Leave the table empty to use equilibrium returns.')
+    seed = pd.DataFrame(_seed_rows_of(BAYESIAN), columns=VIEW_COLUMNS).astype({
+        'Type': 'string', 'Asset': 'string', 'Versus': 'string', VIEW_VALUE: 'float64', VIEW_ERROR: 'float64',
+    })
+    editor = st.data_editor(
+        seed, num_rows='dynamic', hide_index=True, width='stretch',
+        key='bl_view_editor_'+_sig(titles, BAYESIAN, st.session_state.get('bl_form_revision', 0))[:12],
+        column_config={
+            'Type': st.column_config.SelectboxColumn(options=VIEW_TYPES, default='Absolute', required=True),
+            'Asset': st.column_config.SelectboxColumn(options=titles, required=True),
+            'Versus': st.column_config.SelectboxColumn(options=titles, help='Comparison asset for a relative view.'),
+            VIEW_VALUE: st.column_config.NumberColumn(
+                step=0.1, required=True, help='Example: 8 for an 8% annual return, or 2 for 2 percentage points of outperformance.',
+            ),
+            VIEW_ERROR: st.column_config.NumberColumn(
+                min_value=MIN_VIEW_ERROR, default=DEFAULT_VIEW_ERROR, step=0.1, required=True,
+                help='One standard error of your annual return or spread estimate. A smaller value gives the view more weight.',
+            ),
+        },
+    )
+    left, right = st.columns(2)
+    tau = left.number_input(
+        'Prior uncertainty (τ)', min_value=.000001, value=.05, step=.01, format='%.6f', key='bl_tau',
+        help='Scales uncertainty about equilibrium returns. With view uncertainty fixed, a higher τ gives views more influence.',
+    )
+    cov = right.selectbox(
+        'Covariance used for optimization', COVARIANCES, key='bl_cov',
+        help='Historical uses the estimated return covariance. Posterior predictive also includes uncertainty about expected returns.',
+    )
+    rows = editor.astype(object).where(pd.notna(editor), None).to_dict('records')
+    P, Q, errors = absolute_relative_views(titles, rows)
+    return {'P': P, 'Q': Q, 'standard_errors': errors, 'tau': tau, 'covariance': cov, 'rows': rows}
+
+
 def _rows(titles, method, prior, ref):
+    if method == BAYESIAN:
+        return _uncertainty_rows(titles)
     if method == METHODS[0]:
         mode = st.radio('Opinion type', ['Target total returns', 'Additive shocks'], key='bl_opinion_type')
         seed = st.session_state.get('bl_seed_opinions') or {}
@@ -288,7 +351,7 @@ def _rows(titles, method, prior, ref):
         return spec
     st.caption('Absolute: one ticker in Long group. Relative: one ticker on each side. Group relative: comma-separated tickers on each side. Values are total annual returns (%) or outperformance (percentage points).')
     empty = pd.DataFrame({'Type':pd.Series(dtype=str),'Long group':pd.Series(dtype=str),'Short group':pd.Series(dtype=str),'Value (%) / pp':pd.Series(dtype=float),'Confidence (%)':pd.Series(dtype=float),'Weighting':pd.Series(dtype=str)})
-    seed_rows = st.session_state.get('bl_seed_rows')
+    seed_rows = _seed_rows_of(METHODS[1])
     if seed_rows:
         empty = pd.concat([empty, pd.DataFrame(seed_rows)], ignore_index=True)[list(empty.columns)]
     ed = st.data_editor(empty, num_rows='dynamic', hide_index=True, key='bl_view_editor_'+_sig(titles,st.session_state.get('bl_form_revision',0))[:12], width='stretch', column_config={
@@ -348,7 +411,7 @@ def _objective_input(ss,obj,label,tag,lower,upper,default,result_sig):
 def render():
     ss=st.session_state
     st.subheader('Black-Litterman optimization')
-    st.caption('Market or hypothetical reference equilibrium, investor views and a shared mean-variance optimizer. All expected returns use annual arithmetic units.')
+    st.caption('Start with market-implied returns, add your views, and see how they change the portfolio.')
     titles=mk.cached_titles()
     if len(titles)<2:
         st.info('Download at least two investable assets in Catalog first.'); return
@@ -364,6 +427,7 @@ def render():
     if pending is not None:
         _reset_editors(ss)
         ui.set_selection('bl_uni', [t for t in pending if t in titles]); ss['bl_missing']=[t for t in pending if t not in titles]
+    st.markdown('### 1. Investment universe')
     source=st.radio('Asset selection',['Manual selection','Saved watchlist','Saved portfolio'],key='bl_source',horizontal=True)
     if source!='Manual selection':
         import watchlists
@@ -388,9 +452,14 @@ def render():
     rf,rf_txt,rf_key,_=mk._rf_block(base,end,prefix='bl')
     if previous_rf and rf_key!=previous_rf:
         st.warning('The previous risk-free series is unavailable. Review the current selection before calculating.')
-    method=st.radio('Methodology',METHODS,key='bl_method')
-    ref=st.selectbox('Reference portfolio',REFS,key='bl_ref')
-    st.caption('A reference portfolio is assumed efficient for reverse optimization; it is not necessarily the actual market. Historical Max Sharpe can reproduce unstable historical means. GMV is a hypothetical risk-based reference.')
+    st.markdown('### 2. Market equilibrium')
+    with st.expander('Reference and model settings'):
+        method = st.radio('Methodology', MODEL_OPTIONS, key='bl_method')
+        ref = st.selectbox('Reference portfolio', REFS, key='bl_ref')
+        cal = st.selectbox('Equilibrium calibration', CAL, index=CAL.index('Manual market risk aversion'), key='bl_cal')
+        cov_in = mk.covariance_inputs('bl')
+    if ref == REFS[0]:
+        st.caption('Market weights use the end-date capitalizations in the selected universe. Fund size is used for ETFs and funds.')
     if len(selected)<2 or missing or start>=end or rf is None:
         st.info('Choose at least two eligible assets, resolve missing assets and choose a valid period and risk-free rate.'); return
     stat=fr.universe_status(selected,start,end,base,adj_only); bad=stat[stat['Status']=='Excluded']
@@ -450,10 +519,12 @@ def render():
         saved=st.selectbox('Reference saved portfolio',saved_options,index=None,format_func=lambda x:analyses.summary(x)['name'],key='bl_saved_ref')
     if ss.get('bl_saved_warning'):
         st.warning(ss['bl_saved_warning'])
-    cal=st.selectbox('Equilibrium calibration',CAL,key='bl_cal')
     historical=False; anchor=None; benchmark=None
     if cal==CAL[1]:
-        value=st.number_input('Market risk aversion (lambda)',min_value=.000001,value=2.5,key='bl_lambda')
+        value=st.number_input(
+            'Market risk aversion (δ)', min_value=.000001, value=2.5, step=.1, key='bl_lambda',
+            help='Scales the equilibrium excess returns implied by the reference weights.',
+        )
     else:
         if cal==CAL[2]:
             benchmark=st.text_input('External benchmark ticker (IUSQ.DE = accumulating MSCI ACWI ETF)',value=GLOBAL_BENCHMARK,key='bl_benchmark').strip().upper()
@@ -472,7 +543,6 @@ def render():
         if not historical:
             val=st.number_input('Expected annual arithmetic return (%)',value=None,key='bl_return')
             value=None if val is None else val/100
-    cov_in=mk.covariance_inputs('bl')
     cov_est,cov_freq=cov_in['bl_cov_estimator'],cov_in['bl_cov_frequency']
     if benchmark is not None and (not cs.is_valid_ticker(benchmark) or cs.is_private(benchmark)):
         st.warning('Enter a valid benchmark ticker.'); return
@@ -514,7 +584,7 @@ def render():
         if r is not None: st.warning('Prior is outdated. Calculate again.')
         return
     panel,hist,S,w,prior=r['panel'],r['hist'],r['S'],r['w'],r['prior']
-    st.caption(f'Sample: {panel.prices.index[0].date()} to {panel.prices.index[-1].date()} · {panel.T} returns · lambda {r["d"]:.6g}')
+    st.caption(f'Sample: {panel.prices.index[0].date()} to {panel.prices.index[-1].date()} · {panel.T} returns · δ {r["d"]:.6g}')
     for note in panel.notes: st.warning(note)
     if r.get('estimates') is not None:
         e=r['estimates']
@@ -522,11 +592,13 @@ def render():
                    +(f" · shrinkage intensity {e.intensity:.2%}" if e.intensity is not None else ''))
         for note in e.notes: st.warning(note)
     ui.show_df(pd.DataFrame({'Ticker':selected,'Reference weight':w,'Historical return':hist.to_numpy(),'Market-implied return':prior}),hide_index=True,column_config={c:ui.pct_col() for c in ['Reference weight','Historical return','Market-implied return']})
-    st.subheader('Investor views')
+    st.markdown('### 3. Investor views')
     try: spec=_rows(selected,method,prior,w)
     except (ValueError,TypeError) as e: st.warning(str(e)); return
-    lim=mk._limits_block(selected,prefix='bl')
-    compare=st.checkbox('Compare with historical Markowitz',key='bl_compare')
+    st.markdown('### 4. Portfolio optimization')
+    with st.expander('Portfolio constraints and comparison', expanded=bool(ss.get('bl_cons_on'))):
+        lim=mk._limits_block(selected,prefix='bl')
+        compare=st.checkbox('Compare with historical Markowitz',key='bl_compare')
     result_sig=_sig(sig,spec,lim,compare)
     if st.button('Calculate Black-Litterman portfolio',type='primary',key='btn_bl_calc',disabled=bool(lim and cn.feasibility(lim,selected))):
         ss.pop('bl_result',None)
@@ -534,8 +606,13 @@ def render():
             if method==METHODS[0]:
                 result=bl.textbook(S,prior,spec['opinions'],spec['confidence'],mode=spec['mode']); post=result.adjusted; cov=S
             else:
-                result=bl.bayesian(S,prior,spec['P'],spec['Q'],spec['confidence'],spec['tau'],rf=rf.rate); post=result.adjusted
-                cov=pd.DataFrame(result.predictive_covariance,index=selected,columns=selected) if spec['covariance']=='Posterior predictive' else S
+                errors = spec.get('standard_errors')
+                omega = np.diag(np.square(errors)) if errors is not None else None
+                result = bl.bayesian(S, prior, spec['P'], spec['Q'], spec.get('confidence'),
+                                     spec['tau'], rf=rf.rate, omega=omega)
+                post = result.adjusted
+                cov = (pd.DataFrame(result.predictive_covariance, index=selected, columns=selected)
+                       if spec['covariance'] == 'Posterior predictive' else S)
             front=fr.compute_frontier(pd.Series(post,index=selected),cov,rf=rf.rate,limits=lim)
             comparison=fr.compute_frontier(hist,S,rf=rf.rate,limits=lim) if compare else None
             prior_front=fr.compute_frontier(pd.Series(prior,index=selected),S,rf=rf.rate,limits=lim) if compare else None
@@ -546,28 +623,6 @@ def render():
         if out is not None: st.warning('Results are outdated. Calculate again.')
         return
     front=out['front']; names={t:mk.label(t) for t in selected}
-    ret=pd.DataFrame({'Ticker':selected,'Historical':hist.to_numpy(),'Prior':prior,'Adjusted':front.mu.to_numpy(),'Difference vs prior':front.mu.to_numpy()-prior})
-    if method==METHODS[0]: ret['Fully opinion adjusted']=out['result'].full
-    ui.show_df(ret,hide_index=True,column_config={c:ui.pct_col() for c in ret.columns if c!='Ticker'})
-    if method==METHODS[1]:
-        with st.expander('Advanced model details'):
-            st.write('P (ticker order: '+', '.join(selected)+')'); ui.show_df(pd.DataFrame(out['result'].P,columns=selected))
-            st.write('Q (excess returns)'); ui.show_df(pd.DataFrame({'Q':out['result'].Q}))
-            st.write('Omega'); ui.show_df(pd.DataFrame(out['result'].omega))
-            st.caption(f'Numerical rank: {out["result"].rank}')
-    st.download_button('Export expected returns CSV',ret.to_csv(index=False),'bl_returns.csv',key='dl_bl_returns')
-    st.subheader('Efficient frontier')
-    st.altair_chart(mk.frontier_chart(front,0,names),width='stretch',theme=None)
-    if out['comparison'] is not None:
-        st.caption('Historical Markowitz: same constraints, different expected returns. Not a forecast comparison.')
-        import altair as alt
-        rows=[]
-        for model,f in [('Historical Markowitz',out['comparison']),('Reference prior',out['prior_front']),('Black-Litterman',front)]:
-            segment=0
-            for point in f.points:
-                if point.ok: rows.append({'Model':model,'Risk':point.vol,'Return':point.ret,'Target':point.target,'Segment':segment})
-                else: segment+=1
-        st.altair_chart(alt.Chart(pd.DataFrame(rows)).mark_line().encode(x=alt.X('Risk:Q',axis=alt.Axis(format='.0%')),y=alt.Y('Return:Q',axis=alt.Axis(format='.0%')),color='Model:N',detail='Segment:N',order='Target:Q'),width='stretch')
     available=OBJECTIVES[:4]+([OBJECTIVES[4]] if fr.cml_bounds(front) is not None and fr.cml_bounds(front)[0]>0 else [])
     if ss.get('bl_objective') not in available and ss.get('bl_objective') is not None:
         st.warning('The previous objective is not available on this frontier. Choose another objective.')
@@ -601,7 +656,49 @@ def render():
         st.warning('Solver did not certify optimality: '+(p.message or 'see solver diagnostics')); return
     sr=p.sharpe(rf.rate)
     ui.metric_row([('Expected return',f'{p.ret:.2%}'),('Volatility',f'{p.vol:.2%}'),('Sharpe',f'{sr:.3f}' if np.isfinite(sr) else 'Undefined')])
-    ui.show_df(pd.DataFrame({'Ticker':selected,'Reference':w,'Optimized':p.weights.reindex(selected).fillna(0).to_numpy()}),hide_index=True,column_config={'Reference':ui.pct_col(),'Optimized':ui.pct_col()})
+    optimized = p.weights.reindex(selected).fillna(0).to_numpy()
+    reference_label = 'Market weight' if ref == REFS[0] else 'Reference weight'
+    allocation = pd.DataFrame({'Ticker': selected, reference_label: w,
+                               'Optimized weight': optimized, 'Weight change': optimized - w})
+    ui.show_df(allocation, hide_index=True, column_config={
+        column: ui.pct_col() for column in allocation.columns if column != 'Ticker'
+    })
+    with st.expander("Expected returns and view diagnostics"):
+        ret=pd.DataFrame({'Ticker':selected,'Historical':hist.to_numpy(),'Prior':prior,'Adjusted':front.mu.to_numpy(),'Difference vs prior':front.mu.to_numpy()-prior})
+        if method==METHODS[0]: ret['Fully opinion adjusted']=out['result'].full
+        ui.show_df(ret,hide_index=True,column_config={c:ui.pct_col() for c in ret.columns if c!='Ticker'})
+        if method != METHODS[0] and len(out['result'].P):
+            result = out['result']
+            view_returns = pd.DataFrame({
+                'View': range(1, len(result.P) + 1),
+                'Equilibrium': result.P @ prior,
+                'View target': result.Q + rf.rate * result.P.sum(axis=1),
+                'Posterior': result.P @ front.mu.to_numpy(),
+                'View uncertainty': np.sqrt(np.diag(result.omega)),
+            })
+            ui.show_df(view_returns, hide_index=True, column_config={
+                column: ui.pct_col() for column in view_returns.columns if column != 'View'
+            })
+            with st.expander('Model matrices'):
+                st.write('View exposures (P)')
+                ui.show_df(pd.DataFrame(result.P, columns=selected))
+                st.write('View targets in excess-return units (Q)')
+                ui.show_df(pd.DataFrame({'Q': result.Q}))
+                st.write('View error covariance (Ω)')
+                ui.show_df(pd.DataFrame(result.omega))
+        st.download_button('Export expected returns CSV',ret.to_csv(index=False),'bl_returns.csv',key='dl_bl_returns')
+    with st.expander("Efficient frontier"):
+        st.altair_chart(mk.frontier_chart(front,0,names),width='stretch',theme=None)
+        if out['comparison'] is not None:
+            st.caption('Historical Markowitz: same constraints, different expected returns. Not a forecast comparison.')
+            import altair as alt
+            rows=[]
+            for model,f in [('Historical Markowitz',out['comparison']),('Reference prior',out['prior_front']),('Black-Litterman',front)]:
+                segment=0
+                for point in f.points:
+                    if point.ok: rows.append({'Model':model,'Risk':point.vol,'Return':point.ret,'Target':point.target,'Segment':segment})
+                    else: segment+=1
+            st.altair_chart(alt.Chart(pd.DataFrame(rows)).mark_line().encode(x=alt.X('Risk:Q',axis=alt.Axis(format='.0%')),y=alt.Y('Return:Q',axis=alt.Axis(format='.0%')),color='Model:N',detail='Segment:N',order='Target:Q'),width='stretch')
     cap=st.number_input(f'Capital ({base})',min_value=1.,value=10000.,key='bl_capital')
     table,alloc,note=mk.weights_table(p,names,cap,fr.end_prices(selected,panel.prices.index[-1],base),base=base)
     ui.show_df(table,hide_index=True,column_config=mk.table_config(table))
@@ -612,7 +709,7 @@ def render():
         import workspace
         # Hold the user lock across the collision check and save.
         if len(name.strip())>120: st.error('Use a name of at most 120 characters.'); return
-        rep={'kind':'black_litterman','optimization_model':'Black-Litterman','calc_version':'bl-1','objective':obj,'weights':{t:float(v) for t,v in p.weights.items()},'cash_share':float(getattr(p,'cash',0.0)),'expected_return':float(p.ret),'volatility':float(p.vol),'sharpe':float(sr) if np.isfinite(sr) else None,'risk_free_rate':rf.rate,'risk_free':rf_txt,'base_currency':base,'effective_period':[str(panel.prices.index[0].date()),str(panel.prices.index[-1].date())],'assets':selected,'data_fingerprint':fr.fingerprint(panel.R),'table':table.astype(object).where(pd.notna(table),None).to_dict('records'),'settings':{'mk_assets':selected,'bl_model':method,'bl_reference':ref,'bl_reference_weights':w.tolist(),'bl_market_capitalizations':caps,'bl_calibration':cal,'bl_lambda':r['d'],'bl_assumption':value,'bl_historical':historical,'bl_anchor':anchor,'bl_benchmark':benchmark,'bl_views':spec,'bl_start':str(start),'bl_end':str(end),'bl_base':base,'bl_rf_sel':rf_key,'bl_rf_rate':rf.rate,'bl_limits':lim.to_dict() if lim else None,'bl_prior':prior.tolist(),'bl_historical_covariance':S.to_numpy().tolist(),'bl_posterior':front.mu.tolist(),'bl_covariance':front.sigma.to_numpy().tolist(),'bl_inputs':_inputs(ss),'bl_objective_parameters':{'objective':obj,'value':requested}}}
+        rep={'kind':'black_litterman','optimization_model':'Black-Litterman','calc_version':'bl-2' if method == BAYESIAN else 'bl-1','objective':obj,'weights':{t:float(v) for t,v in p.weights.items()},'cash_share':float(getattr(p,'cash',0.0)),'expected_return':float(p.ret),'volatility':float(p.vol),'sharpe':float(sr) if np.isfinite(sr) else None,'risk_free_rate':rf.rate,'risk_free':rf_txt,'base_currency':base,'effective_period':[str(panel.prices.index[0].date()),str(panel.prices.index[-1].date())],'assets':selected,'data_fingerprint':fr.fingerprint(panel.R),'table':table.astype(object).where(pd.notna(table),None).to_dict('records'),'settings':{'mk_assets':selected,'bl_model':method,'bl_reference':ref,'bl_reference_weights':w.tolist(),'bl_market_capitalizations':caps,'bl_calibration':cal,'bl_lambda':r['d'],'bl_assumption':value,'bl_historical':historical,'bl_anchor':anchor,'bl_benchmark':benchmark,'bl_views':spec,'bl_start':str(start),'bl_end':str(end),'bl_base':base,'bl_rf_sel':rf_key,'bl_rf_rate':rf.rate,'bl_limits':lim.to_dict() if lim else None,'bl_prior':prior.tolist(),'bl_historical_covariance':S.to_numpy().tolist(),'bl_posterior':front.mu.tolist(),'bl_covariance':front.sigma.to_numpy().tolist(),'bl_inputs':_inputs(ss),'bl_objective_parameters':{'objective':obj,'value':requested}}}
         # JSON must not contain NaN; missing capitalization editor values are not accepted in cap mode.
         try:
             json.dumps(rep,allow_nan=False)
