@@ -4,8 +4,11 @@ Shares outstanding, for market capitalizations at a date (Black-Litterman).
 Kept apart from the price cache, so a download asks Yahoo for prices only:
   - catalog stocks: catalog/shares.json, shipped with the app and refreshed
     weekly by GitHub Actions (tools/build_shares.py);
-  - any other stock: fetched on request (Black-Litterman "Fetch / refresh")
-    and stored in its cache metadata ("shares"), which takes precedence.
+  - any other stock: fetched once with its first download (and again on
+    request, Black-Litterman "Fetch / refresh"), stored in its cache metadata
+    ("shares"), which takes precedence.
+Every save of a stock's prices stores its market capitalization at the last
+Close in the metadata ("market_cap", latest_cap): shown in the Cache tab.
 
 A record holds the counts AS REPORTED (Yahoo get_shares_full: AAPL 2019 about
 4.4 bn) and the stock splits. The stored Close is restated for every split up
@@ -84,29 +87,31 @@ def _shipped() -> dict:
         return {}
 
 
-def record(ticker: str) -> dict | None:
-    """The fetched record of the cache, else the shipped one, else None."""
-    import cache_store as cs
-    own = cs._read_meta_ro(ticker).get("shares")
+def record(ticker: str, meta: dict | None = None) -> dict | None:
+    """The fetched record of the cache (`meta`: its metadata, read if None),
+    else the shipped one, else None."""
+    if meta is None:
+        import cache_store as cs
+        meta = cs._read_meta_ro(ticker)
+    own = meta.get("shares")
     if own and own.get("history") and "splits" in own:
         return own
     return _shipped().get(ticker)
 
 
 def refresh(ticker: str) -> bool:
-    """Fetch the record of a cached ticker again and store it. True if stored."""
+    """Fetch the record of a cached ticker again and store it, with the market
+    capitalization it gives. True if stored."""
     import cache_store as cs
     got = fetch(ticker)
     if got is None or not got["history"]:
         return False
-    cs._update_meta(ticker, {"shares": got})
+    meta = {**cs._read_meta_ro(ticker), "shares": got}
+    cs._update_meta(ticker, {"shares": got, "market_cap": latest_cap(ticker, meta)})
     return True
 
 
-def on(ticker: str, date, prices_end) -> tuple:
-    """(shares, report date) of the last report on or before `date`, on the
-    split basis of prices stored up to `prices_end`; or (None, reason)."""
-    rec = record(ticker)
+def _count(rec, date, prices_end) -> tuple:
     if not rec or not rec.get("history"):
         return None, "no shares outstanding: press Fetch / refresh market capitalizations"
     d = pd.Timestamp(date).normalize()
@@ -121,3 +126,35 @@ def on(ticker: str, date, prices_end) -> tuple:
         if at < pd.Timestamp(day) <= end:
             v *= float(ratio)
     return float(v), at
+
+
+def on(ticker: str, date, prices_end) -> tuple:
+    """(shares, report date) of the last report on or before `date`, on the
+    split basis of prices stored up to `prices_end`; or (None, reason)."""
+    return _count(record(ticker), date, prices_end)
+
+
+def major(currency: str, amount: float) -> tuple:
+    """(amount, currency) in the major unit (pence -> pounds)."""
+    import fx
+    unit, factor = fx.MINOR_UNITS.get(currency, (currency, 1.0))
+    return amount * factor, unit
+
+
+def latest_cap(ticker: str, meta: dict) -> dict | None:
+    """Market capitalization at the last stored Close, from the metadata of a
+    stored history: {"value", "currency" (major unit), "date", "shares_date"},
+    or None (not a stock, an import, no shares outstanding)."""
+    info = meta.get("info") or {}
+    ccy = info.get("currency") or meta.get("currency")
+    if (meta.get("imported") or info.get("type") != "Stock" or not ccy
+            or not meta.get("to") or not meta.get("last_close")):
+        return None
+    n, at = _count(record(ticker, meta), meta["to"], meta["to"])
+    if n is None:
+        return None
+    value, unit = major(ccy, n * float(meta["last_close"]))
+    if not np.isfinite(value) or value <= 0:
+        return None
+    return {"value": value, "currency": unit, "date": str(meta["to"]),
+            "shares_date": str(at.date())}

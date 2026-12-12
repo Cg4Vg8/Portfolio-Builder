@@ -822,6 +822,8 @@ def _save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
         "digest": f"{int(pd.util.hash_pandas_object(df).sum()) & (2**64 - 1):016x}",
         "saved": pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%dT%H:%M:%S.%fZ"),   # UTC: comparable across machines
     })
+    import shares
+    meta["market_cap"] = shares.latest_cap(ticker, meta)      # None: not a stock / no shares
     data = json.dumps(_clean_meta(meta), indent=1, default=str)
     # the pair is written under the dataset's lock (two writers never interleave
     # a Parquet of one with the JSON of the other); the Parquet footer carries
@@ -1700,6 +1702,11 @@ def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None,
             if k in ("currency", "exchange", "info", "history_start", "history_end", "shares")}
     if info:
         meta["info"] = {**meta.get("info", {}), **info}
+    import shares
+    if (meta.get("info") or {}).get("type") == "Stock" and shares.record(ticker, meta) is None:
+        got = shares.fetch(ticker)            # not in the catalog: once, with the first download
+        if got and got["history"]:
+            meta["shares"] = got
     meta.update({"schema": SCHEMA_VERSION, "last_checked": _now_str(),
                  "last_full_download": _now_str(), "full_download_reason": reason})
     return save_cache(ticker, new, meta)
@@ -2027,6 +2034,16 @@ def note_failure(ticker: str, why):
 
 
 @ws.consistent_read
+def _cap_columns(ticker: str, meta: dict) -> dict:
+    """Market capitalization at the last Close (stored with the prices; for a
+    history saved before, computed from the same metadata)."""
+    import shares
+    cap = meta.get("market_cap") or shares.latest_cap(ticker, meta)
+    return {"Market cap (bn)": cap["value"] / 1e9 if cap else float("nan"),
+            "Market cap currency": cap["currency"] if cap else "",
+            "Market cap date": pd.to_datetime(cap["date"]) if cap else pd.NaT}
+
+
 def cache_overview(now=None) -> pd.DataFrame:
     """One row per history of MY cache (core data, my shared histories, my
     imports). Uses the stats stored in the metadata, so the data files are only
@@ -2076,6 +2093,7 @@ def cache_overview(now=None) -> pd.DataFrame:
                 if (meta.get("saved") or meta.get("last_full_download")) else pd.NaT,
                 "Auto update": tk in core or auto_update_enabled(tk),
                 "Last close": meta.get("last_close"),
+                **_cap_columns(tk, meta),
                 "Adj Close": "Adj Close" in cols,
                 "Dividends": "Dividends" in cols,
                 "Freshness": fresh,
@@ -2091,6 +2109,8 @@ def cache_overview(now=None) -> pd.DataFrame:
                 "Country": "", "Index": "", "Source": "?",
                 "Currency": "", "From": pd.NaT,
                 "To": pd.NaT, "Rows": 0, "Last close": float("nan"),
+                "Market cap (bn)": float("nan"), "Market cap currency": "",
+                "Market cap date": pd.NaT,
                 "Adj Close": False, "Dividends": False, "Freshness": "",
                 "Stale": False, "Last checked": pd.NaT, "Error": str(e),
             })

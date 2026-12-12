@@ -12,6 +12,11 @@
   dates now work; the current Yahoo market cap remains a fallback for an end date
   of today only. Checked on real data: AAPL 2021-06-30 2.29 T$, today's values
   equal Yahoo's market cap.
+- The market capitalization is in the cache: every save of a stock's prices
+  (download or update) stores shares × last Close in its metadata
+  (`market_cap`: value, currency in the major unit, date), shown in the Cache
+  tab (*Market cap (bn)*, currency, date). A stock outside the catalog gets its
+  shares outstanding once, with its first download.
 - Downloads ask Yahoo for prices only: no shares request, and catalog metadata
   also for a single ticker (no Ticker.info request): about 0.6 s per new stock
   instead of about 2 s.

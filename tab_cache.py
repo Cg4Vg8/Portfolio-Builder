@@ -17,18 +17,20 @@ from ui import euro_note_text, info_editor, show_euro_note
 
 CACHE_SORT_FIELDS = ["Ticker", "Category", "Name", "Type", "Sector", "Index", "Currency",
                      "Source", "From", "To", "Rows", "Coverage (years)", "Size (KB)",
-                     "Freshness", "Last close", "Last update", "Last checked"]
+                     "Freshness", "Last close", "Market cap (bn)", "Last update", "Last checked"]
 CACHE_QUICK = {"stale": "Stale", "no_adj": "No Adj Close", "errors": "With errors",
                "imported": "Imported"}
 CACHE_SORT_DEFAULT = ["Ticker ↑"]
 CACHE_FILTER_COLUMNS = ["Ticker", "Category", "Name", "Type", "Sector", "Exchange", "Country",
                         "Index", "Currency", "Source", "From",
-                        "To", "Rows", "Last close", "Adj Close", "Dividends", "Freshness",
+                        "To", "Rows", "Last close", "Market cap (bn)", "Market cap currency",
+                        "Adj Close", "Dividends", "Freshness",
                         "Stored range", "Last checked", "Coverage (years)", "Size (KB)",
                         "Auto update"]
 CACHE_COLUMNS = ["Ticker", "Category", "Name", "Type", "Sector", "Index", "Currency",
                  "Source", "From", "To", "Coverage (years)", "Stored range", "Freshness",
-                 "Last update", "Auto update", "Size (KB)", "Rows", "Last close", "Adj Close",
+                 "Last update", "Auto update", "Size (KB)", "Rows", "Last close",
+                 "Market cap (bn)", "Market cap currency", "Market cap date", "Adj Close",
                  "Dividends", "Exchange", "Country", "Last checked", "Error"]
 
 
@@ -496,6 +498,11 @@ def render():
         "Adj Close": st.column_config.CheckboxColumn(),
         "Dividends": st.column_config.CheckboxColumn(),
         "Last close": ui.money_col(),
+        "Market cap (bn)": st.column_config.NumberColumn(
+            format="%.1f", help="Stocks: shares outstanding × last Close, in billions of the "
+                                "quote currency (major unit: pence in pounds). Stored with "
+                                "the prices; shares of catalog stocks ship with the app"),
+        "Market cap date": st.column_config.DateColumn(help="Date of the last Close used"),
         "Rows": st.column_config.NumberColumn(format="%d")})
 
     with st.expander("✏️ My labels: name, type, currency, country, sector and industry"):

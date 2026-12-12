@@ -56,8 +56,9 @@ workspace.py            user space resolution, private folders, atomic writes, l
 backup.py               Workspace Backup & Restore (versioned JSON / ZIP, validation)
 analyses.py             saved portfolios (index, versioned JSON exchange format)
 cache_store.py          storage, downloads, metadata, fingerprints, freshness
-shares.py               shares outstanding for market capitalizations (Black-Litterman):
-                        shipped catalog/shares.json, or fetched on request into the cache metadata
+shares.py               shares outstanding and market capitalizations: shipped
+                        catalog/shares.json, or fetched once into the cache metadata; every
+                        save of a stock stores its market cap at the last Close (market_cap)
 market_update.py        the single update/download path (scheduled job and buttons)
 frontier.py cla.py constraints.py allocation.py risk.py fx.py rates.py   quantitative engine
 indices.py              index lists and core tickers

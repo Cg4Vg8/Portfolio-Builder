@@ -136,3 +136,34 @@ def test_historical_end_date_accepts_point_in_time_capitalizations(yahoo, monkey
     rows[1]["Source"] = tb.CURRENT_SOURCE                           # today's value, old date
     with pytest.raises(ValueError, match="historical valuation date"):
         tb._reference(["AAPL", "MSFT"], REFS[0], None, None, 0.0, rows, [], None, "USD", end)
+
+
+def test_every_save_of_a_stock_stores_its_market_cap_in_the_cache(yahoo, monkeypatch):
+    _cached_stock(yahoo, monkeypatch, rec={"history": [["2026-01-02", 1.5e10]], "splits": []})
+    meta = cs._read_meta_ro("AAPL")
+    cap = meta["market_cap"]
+    assert cap["value"] == pytest.approx(1.5e10 * meta["last_close"])
+    assert cap["currency"] == "USD" and cap["date"] == meta["to"]
+    assert cap["shares_date"] == "2026-01-02"
+    row = cs.cache_overview().set_index("Ticker").loc["AAPL"]
+    assert row["Market cap (bn)"] == pytest.approx(cap["value"] / 1e9)
+    assert row["Market cap currency"] == "USD"
+    assert "market_cap" not in cs._read_meta_ro("ACWI") or cs._read_meta_ro("ACWI")[
+        "market_cap"] is None                                       # not a stock
+
+
+def test_a_stock_outside_the_catalog_gets_its_shares_once_with_its_first_download(
+        yahoo, monkeypatch):
+    yahoo.data["ZZZ"] = yahoo.data["AAPL"].copy()
+    monkeypatch.setattr(cs, "fetch_info", lambda t: {"currency": "GBp", "type": "Stock",
+                                                     "name": "Zed plc"})
+    monkeypatch.setattr(shares, "_shipped", lambda: {})
+    calls = []
+    rec = {"history": [["2026-01-02", 2.0e9]], "splits": [], "checked": "2026-12-12"}
+    monkeypatch.setattr(shares, "fetch", lambda t: calls.append(t) or rec)
+    cs.get_data("ZZZ")
+    cs.get_data("ZZZ", force=True)
+    assert calls == ["ZZZ"]                                         # stored: not asked again
+    meta = cs._read_meta_ro("ZZZ")
+    assert meta["market_cap"]["currency"] == "GBP"
+    assert meta["market_cap"]["value"] == pytest.approx(2.0e9 * meta["last_close"] / 100)
