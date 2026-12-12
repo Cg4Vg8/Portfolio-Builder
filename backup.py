@@ -44,7 +44,6 @@ import shutil
 import stat
 import zipfile
 
-import numpy as np
 import pandas as pd
 
 import cache_store as cs
@@ -336,13 +335,7 @@ def _imported_frames(files: dict) -> dict:
             raise ValueError(f"{t}: not a price history")
         if df.index.has_duplicates or df.index.hasnans:
             raise ValueError(f"{t}: duplicate or missing dates")
-        if not all(pd.api.types.is_numeric_dtype(df[c]) for c in df.columns):
-            raise ValueError(f"{t}: non-numeric prices")
-        v = df.to_numpy(dtype=float)
-        if np.isinf(v).any():
-            raise ValueError(f"{t}: infinite values")
-        if not (df["Close"] > 0).any():
-            raise ValueError(f"{t}: no positive Close price")
+        cs.check_prices(t, df)            # the rule of save_imported
         out[t] = df.sort_index()
     return out
 

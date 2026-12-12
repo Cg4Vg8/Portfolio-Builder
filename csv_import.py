@@ -108,7 +108,7 @@ def import_history_csv(uploaded_file, has_adj: bool = False,
             + ["Volume"] + (["Dividends"] if has_div else [])
         out = data.copy()
         out.columns = cols
-        return out.dropna(subset=["Close"])
+        return _checked(out.dropna(subset=["Close"]))
 
     if close is None:
         if data.shape[1] == 1:
@@ -139,4 +139,11 @@ def import_history_csv(uploaded_file, has_adj: bool = False,
         out["Adj Close"] = adj
     if has_div:
         out["Dividends"] = div.fillna(0.0)
-    return out.dropna(subset=["Close"])
+    return _checked(out.dropna(subset=["Close"]))
+
+
+def _checked(out: pd.DataFrame) -> pd.DataFrame:
+    """The parsed history, if the cache (and a later backup restore) accepts it."""
+    import cache_store as cs
+    cs.check_prices("The CSV", out)
+    return out

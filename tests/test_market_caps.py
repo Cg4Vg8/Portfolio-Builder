@@ -135,8 +135,29 @@ def test_historical_end_date_accepts_point_in_time_capitalizations(yahoo, monkey
     a = rows[0]["Amount"]
     assert w == pytest.approx(np.array([a, 1.5e12]) / (a + 1.5e12))
     rows[1]["Source"] = tb.CURRENT_SOURCE                           # today's value, old date
-    with pytest.raises(ValueError, match="historical valuation date"):
+    with pytest.raises(ValueError, match="only for an end date of today"):
         tb._reference(["AAPL", "MSFT"], REFS[0], None, None, 0.0, rows, [], None, "USD", end)
+
+
+
+def test_current_yahoo_caps_stand_only_for_an_end_date_of_today(monkeypatch):
+    """One rule for the Fetch button and the prior, also for a saved analysis
+    reopened later with a row of the current source."""
+    import tab_black_litterman as tb
+    from bl_settings import REFS
+    today = dt.date.today()
+    assert tb.current_caps_allowed(today)
+    assert not tb.current_caps_allowed(today - dt.timedelta(days=1))
+    rows = [{"Ticker": "A", "Amount": 2.0e9, "Currency": "USD", "Issuer": "A inc",
+             "Source": tb.CURRENT_SOURCE},
+            {"Ticker": "B", "Amount": 1.0e9, "Currency": "USD", "Issuer": "B inc",
+             "Source": "Manual"}]
+    w = tb._reference(["A", "B"], REFS[0], None, None, 0.0, rows, [], None, "USD", today)
+    assert w == pytest.approx([2 / 3, 1 / 3])
+    for back in (1, 3, 6):          # within the old 7-day tolerance: now refused
+        with pytest.raises(ValueError, match="only for an end date of today"):
+            tb._reference(["A", "B"], REFS[0], None, None, 0.0, rows, [], None, "USD",
+                          today - dt.timedelta(days=back))
 
 
 def test_every_save_of_a_stock_stores_its_market_cap_in_the_cache(yahoo, monkeypatch):
@@ -184,11 +205,18 @@ def test_etf_capitalization_is_the_fund_size_moved_with_the_price(yahoo, monkeyp
     ref = float(close[close.index <= "2026-06-30"].iloc[-1])
     assert meta["market_cap"]["value"] == pytest.approx(8.0e9 * meta["last_close"] / ref)
     assert meta["market_cap"]["currency"] == "EUR"
-    row, why = tb._cap_from_cache("IUSQ.DE", dt.date(2026, 3, 31))
+    # the Cache may move a later size back with the prices (intentional)...
     c = float(close[close.index <= "2026-03-31"].iloc[-1])
+    cap, why = shares.cap_at("IUSQ.DE", "2026-03-31", close, meta, "EUR")
+    assert why is None and cap["value"] == pytest.approx(8.0e9 * c / ref)
+    assert "flows ignored" in cap["basis"]
+    assert shares.cap_at("IUSQ.DE", "2024-06-28", close, meta, "EUR")[0] is None  # over a year
+    # ...Black-Litterman uses only what was known at the end date
+    row, why = tb._cap_from_cache("IUSQ.DE", dt.date(2026, 3, 31))
+    assert row is None and "after 2026-03-31" in why
+    row, why = tb._cap_from_cache("IUSQ.DE", dt.date(2026, 9, 30))
+    c = float(close[close.index <= "2026-09-30"].iloc[-1])
     assert why is None and row["Amount"] == pytest.approx(8.0e9 * c / ref)
-    assert "flows ignored" in row["Source"]
-    assert tb._cap_from_cache("IUSQ.DE", dt.date(2024, 6, 28))[0] is None   # over a year
 
 
 def test_every_stored_instrument_without_a_record_gets_one_with_its_next_update(
@@ -227,3 +255,136 @@ def test_shipped_core_etfs_all_have_a_fund_size():
     assert etfs and etfs <= set(shares._shipped_funds())
     core = {t for t in indices.core_tickers() if t in etfs}
     assert core and all(shares._shipped_funds()[t]["assets"] > 0 for t in core)
+
+
+# --- fund size in the fund currency, availability at the date, renewal -------------------
+def _close(values, start="2026-12-01"):
+    return pd.Series(values, index=pd.bdate_range(start, periods=len(values)), dtype=float)
+
+
+ETF_META = {"info": {"type": "ETF"}}
+
+
+def test_fund_size_is_moved_with_the_price_in_the_fund_currency():
+    # a GBP fund quoted in EUR: 100 -> 110 EUR only because GBP/EUR rose 10%
+    close = _close([100.0, 110.0])
+    rate = pd.Series([1.0, 1.1], index=close.index)                # EUR per 1 GBP
+    rec = {"assets": 100.0, "currency": "GBP", "date": str(close.index[0].date())}
+    meta = {**ETF_META, "fund_assets": rec}
+    rates = {"GBPEUR=X": rate}
+    cap, why = shares.cap_at("X", close.index[1], close, meta, "EUR", load_rate=rates.get)
+    assert why is None and cap["currency"] == "GBP" and cap["value"] == pytest.approx(100.0)
+    assert "in GBP at the rate of each day" in cap["basis"]
+    # the same currency: the price ratio alone
+    same = {**ETF_META, "fund_assets": {**rec, "currency": "EUR"}}
+    cap, _ = shares.cap_at("X", close.index[1], close, same, "EUR", load_rate={}.get)
+    assert cap["value"] == pytest.approx(110.0)
+    # pence quotes: the scale cancels out
+    cap, _ = shares.cap_at("X", close.index[1], close * 100, {**ETF_META, "fund_assets": rec},
+                           "GBp", load_rate={}.get)
+    assert cap["value"] == pytest.approx(110.0) and cap["currency"] == "GBP"
+
+
+def test_fund_size_without_a_usable_rate_or_currency_is_manual():
+    close = _close([100.0, 110.0])
+    rec = {"assets": 100.0, "currency": "GBP", "date": str(close.index[0].date())}
+    meta = {**ETF_META, "fund_assets": rec}
+    cap, why = shares.cap_at("X", close.index[1], close, meta, "EUR", load_rate={}.get)
+    assert cap is None and "GBP" in why and "exchange rate" in why
+    stale = {"GBPEUR=X": pd.Series([1.0], index=[close.index[0] - pd.Timedelta(days=30)])}
+    assert shares.cap_at("X", close.index[1], close, meta, "EUR", load_rate=stale.get)[0] is None
+    bad = {**ETF_META, "fund_assets": {**rec, "currency": ""}}
+    cap, why = shares.cap_at("X", close.index[1], close, bad, "EUR", load_rate={}.get)
+    assert cap is None and "currency" in why
+
+
+def test_the_capitalization_appears_once_the_fx_series_is_stored(yahoo, monkeypatch):
+    import tab_black_litterman as tb
+    monkeypatch.setattr(cs, "fetch_info", lambda t: {"currency": "EUR", "type": "ETF",
+                                                     "name": "Test ETF GBP (Acc)"})
+    day = cs.expected_last_session("IUSQ.DE")
+    monkeypatch.setattr(shares, "_shipped_funds", lambda: {"IUSQ.DE": {
+        "assets": 5.0e9, "currency": "GBP", "date": str(day.date() - dt.timedelta(days=30))}})
+    cs.get_data("IUSQ.DE")
+    assert cs._read_meta_ro("IUSQ.DE")["market_cap"] is None             # no GBP/EUR yet
+    assert np.isnan(cs.cache_overview().set_index("Ticker").loc["IUSQ.DE", "Market cap (bn)"])
+    row, why = tb._cap_from_cache("IUSQ.DE", day.date())
+    assert row is None and "EUR→GBP" in why
+    assert tb._cache_caps(["IUSQ.DE"], day.date(), "EUR")[0]["Amount"] is None
+    from conftest import make_history
+    yahoo.data["GBPEUR=X"] = make_history("2024-01-02", day, base=1.17)
+    cs.get_data("GBPEUR=X")
+    row, why = tb._cap_from_cache("IUSQ.DE", day.date())
+    assert why is None and row["Currency"] == "GBP" and row["Amount"] > 0
+    assert cs.cache_overview().set_index("Ticker").loc["IUSQ.DE", "Market cap (bn)"] > 0
+
+
+def test_a_weekend_valuation_uses_a_size_known_then_and_fridays_close():
+    close = _close([100.0, 101.0, 102.0, 103.0, 104.0], start="2026-12-07")   # Mon..Fri
+    rec = {"assets": 1.0e9, "currency": "EUR", "date": "2026-12-11"}           # Friday
+    meta = {**ETF_META, "fund_assets": rec}
+    cap, why = shares.cap_at("X", "2026-12-13", close, meta, "EUR", available=True)  # Sunday
+    assert why is None and cap["date"] == "2026-12-11" and cap["value"] == pytest.approx(1.0e9)
+    # retrieved on Monday: unknown on Sunday for Black-Litterman, moved back for the Cache
+    later = {**ETF_META, "fund_assets": {**rec, "date": "2026-12-14"}}
+    cap, why = shares.cap_at("X", "2026-12-13", close, later, "EUR", available=True)
+    assert cap is None and "retrieved on 2026-12-14" in why
+    assert shares.cap_at("X", "2026-12-13", close, later, "EUR")[0] is not None
+    # a provider reference date: the ratio starts there, availability from retrieval
+    asof = {**ETF_META, "fund_assets": {**rec, "as_of": "2026-12-08"}}
+    cap, _ = shares.cap_at("X", "2026-12-13", close, asof, "EUR", available=True)
+    assert cap["value"] == pytest.approx(1.0e9 * 104 / 101) and "Fund size 2026-12-08" in cap["basis"]
+    # no Close near the date: manual
+    cap, why = shares.cap_at("X", "2027-01-15", close, meta, "EUR", available=True)
+    assert cap is None and "no stored Close" in why
+
+
+def _ago(days):
+    return str((pd.Timestamp.today() - pd.Timedelta(days=days)).date())
+
+
+@pytest.mark.parametrize("kind", ["ETF", "Stock"])
+def test_own_records_are_renewed_when_a_quarter_old(monkeypatch, kind):
+    monkeypatch.setattr(shares, "_shipped", lambda: {})
+    monkeypatch.setattr(shares, "_shipped_funds", lambda: {})
+    calls = []
+    new_f = {"assets": 2.0, "currency": "USD", "date": _ago(0), "source": "t"}
+    new_s = {"history": [[_ago(1), 10]], "splits": [], "checked": _ago(0)}
+    monkeypatch.setattr(shares, "fetch_fund", lambda t: calls.append(t) or new_f)
+    monkeypatch.setattr(shares, "fetch", lambda t: calls.append(t) or new_s)
+
+    def meta(age):
+        own = ({"fund_assets": {"assets": 1.0, "currency": "USD", "date": _ago(age)}}
+               if kind == "ETF" else
+               {"shares": {"history": [[_ago(age), 5]], "splits": [], "checked": _ago(age)}})
+        return {"info": {"type": kind}, **own}
+    key = "fund_assets" if kind == "ETF" else "shares"
+    assert shares.ensure("X", meta(10)) == {} and calls == []           # fresh
+    upd = shares.ensure("X", meta(1070))                                # 2 Jan 2024-like: stale
+    assert calls == ["X"] and upd[key] == (new_f if kind == "ETF" else new_s)
+    assert shares.ensure("X", {**meta(1070), "cap_checked": _ago(3)}) == {}   # tried recently
+    monkeypatch.setattr(shares, "fetch_fund", lambda t: None)           # provider error
+    monkeypatch.setattr(shares, "fetch", lambda t: None)
+    upd = shares.ensure("X", meta(1070))
+    assert upd == {"cap_checked": _ago(0)}                              # the old record stays
+    m = {**meta(1070), **upd}
+    assert m[key] == meta(1070)[key]
+
+
+def test_shipped_records_are_not_renewed_by_downloads(monkeypatch):
+    monkeypatch.setattr(shares, "_shipped_funds", lambda: {"X": {"assets": 1.0, "currency": "EUR",
+                                                                 "date": _ago(1000)}})
+    monkeypatch.setattr(shares, "fetch_fund", lambda t: pytest.fail("asked Yahoo"))
+    assert shares.ensure("X", {"info": {"type": "ETF"}}) == {}
+
+
+def test_stored_market_caps_of_an_older_version_are_computed_again(yahoo, monkeypatch):
+    rec = {"history": [[_ago(40), 1.6e10]], "splits": [], "checked": _ago(1)}
+    monkeypatch.setattr(shares, "_shipped", lambda: {"AAPL": rec})
+    monkeypatch.setattr(cs, "fetch_info", lambda t: {"currency": "USD", "type": "Stock"})
+    cs.get_data("AAPL")
+    good = cs._read_meta_ro("AAPL")["market_cap"]
+    assert good["v"] == shares.CAP_VERSION
+    cs._update_meta("AAPL", {"market_cap": {**good, "value": 1.0, "v": 1}})
+    got = cs.cache_overview().set_index("Ticker").loc["AAPL", "Market cap (bn)"]
+    assert got == pytest.approx(good["value"] / 1e9)

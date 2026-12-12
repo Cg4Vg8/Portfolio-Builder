@@ -527,11 +527,79 @@ def test_out_of_sample_var_reestimates_on_the_first_part(app):
     assert r.index.equals(test.index) and "never seen" in desc
     est = fr.estimate_panel(train, res["inputs"].get("mk_cov_frequency", "Automatic"),
                             res.get("covariance_method"))
-    tf = fr.compute_frontier(est.mu, est.sigma, rf=res["frontier"].rf, limits=res.get("limits"))
+    rf_cut = ot._rf_at_split(res["rf"], train.prices.index[-1], res["panel"].base)
+    tf = fr.compute_frontier(est.mu, est.sigma, rf=rf_cut.rate, limits=res.get("limits"))
     assert np.allclose(r, test.to_numpy() @ tf.tangency.weights.reindex(test.columns).to_numpy()
                        + 0.0)
     v = pf_.var_report(r, 0.95, 1, "historical")
     assert metric(app, "Out-of-sample VaR (95%, 1-day)") == f"{v.var:.2%}"
+
+
+def test_out_of_sample_uses_the_risk_free_rate_known_at_the_split(app, monkeypatch):
+    """€STR at 1% up to the split; changing only the rates AFTER it (1% or 6% on
+    the last day) leaves the estimation untouched: same max-Sharpe weights, same
+    returns; cash earns the rate known at the start of each day."""
+    import numpy as np
+    import pandas as pd
+
+    import cache_store as cs
+    import frontier as fr
+    import optimizer_tab as ot
+    calculate(ready(app))
+    res = app.session_state["mk_frontier"]
+    assert res["rf"].source == "ESTR"
+    train, test = fr.split_panel(res["panel"])
+    cut = train.prices.index[-1]
+    days = pd.bdate_range("2019-01-01", test.index[-1])
+    real = cs.load_column
+
+    def with_estr(after_cut, last=None):
+        q = pd.Series(np.where(days <= cut, 1.0, after_cut), index=days, dtype=float)
+        if last is not None:
+            q.iloc[-1] = last
+        monkeypatch.setattr(cs, "load_column",
+                            lambda t, c="Close", **k: q.copy() if t == "ESTR" else real(t, c, **k))
+    with_estr(1.0)
+    rf_a = ot._rf_at_split(res["rf"], cut, "EUR")
+    r_a, desc = ot.oos_returns(res, app.session_state["mk_frontier"]["frontier"].tangency,
+                               "ms", False)
+    with_estr(1.0, last=6.0)                                     # 6% only on the last day
+    rf_b = ot._rf_at_split(res["rf"], cut, "EUR")
+    r_b, _ = ot.oos_returns(res, res["frontier"].tangency, "ms", False)
+    assert rf_a.rate == pytest.approx(rf_b.rate) and rf_a.rate == pytest.approx(0.010050, abs=2e-4)
+    assert np.allclose(r_a, r_b)                                 # same training weights
+    assert f"{rf_a.rate:.2%}" in desc and "known at the split" in desc
+    # half in cash: the cash leg earns the rate known at the START of each day
+    q_cml, _ = fr.same_rule_weights(res["frontier"], "cml", alpha=0.5)
+    with_estr(1.0)
+    c_a, d_a = ot.oos_returns(res, q_cml, "other", True)
+    with_estr(6.0)                                               # every rate after the split
+    c_b, _ = ot.oos_returns(res, q_cml, "other", True)
+    diff = (c_b - c_a).to_numpy()
+    cash = float(q_cml.cash)
+    assert diff[0] == pytest.approx(0.0, abs=1e-12)              # known at the split: 1%
+    hist = fr.rf_history(res["rf"])
+    step = (hist.iloc[-1] - hist[hist.index <= cut].iloc[-1]) * cash / 252
+    assert np.allclose(diff[1:], step)
+    assert "Limitation" in d_a and "share α" in d_a
+    # no usable value at the split date: explained
+    monkeypatch.setattr(cs, "load_column", lambda t, c="Close", **k: (
+        pd.Series(2.0, index=days[days > cut]) if t == "ESTR" else real(t, c, **k)))
+    with pytest.raises(ValueError, match="split date"):
+        ot.oos_returns(res, res["frontier"].tangency, "ms", False)
+
+
+def test_out_of_sample_keeps_a_custom_rate(app):
+    import frontier as fr
+    import optimizer_tab as ot
+    import rates
+    calculate(ready(app))
+    res = dict(app.session_state["mk_frontier"])
+    res["rf"] = rates.manual(0.03)
+    train, test = fr.split_panel(res["panel"])
+    assert ot._rf_at_split(res["rf"], train.prices.index[-1], "EUR") is res["rf"]
+    assert (ot._rf_by_period(res["rf"], res["rf"], test.index, train.prices.index[-1])
+            == res["rf"].rate).all()
 
 
 def test_weight_limits_and_short_selling_in_the_tab(app, tmp_path):

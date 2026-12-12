@@ -148,8 +148,15 @@ def _fetch_caps(titles):
     return rows
 
 
-CAP_PRICE_DAYS = 7      # the Close used for a capitalization is at most a week before the end date
 CURRENT_SOURCE = 'Yahoo Finance (current; exact as-of unknown)'
+
+
+def current_caps_allowed(end) -> bool:
+    """Yahoo's current market caps (as-of date unknown) stand only for an end
+    date of today: the same rule for the Fetch button and for the prior, also
+    for a saved analysis reopened later. (The Close of a capitalization from
+    the cache may be up to shares.PRICE_DAYS before the end date: weekends.)"""
+    return end >= dt.date.today()
 
 
 _CAP_MEMO = {}
@@ -159,7 +166,9 @@ def _cap_from_cache(ticker, end):
     """Capitalization of a cached stock, ETF or fund at the end date
     (shares.cap_at: shares × Close, or fund size moved with the price), in the
     major unit of its currency: a capitalization row, or None with the reason.
-    Remembered per stored version of the history, so reruns read nothing."""
+    Only data known at the end date (a fund size retrieved later is not used).
+    A value is remembered per stored version of the history, so reruns read
+    nothing; a missing one is computed again (e.g. after an FX update)."""
     if cs.is_private(ticker):
         return None, 'imported: enter its capitalization manually'
     meta = cs._read_meta_ro(ticker)
@@ -172,13 +181,12 @@ def _cap_from_cache(ticker, end):
         if info.get('type') == 'Stock' or info.get('type') in sh.FUNDS:
             cap, why = sh.cap_at(ticker, end, cs.load_column(ticker, 'Close'),
                                  {**meta, 'info': {**(meta.get('info') or {}), 'type': info.get('type')}},
-                                 cs.ticker_currency(ticker) or '')
-        row = None if cap is None else {
-            'Ticker': ticker, 'Amount': cap['value'], 'Currency': cap['currency'],
-            'Issuer': str(info.get('name') or ''), 'Source': cap['basis']}
-        _CAP_MEMO[key] = (row, why)
-    row, why = _CAP_MEMO[key]
-    return (dict(row) if row else None), why
+                                 cs.ticker_currency(ticker) or '', available=True)
+        if cap is None:
+            return None, why
+        _CAP_MEMO[key] = {'Ticker': ticker, 'Amount': cap['value'], 'Currency': cap['currency'],
+                          'Issuer': str(info.get('name') or ''), 'Source': cap['basis']}
+    return dict(_CAP_MEMO[key]), None
 
 
 def _fetch_missing(titles):
@@ -217,10 +225,10 @@ def _reference_snapshot(stem):
 def _reference(titles, ref, hist, S, rf, caps, custom, saved_data, base, end):
     n = len(titles)
     if ref == REFS[0]:
-        if end < dt.date.today() - dt.timedelta(days=CAP_PRICE_DAYS) and any(
+        if not current_caps_allowed(end) and any(
                 str(row.get('Source', '')).startswith(CURRENT_SOURCE) for row in caps):
-            raise ValueError('Current capitalizations cannot be used at a historical valuation date: '
-                             'clear them to use the stored values at the end date, '
+            raise ValueError(f'Current Yahoo capitalizations stand only for an end date of today, '
+                             f'not {end}: clear them to use the stored values at the end date, '
                              'or enter them manually.')
         amounts, issuers = [], []
         if [row.get('Ticker') for row in caps] != list(titles):
@@ -396,8 +404,8 @@ def render():
         if st.button('Fetch missing market capitalizations',key='btn_bl_caps',
                      help='Asks Yahoo, in parallel, only for the titles without a value below '
                           '(shares outstanding of a stock, fund size of an ETF or fund). Catalog '
-                          'instruments ship with theirs. For a title Yahoo has none for, and an '
-                          'end date of today, its current capitalization is used.'):
+                          'instruments ship with theirs. For a title Yahoo has none for, and only '
+                          'for an end date of today, its current capitalization is used.'):
             with st.spinner('Fetching the missing market capitalizations...'):
                 ss.pop('bl_seed_caps',None)
                 missing=[r['Ticker'] for r in _cache_caps(selected,end,base) if r['Amount'] is None
@@ -405,7 +413,7 @@ def render():
                 _fetch_missing(missing)
                 rows=_cache_caps(selected,end,base)
                 still=[i for i,r in enumerate(rows) if r['Amount'] is None]
-                if still and end >= dt.date.today()-dt.timedelta(days=CAP_PRICE_DAYS):
+                if still and current_caps_allowed(end):
                     current=_fetch_caps([selected[i] for i in still])
                     for i,r in zip(still,current):
                         if r['Amount'] is not None: rows[i]=r
@@ -419,9 +427,9 @@ def render():
         n_manual=sum(1 for r in seed if r.get('Amount') is None)
         st.caption(f'Capitalization at the end date ({end}), from the cache: stocks, shares outstanding '
                    'of the last report on or before it (restated on the split basis of the prices) × '
-                   'Close of that date; ETFs and funds, fund size moved with the price since its date '
-                   '(flows ignored). In the quote currency (major unit), converted at the exchange rate '
-                   'of the end date. Catalog instruments ship with their data (updated weekly); others '
+                   'Close of that date; ETFs and funds, the last fund size retrieved on or before it, '
+                   'moved with the price in the fund currency (flows ignored). Only data known at the '
+                   'end date. Converted at the exchange rate of the end date. Catalog instruments ship with their data (updated weekly); others '
                    'get it with their first download or update. Confirm issuer identity; one issuer '
                    'listed twice is double counted.'
                    + (f' {n_manual} row(s) without a value: press Fetch missing market capitalizations '

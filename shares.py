@@ -38,6 +38,7 @@ MAX_AGE_DAYS = 400          # an older report or fund size is not used for a dat
 RETRY_DAYS = 30             # a missing record is asked for again at most monthly
 PRICE_DAYS = 7              # the Close used is at most a week before the date
 FUNDS = ("ETF", "Fund")
+CAP_VERSION = 2             # of the stored "market_cap" (2: fund prices in the fund currency)
 SHIPPED = Path(__file__).parent / "catalog" / "shares.json"
 SOURCE = ("Yahoo Finance shares outstanding (as reported), stock splits and fund "
           "total assets")
@@ -157,17 +158,31 @@ def _type(meta: dict) -> str:
     return (meta.get("info") or {}).get("type") or ""
 
 
+def _own_age(meta: dict, kind: str):
+    """Days since the cache's own record was retrieved (None: no own record)."""
+    own = meta.get("shares") if kind == "Stock" else meta.get("fund_assets")
+    when = (own or {}).get("checked" if kind == "Stock" else "date")
+    if not own or not when:
+        return None
+    return (pd.Timestamp.today().normalize() - pd.Timestamp(when).normalize()).days
+
+
 def ensure(ticker: str, meta: dict, force: bool = False) -> dict:
-    """Metadata updates that give a stored stock, ETF or fund its record when
-    it has none (one Yahoo request or two; asked again at most monthly while
-    missing; `force`: now, also when a record exists). {} if nothing to do."""
+    """Metadata updates that give a stored stock, ETF or fund a record when it
+    has none, or renew its own record (not in the catalog) once it is a quarter
+    old (STALE_DAYS). One Yahoo request or two; while Yahoo has nothing, asked
+    again at most monthly (RETRY_DAYS, "cap_checked"); a failed renewal keeps
+    the last valid record. Catalog instruments use the shipped data, renewed
+    weekly by GitHub Actions. `force`: now. {} if nothing to do."""
     kind = _type(meta)
     if meta.get("imported") or (kind != "Stock" and kind not in FUNDS):
         return {}
     has = record(ticker, meta) if kind == "Stock" else fund_record(ticker, meta)
+    age = _own_age(meta, kind)
+    due = not has or (age is not None and age >= STALE_DAYS)
     checked = pd.to_datetime(meta.get("cap_checked"), errors="coerce")
-    if not force and (has or (pd.notna(checked) and (pd.Timestamp.today() - checked).days
-                                                   < RETRY_DAYS)):
+    recent = pd.notna(checked) and (pd.Timestamp.today() - checked).days < RETRY_DAYS
+    if not force and (not due or recent):
         return {}
     out = {"cap_checked": _today()}
     if kind == "Stock":
@@ -182,6 +197,13 @@ def ensure(ticker: str, meta: dict, force: bool = False) -> dict:
 
 
 # --- capitalization ----------------------------------------------------------------------
+def major_currency_code(currency) -> str:
+    """Major unit of a currency code ('GBp' -> 'GBP'), '' if not a 3-letter code."""
+    import fx
+    c = fx.major_currency(str(currency).strip() if currency else None)[0] or ""
+    return c if re.fullmatch(r"[A-Z]{3}", c) else ""
+
+
 def major(currency: str, amount: float) -> tuple:
     """(amount, currency) in the major unit (pence -> pounds)."""
     import fx
@@ -206,10 +228,41 @@ def _count(rec, date, prices_end) -> tuple:
     return float(v), at
 
 
-def cap_at(ticker: str, date, close: pd.Series, meta: dict, currency: str) -> tuple:
+def _cached_rate(symbol: str):
+    import cache_store as cs
+    c = cs.load_column(symbol, "Close")
+    return None if c is None or c.empty else c
+
+
+def _in_fund_currency(prices: dict, quote: str, fund: str, load_rate) -> tuple:
+    """{day: price} converted from the quote currency (major unit) into the
+    fund currency, each at the rate of its own day (fx.resolve_rate, carried
+    forward at most fx.FFILL_DAYS); (None, reason) if a rate is missing."""
+    import fx
+    if quote == fund:
+        return prices, None
+    days = pd.DatetimeIndex(sorted(prices))
+    rate, how = fx.resolve_rate(quote, fund, load_rate or _cached_rate, dates=days)
+    if rate is None or rate.reindex(days).isna().any():
+        return None, (f"no {quote}→{fund} exchange rate in the cache on "
+                      f"{', '.join(str(d.date()) for d in days)}: download or update that "
+                      "FX series, or enter the capitalization manually")
+    return {d: p * float(rate[d]) for d, p in prices.items()}, None
+
+
+def cap_at(ticker: str, date, close: pd.Series, meta: dict, currency: str,
+           available: bool = False, load_rate=None) -> tuple:
     """(capitalization, None) at `date` from the stored Close series, or
     (None, reason). Capitalization: {"value", "currency" (major unit), "date"
-    (of the Close used), "basis" (text)}."""
+    (of the Close used), "basis" (text)}.
+
+    ETF / fund: the size is moved with the price IN THE FUND CURRENCY (a quote
+    in EUR of a GBP fund is converted at the rate of each day), from the price
+    date of the size (its provider "as_of" if any, else the date it was
+    retrieved) to the Close used. `available`: only a size retrieved on or
+    before `date` (what was known then, as Black-Litterman needs); otherwise a
+    size retrieved later (up to MAX_AGE_DAYS) is moved back with the prices.
+    load_rate(symbol): FX Close series (default: the cache)."""
     kind = _type(meta)
     if meta.get("imported") or (kind != "Stock" and kind not in FUNDS):
         return None, "not a stock, ETF or fund: enter its capitalization manually"
@@ -233,16 +286,33 @@ def cap_at(ticker: str, date, close: pd.Series, meta: dict, currency: str) -> tu
         rec = fund_record(ticker, meta)
         if not rec:
             return None, "no fund size"
-        at = pd.Timestamp(rec["date"])
+        known = pd.Timestamp(rec["date"]).normalize()               # retrieved on
+        at = pd.Timestamp(rec.get("as_of") or rec["date"]).normalize()   # refers to
+        if available and known > d:
+            return None, (f"fund size retrieved on {known.date()}, after {d.date()}: not "
+                          "known at that date; enter its capitalization manually")
         if abs((day - at).days) > MAX_AGE_DAYS:
-            return None, f"fund size known on {at.date()}, over a year from {day.date()}"
+            return None, f"fund size of {at.date()} is over a year from {day.date()}"
+        unit = major_currency_code(rec.get("currency"))
+        quote = major_currency_code(currency)
+        if not unit or not quote:
+            return None, "unknown fund or quote currency: enter its capitalization manually"
         ref = close[close.index <= at]
-        ref = float(ref.iloc[-1]) if len(ref) else float(close.iloc[0])
-        value, unit = rec["assets"] * price / ref, rec["currency"]
+        if ref.empty or (at - ref.index[-1]).days > PRICE_DAYS:
+            return None, f"no stored Close within {PRICE_DAYS} days before the fund size date {at.date()}"
+        ref_day = ref.index[-1]
+        scale, _ = major(currency, 1.0)
+        conv, why = _in_fund_currency({day: price * scale, ref_day: float(ref.iloc[-1]) * scale},
+                                      quote, unit, load_rate)
+        if conv is None:
+            return None, why
+        value = rec["assets"] * conv[day] / conv[ref_day]
         src = rec.get("source") or "Yahoo Finance total assets"
-        basis = (f"Fund size {at.date()} ({src})" if day == at or ref == price else
-                 f"Fund size {at.date()} ({src}) × Close {day.date()} / Close at size "
-                 "date (flows ignored)")
+        moved = "" if day == ref_day else (
+            f" × Close {day.date()} / Close {ref_day.date()}"
+            + (f" (in {unit} at the rate of each day)" if quote != unit else "")
+            + ", flows ignored")
+        basis = f"Fund size {at.date()} ({src}){moved}"
     if not np.isfinite(value) or value <= 0:
         return None, "non-finite capitalization"
     return {"value": float(value), "currency": unit, "date": str(day.date()),
@@ -262,4 +332,4 @@ def latest_cap(ticker: str, meta: dict, close: pd.Series | None = None) -> dict 
         close = cs.load_column(ticker, "Close")
     ccy = (meta.get("info") or {}).get("currency") or meta.get("currency") or ""
     cap, _ = cap_at(ticker, meta["to"], close, meta, ccy)
-    return cap
+    return {**cap, "v": CAP_VERSION} if cap else None

@@ -1319,44 +1319,91 @@ def _results():
             st.success(f"Saved '{name.strip()}' ({stem}.json): see the Saved portfolios tab.")
 
 
-def portfolio_daily_returns(R: pd.DataFrame, p, rf: float | None,
+def portfolio_daily_returns(R: pd.DataFrame, p, rf,
                             borrow_cost: float = 0.0) -> pd.Series:
     """Daily returns of the selected portfolio on the sample dates: titles at
     their weights (held constant), plus the part at r_f (rf / 252 a day; negative
-    = borrowing), minus the short borrow cost (borrow_cost / 252 a day on the
-    short notional), on the same scale as the optimizer. R comes from Adjusted
-    Close prices, which already include dividends: none are added."""
+    = borrowing at r_f), minus the short borrow cost (borrow_cost / 252 a day on
+    the short notional), on the same scale as the optimizer. `rf`: one annual
+    rate, or a Series of annual rates on R's dates (the rate of each day's
+    return). R comes from Adjusted Close prices, which already include
+    dividends: none are added."""
     w = p.weights.reindex(R.columns).fillna(0.0).to_numpy(float)
     cash = float(getattr(p, "cash", 0.0) or 0.0)
-    daily = cash * (rf or 0.0) - borrow_cost * float(np.maximum(-w, 0.0).sum())
+    r_f = (pd.Series(rf).reindex(R.index).to_numpy(float) if isinstance(rf, pd.Series)
+           else (rf or 0.0))
+    daily = cash * r_f - borrow_cost * float(np.maximum(-w, 0.0).sum())
     return pd.Series(R.to_numpy(float) @ w + daily / 252.0, index=R.index)
+
+
+def _rf_at_split(rf, cut, base):
+    """The r_f known at the split date: the latest value of the same market
+    series on or before `cut`, with the conventions of the rest of the app
+    (rates.from_series); a custom rate is kept. Raises ValueError, with the
+    reason, if the series has no usable value then."""
+    import rates
+    key = getattr(rf, "source", None)
+    if rf is None or key not in rates.RATE_SERIES:
+        return rf
+    import cache_store as cs
+    name = rates.RATE_SERIES[key].name.split(" — ")[0]
+    q = cs.load_column(key, "Close")
+    try:
+        if q is None or q.dropna().empty:
+            raise ValueError(f"{name} is not in the cache.")
+        return rates.from_series(key, q, end=cut, rule="latest", base=base)
+    except ValueError as e:
+        raise ValueError(f"Out-of-sample check unavailable: no usable {name} value at the split "
+                         f"date {pd.Timestamp(cut).date()} ({e}). Choose a custom rate or a "
+                         "longer sample.") from None
+
+
+def _rf_by_period(rf, rf_cut, dates, cut):
+    """Annual r_f of each evaluation return: the rate already known at the
+    START of its period (the previous date; for the first, the split date),
+    carried forward from the last quote; a custom rate is constant."""
+    if rf_cut is None:
+        return None
+    hist = fr.rf_history(rf) if getattr(rf_cut, "source", "manual") != "manual" else None
+    if hist is None or hist.empty:
+        return pd.Series(rf_cut.rate, index=dates)
+    prev = pd.DatetimeIndex([pd.Timestamp(cut)]).append(dates[:-1])
+    known = hist.reindex(prev, method="ffill").to_numpy(float)
+    return pd.Series(known, index=dates).fillna(rf_cut.rate)
 
 
 def oos_returns(res: dict, p, kind: str, on_cml: bool):
     """Out-of-sample daily returns of the selection RULE: μ, Σ, the frontier
     and the portfolio are estimated again on the first 70% of the common dates
-    with the same settings (estimators, covariance frequency, limits, r_f) and
-    the resulting weights are held over the remaining dates. Returns (returns,
-    description) or raises DataError / FrontierError / ValueError."""
+    with the same settings (estimators, covariance frequency, limits) and the
+    r_f known at the split date (_rf_at_split), and the resulting weights are
+    held over the remaining dates, the cash part earning the rate known at the
+    start of each day (_rf_by_period). The α or target return of the selection
+    comes from the full-sample choice (a limitation, stated in the
+    description). Returns (returns, description) or raises DataError /
+    FrontierError / ValueError."""
     panel, front = res["panel"], res["frontier"]
     inputs = res.get("inputs", {})
     train, test = fr.split_panel(panel)
     est = fr.estimate_panel(train, inputs.get("mk_cov_frequency", "Automatic"),
                             res.get("covariance_method"))
     mu = est.mu
+    cut = train.prices.index[-1]
     rf = res["rf"]
+    rf_cut = _rf_at_split(rf, cut, panel.base)          # known at the split, not at the end
     if inputs.get("mk_estimator", "Historical") != "Historical":
         import capm
-        cut = train.prices.index[-1]
-        mu, _, _ = capm.estimate_cached(panel.titles, cut, panel.base, rf.rate, est.mu, inputs,
-                                        rf_history=fr.rf_history(rf, cut))
-    tf = fr.compute_frontier(mu, est.sigma, rf=front.rf, limits=res.get("limits"))
+        mu, _, _ = capm.estimate_cached(panel.titles, cut, panel.base, rf_cut.rate, est.mu,
+                                        inputs, rf_history=fr.rf_history(rf, cut))
+    tf = fr.compute_frontier(mu, est.sigma, rf=None if front.rf is None else rf_cut.rate,
+                             limits=res.get("limits"))
     rule = "cml" if on_cml and kind == "other" else kind
     q, why = fr.same_rule_weights(tf, rule, alpha=getattr(p, "alpha", None), target=p.ret)
     if q is None:
         raise fr.FrontierError(why)
     lim = front.limits
-    r = portfolio_daily_returns(test, q, front.rf, lim.borrow_cost if lim is not None else 0.0)
+    cash_rf = _rf_by_period(rf, rf_cut, test.index, cut) if front.rf is not None else None
+    r = portfolio_daily_returns(test, q, cash_rf, lim.borrow_cost if lim is not None else 0.0)
     what = {"ms": "max-Sharpe portfolio", "gmv": "minimum-variance portfolio",
             "cml": f"α = {getattr(q, 'alpha', 0):.0%} in the max-Sharpe portfolio",
             "other": f"frontier portfolio with the target return {p.ret:.2%}"}[rule]
@@ -1364,6 +1411,16 @@ def oos_returns(res: dict, p, kind: str, on_cml: bool):
             f"{train.prices.index[-1].date()} ({what} of that sample, same settings), held "
             f"over {test.index[0].date()} → {test.index[-1].date()} ({len(test)} daily "
             "returns never seen by the estimation).")
+    if front.rf is not None and rf_cut is not None:
+        desc += (f" r_f of the estimation: {rf_cut.rate:.2%} p.a., "
+                 + ("custom." if getattr(rf_cut, "source", "manual") == "manual" else
+                    f"the value known at the split ({rf_cut.asof.date()}).")
+                 + " Cash (or debt) earns, each day, the rate known at the start of that day.")
+        desc += "".join(" " + n for n in getattr(rf_cut, "notes", []) if "days before" in n)
+    if rule in ("cml", "other"):
+        desc += (" Limitation: the " + ("share α" if rule == "cml" else "target return")
+                 + " is the one chosen on the full-sample frontier, so that choice has seen "
+                   "the evaluation dates.")
     return r, desc
 
 
@@ -1420,7 +1477,10 @@ def _var_block(res: dict, p, capital: float, prefix="mk", oos=None):
                  "pick the portfolio by the same rule (max Sharpe, minimum variance, the same "
                  "α on the capital market line or the same target return) and measure VaR "
                  "and CVaR of those weights on the remaining 30%, which the estimation never "
-                 "saw."):
+                 "saw. The estimation uses the market r_f known at the split date (a custom "
+                 "rate is kept); the cash or debt part then earns, each day, the rate known at "
+                 "the start of that day. The α or target return is the one chosen on the full "
+                 "frontier."):
         try:
             r_out, desc = oos()
             vo = risk.var_report(r_out, float(conf.rstrip("%")) / 100, h, meth, hm)

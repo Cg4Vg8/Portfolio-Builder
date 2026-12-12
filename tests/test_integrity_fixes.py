@@ -641,3 +641,48 @@ def test_extend_and_full_history_follow_the_adj_close_option(yahoo, monkeypatch)
     mu.update(["AAPL"])
     mu.update(["MSFT"], extras=False)
     assert seen == [True, False]
+
+
+# --- CSV import, save and backup restore share one rule -----------------------------------
+def test_a_csv_with_infinite_prices_is_refused_before_saving(users):
+    import io as _io
+
+    import csv_import
+    users.anon("E")
+    good = make_history("2020-01-02", "2020-06-30", base=10.0)[["Open", "High", "Low", "Close",
+                                                                "Volume"]]
+    cs.save_imported("MYCSV", good)
+    raw = b"Date,Close\n2020-01-02,100\n2020-01-03,inf\n"
+    with pytest.raises(ValueError, match="infinite values in .*Close"):
+        csv_import.import_history_csv(_io.BytesIO(raw))
+    bad = pd.DataFrame({"Close": [100.0, np.inf]},
+                       index=pd.to_datetime(["2020-01-02", "2020-01-03"]))
+    with pytest.raises(ValueError, match="infinite"):
+        cs.save_imported("MYCSV", bad)
+    assert np.allclose(cs.load_cache("MYCSV")[0]["Close"], good["Close"])   # kept
+
+
+def test_a_valid_import_exports_and_restores(users):
+    import io as _io
+    from pathlib import Path as _P
+
+    import backup
+    import csv_import
+    users.anon("F")
+    sample = _P(cs.__file__).parent / "sample_csv"
+    plain = csv_import.import_history_csv(open(sample / "vanguard500_ohlcv.csv", "rb"))
+    extra = csv_import.import_history_csv(open(sample / "pimco_income_with_adj_div.csv", "rb"),
+                                          has_adj=True, has_div=True)
+    cs.save_imported("VAN-CSV", plain)
+    cs.save_imported("PIM-CSV", extra)
+    one = csv_import.import_history_csv(_io.BytesIO(b"Date,Close\n2020-01-02,100\n"
+                                                    b"2020-01-03,\n2020-01-06,101\n"))
+    assert list(one["Close"]) == [100.0, 101.0]               # a blank price is dropped
+    raw = backup.export_zip()
+    users.anon("G")
+    cfg, files = backup.parse(raw, "b.zip")
+    rep = backup.restore(cfg, files)
+    assert sorted(rep["imported"]) == ["PIM-CSV", "VAN-CSV"]
+    got = cs.load_cache("PIM-CSV")[0]
+    assert {"Adj Close", "Dividends"} <= set(got.columns)
+    assert np.allclose(got["Close"], extra["Close"])

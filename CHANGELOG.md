@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-12 (b) — Point-in-time fixes: fund sizes, risk-free rate, CSV imports
+
+- ETF and fund capitalizations move the fund size with the price **in the fund
+  currency**: a quote in another currency (SXRW.DE, EUR quote of a GBP fund) is
+  converted at the cached exchange rate of each day. Without that rate, or with
+  an unknown currency, the value is missing with the reason (manual in
+  Black–Litterman); it appears once the FX series is stored. Stored market caps
+  of the previous version are computed again.
+- Black–Litterman uses only data known at the end date: a fund size retrieved
+  after it is not moved back (the Cache tab still shows the size at the last
+  Close). A provider reference date (`as_of`), when given, is kept apart from the
+  retrieval date. Yahoo's current market caps stand only for an end date of
+  today, for the Fetch button and for the prior (also in a saved analysis
+  reopened later); the Close may still precede the end date by up to 7 days.
+- Own records of instruments outside the catalog are renewed once a quarter old
+  (at most monthly attempts); a failed renewal keeps the last valid record.
+- Out-of-sample check: the estimation uses the market r_f known at the split
+  date (custom rates kept), the cash part earns the rate known at the start of
+  each day; an unusable rate at the split is explained. The α or target return
+  still comes from the full-sample choice (stated in the description).
+- CSV imports with infinite prices are refused before saving (an existing valid
+  series stays), with the same rule as the backup restore (`check_prices`), so an
+  import the app accepts can always be restored.
+- Workflow comment: the seed update covers the core series and
+  `seed/extra_tickers.txt`, as documented.
+
 ## 2026-12-12 — Market capitalizations at the end date (Black–Litterman), faster downloads
 
 - Shares outstanding (Yahoo, as reported, with the stock splits) of the 281

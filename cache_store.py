@@ -1172,6 +1172,25 @@ def export_frame(ticker: str, extended: bool = False) -> pd.DataFrame:
 
 
 @ws.consistent_read
+def check_prices(ticker: str, df: pd.DataFrame):
+    """The rule a stored or restored history must meet (also used by the
+    backup restore, so that an import the app accepts is one it can restore):
+    a Close column, numeric price columns, no infinite value, at least one
+    positive Close. Raises ValueError with the reason."""
+    if df is None or df.empty or "Close" not in df.columns:
+        raise ValueError(f"{ticker}: not a price history (no Close prices)")
+    cols = [c for c in df.columns if c in PRICE_COLS]
+    if not all(pd.api.types.is_numeric_dtype(df[c]) for c in cols):
+        raise ValueError(f"{ticker}: non-numeric prices")
+    v = df[cols].to_numpy(dtype=float)
+    if np.isinf(v).any():
+        bad = [c for c in cols if np.isinf(df[c].to_numpy(dtype=float)).any()]
+        raise ValueError(f"{ticker}: infinite values in {', '.join(bad)}: fix the file and "
+                         "import it again")
+    if not (df["Close"] > 0).any():
+        raise ValueError(f"{ticker}: no positive Close price")
+
+
 def save_imported(ticker: str, df: pd.DataFrame, imported_at: str | None = None):
     """Store a user-provided history (never refreshed from Yahoo).
     `imported_at`: the original import time (restore of a backup).
@@ -1181,6 +1200,7 @@ def save_imported(ticker: str, df: pd.DataFrame, imported_at: str | None = None)
     if is_core(ticker):
         raise ValueError(f"'{ticker}' is an official core series of the app: import "
                          f"your file under another name (e.g. '{ticker}-CSV')")
+    check_prices(ticker, df)              # before writing: a valid stored series stays
     save_cache(ticker, df, {
         "imported": True, "schema": SCHEMA_VERSION,
         "last_checked": imported_at or _now_str(),
@@ -2041,6 +2061,8 @@ def _cap_columns(ticker: str, meta: dict) -> dict:
     history saved before, computed from the same metadata)."""
     import shares
     cap = meta.get("market_cap")
+    if cap is not None and cap.get("v") != shares.CAP_VERSION:
+        cap = None                          # stored by an older version: computed again
     if cap is None and (meta.get("info") or {}).get("type") in ("Stock",) + shares.FUNDS:
         cap = shares.latest_cap(ticker, meta)            # saved before: computed once here
     return {"Market cap (bn)": cap["value"] / 1e9 if cap else float("nan"),
