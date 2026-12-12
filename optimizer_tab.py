@@ -1296,6 +1296,10 @@ def _results():
     if "weight limits" in (getattr(p, "method", "") or ""):
         notes.append("Computed under the weight limits (they apply to the risky portfolio) by "
                      "a convex QP solver; optimality certified by the KKT conditions.")
+    elif (getattr(p, "method", "") or "") == fr.CLA_METHOD and front.limits is not None:
+        notes.append("Computed under the weight limits (they apply to the risky portfolio) by "
+                     "the critical line algorithm (exact corner portfolios); optimality "
+                     "certified by the KKT conditions.")
     elif getattr(p, "certified", True) is False:
         notes.append("Optimality of this point is not certified: " + (p.message or "—") + ".")
     st.caption(" ".join(notes))

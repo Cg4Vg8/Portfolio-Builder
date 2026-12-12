@@ -186,3 +186,15 @@ def test_prior_invalidated_when_saved_reference_weights_change(bl_app):
     analyses.save_allocation("BL ref", data, keep_date=True, _stem=stem)
     at.run()
     assert _outdated(at)
+
+
+def test_missing_expected_return_is_a_warning_not_an_error(bl_app):
+    at = bl_app
+    at.selectbox(key="bl_ref").set_value("Equal weighted").run()
+    at.selectbox(key="bl_cal").set_value("Expected reference portfolio return").run()
+    at.checkbox(key="bl_historical").uncheck().run()
+    at.button(key="btn_bl_prior").click().run()
+    assert not at.exception, at.exception
+    assert not at.error, [e.value for e in at.error]
+    assert any("Enter the expected annual arithmetic return" in w.value for w in at.warning)
+    assert "bl_prior" not in at.session_state

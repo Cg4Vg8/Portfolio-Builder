@@ -398,6 +398,8 @@ def render():
     sig=_sig(selected,start,end,base,adj_only,rf.rate,rf_key,method,ref,caps,custom,saved,saved_data,cal,value,historical,anchor,benchmark,fp,cov_est,cov_freq)
     if st.button('Calculate market-implied returns',key='btn_bl_prior',type='primary'):
         ss.pop('bl_prior',None); ss.pop('bl_result',None)
+        if cal!=CAL[1] and not historical and value is None:
+            st.warning('Enter the expected annual arithmetic return, or tick "Use historical return estimate".'); return
         try:
             panel=fr.build_panel(selected,start,end,base,adj_only); est=fr.estimate_panel(panel,cov_freq,cov_est); hist,S=est.mu,est.sigma
             w=_reference(selected,ref,hist,S,rf.rate,caps,custom,saved_data,base,end)
