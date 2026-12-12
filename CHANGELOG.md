@@ -12,11 +12,18 @@
   dates now work; the current Yahoo market cap remains a fallback for an end date
   of today only. Checked on real data: AAPL 2021-06-30 2.29 T$, today's values
   equal Yahoo's market cap.
-- The market capitalization is in the cache: every save of a stock's prices
-  (download or update) stores shares × last Close in its metadata
-  (`market_cap`: value, currency in the major unit, date), shown in the Cache
-  tab (*Market cap (bn)*, currency, date). A stock outside the catalog gets its
-  shares outstanding once, with its first download.
+- The market capitalization is in the cache for every stock, ETF and fund:
+  every save of prices (download or update) stores it at the last Close in the
+  metadata (`market_cap`: value, currency in the major unit, date), shown in the
+  Cache tab (*Market cap (bn)*, currency, date). ETFs and funds: fund size
+  (Yahoo total assets; justETF for IUSQ.DE and SXR8.DE, which Yahoo lacks)
+  moved with the price since its date, flows ignored. Catalog instruments ship
+  with their data; any other gets it with its first download or update (asked
+  again at most monthly while missing). Currencies, rates, indices and CSV
+  imports have none.
+- Black-Litterman reads the capitalizations from the cache (remembered across
+  reruns, no request); *Fetch missing market capitalizations* asks Yahoo only for
+  the titles without a value, in parallel.
 - Downloads ask Yahoo for prices only: no shares request, and catalog metadata
   also for a single ticker (no Ticker.info request): about 0.6 s per new stock
   instead of about 2 s.

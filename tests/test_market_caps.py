@@ -35,31 +35,32 @@ REC = {"history": [["2019-01-02", 4.4e9], ["2021-01-04", 1.7e10]],
        "splits": [["2020-08-31", 4.0]], "checked": "2026-12-01"}
 
 
-def test_counts_are_restated_with_the_splits_up_to_the_stored_prices(monkeypatch):
-    monkeypatch.setattr(shares, "_shipped", lambda: {"AAPL": REC})
-    monkeypatch.setattr(cs, "_read_meta_ro", lambda t: {})
-    v, at = shares.on("AAPL", "2019-12-31", prices_end="2026-12-11")
+def test_counts_are_restated_with_the_splits_up_to_the_stored_prices():
+    v, at = shares._count(REC, "2019-12-31", prices_end="2026-12-11")
     assert v == pytest.approx(4.4e9 * 4) and at == pd.Timestamp("2019-01-02")
-    v, _ = shares.on("AAPL", "2019-12-31", prices_end="2020-06-30")   # prices before the split
+    v, _ = shares._count(REC, "2019-12-31", prices_end="2020-06-30")  # prices before the split
     assert v == pytest.approx(4.4e9)
-    v, at = shares.on("AAPL", "2021-06-30", prices_end="2026-12-11")
+    v, at = shares._count(REC, "2021-06-30", prices_end="2026-12-11")
     assert v == 1.7e10 and at == pd.Timestamp("2021-01-04")
-    v, why = shares.on("AAPL", "2018-06-30", prices_end="2026-12-11")
+    v, why = shares._count(REC, "2018-06-30", prices_end="2026-12-11")
     assert v is None and "after" in why
-    v, why = shares.on("AAPL", "2023-06-30", prices_end="2026-12-11")
+    v, why = shares._count(REC, "2023-06-30", prices_end="2026-12-11")
     assert v is None and "over a year" in why
-    assert shares.on("MSFT", "2021-06-30", "2026-12-11")[0] is None
+    assert shares._count(None, "2021-06-30", "2026-12-11")[0] is None
 
 
 def test_a_fetched_record_in_the_cache_takes_precedence(yahoo, monkeypatch):
     monkeypatch.setattr(shares, "_shipped", lambda: {"AAPL": REC})
     cs.get_data("AAPL")
+    meta = cs._read_meta_ro("AAPL")
+    assert shares.record("AAPL", meta) == REC
+    assert shares.ensure("AAPL", {**meta, "info": {"type": "Stock"}}) == {}   # has one: no request
     own = {"history": [["2021-01-04", 1.6e10]], "splits": [], "checked": "2026-12-12"}
     monkeypatch.setattr(shares, "fetch", lambda t: own)
-    assert shares.refresh("AAPL")
+    upd = shares.ensure("AAPL", {**meta, "info": {"type": "Stock"}}, force=True)
+    assert upd["shares"] == own
+    cs._update_meta("AAPL", upd)
     assert shares.record("AAPL") == own
-    monkeypatch.setattr(shares, "fetch", lambda t: None)              # Yahoo fails
-    assert not shares.refresh("AAPL") and shares.record("AAPL") == own
 
 
 def test_a_download_makes_no_shares_or_info_request_for_catalog_stocks(yahoo, monkeypatch):
@@ -144,7 +145,7 @@ def test_every_save_of_a_stock_stores_its_market_cap_in_the_cache(yahoo, monkeyp
     cap = meta["market_cap"]
     assert cap["value"] == pytest.approx(1.5e10 * meta["last_close"])
     assert cap["currency"] == "USD" and cap["date"] == meta["to"]
-    assert cap["shares_date"] == "2026-01-02"
+    assert cap["basis"].startswith("Shares 2026-01-02 × Close")
     row = cs.cache_overview().set_index("Ticker").loc["AAPL"]
     assert row["Market cap (bn)"] == pytest.approx(cap["value"] / 1e9)
     assert row["Market cap currency"] == "USD"
@@ -167,3 +168,62 @@ def test_a_stock_outside_the_catalog_gets_its_shares_once_with_its_first_downloa
     meta = cs._read_meta_ro("ZZZ")
     assert meta["market_cap"]["currency"] == "GBP"
     assert meta["market_cap"]["value"] == pytest.approx(2.0e9 * meta["last_close"] / 100)
+
+
+FUND = {"assets": 8.0e9, "currency": "EUR", "date": "2026-06-30", "source": "test"}
+
+
+def test_etf_capitalization_is_the_fund_size_moved_with_the_price(yahoo, monkeypatch):
+    import tab_black_litterman as tb
+    monkeypatch.setattr(cs, "fetch_info", lambda t: {"currency": "EUR", "type": "ETF",
+                                                     "name": "Test ETF EUR (Acc)"})
+    monkeypatch.setattr(shares, "_shipped_funds", lambda: {"IUSQ.DE": FUND})
+    cs.get_data("IUSQ.DE")
+    meta = cs._read_meta_ro("IUSQ.DE")
+    close = cs.load_column("IUSQ.DE", "Close")
+    ref = float(close[close.index <= "2026-06-30"].iloc[-1])
+    assert meta["market_cap"]["value"] == pytest.approx(8.0e9 * meta["last_close"] / ref)
+    assert meta["market_cap"]["currency"] == "EUR"
+    row, why = tb._cap_from_cache("IUSQ.DE", dt.date(2026, 3, 31))
+    c = float(close[close.index <= "2026-03-31"].iloc[-1])
+    assert why is None and row["Amount"] == pytest.approx(8.0e9 * c / ref)
+    assert "flows ignored" in row["Source"]
+    assert tb._cap_from_cache("IUSQ.DE", dt.date(2024, 6, 28))[0] is None   # over a year
+
+
+def test_every_stored_instrument_without_a_record_gets_one_with_its_next_update(
+        yahoo, monkeypatch):
+    monkeypatch.setattr(cs, "fetch_info", lambda t: {"currency": "USD", "type": "ETF",
+                                                     "name": "Some ETF"})
+    monkeypatch.setattr(shares, "_shipped_funds", lambda: {})
+    calls = []
+    monkeypatch.setattr(shares, "fetch_fund", lambda t: calls.append(t) or None)
+    cs.get_data("ACWI")                                    # Yahoo has none: asked once
+    assert calls == ["ACWI"] and cs._read_meta_ro("ACWI").get("market_cap") is None
+    later = pd.Timestamp.now(tz="UTC") + pd.Timedelta(days=5)
+    cs.get_data("ACWI", now=later)                         # asked again only after a month
+    assert calls == ["ACWI"]
+    cs._update_meta("ACWI", {"cap_checked": "2000-01-01"})
+    rec = {"assets": 2.0e10, "currency": "USD", "date": str(dt.date.today()), "source": "t"}
+    monkeypatch.setattr(shares, "fetch_fund", lambda t: calls.append(t) or rec)
+    cs.get_data("ACWI", now=later + pd.Timedelta(days=5))
+    assert calls == ["ACWI", "ACWI"]
+    cap = cs._read_meta_ro("ACWI")["market_cap"]
+    assert cap and cap["currency"] == "USD" and cap["value"] > 0
+    assert cs.cache_overview().set_index("Ticker").loc["ACWI", "Market cap (bn)"] > 0
+
+
+def test_fund_currency_comes_from_the_share_class_name():
+    assert shares.fund_currency("iShares Core S&P 500 UCITS ETF USD (Acc)", "EUR") == "USD"
+    assert shares.fund_currency("Amundi FTSE MIB UCITS ETF Acc", "EUR") == "EUR"
+    assert shares.fund_currency("Some fund", "GBp") == "GBP"
+
+
+def test_shipped_core_etfs_all_have_a_fund_size():
+    import indices
+    import catalog
+    rows = catalog.load()
+    etfs = set(rows[rows.Type.isin(shares.FUNDS)].Ticker)
+    assert etfs and etfs <= set(shares._shipped_funds())
+    core = {t for t in indices.core_tickers() if t in etfs}
+    assert core and all(shares._shipped_funds()[t]["assets"] > 0 for t in core)

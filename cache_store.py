@@ -823,7 +823,7 @@ def _save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
         "saved": pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%dT%H:%M:%S.%fZ"),   # UTC: comparable across machines
     })
     import shares
-    meta["market_cap"] = shares.latest_cap(ticker, meta)      # None: not a stock / no shares
+    meta["market_cap"] = shares.latest_cap(ticker, meta, df["Close"] if len(df) else None)
     data = json.dumps(_clean_meta(meta), indent=1, default=str)
     # the pair is written under the dataset's lock (two writers never interleave
     # a Parquet of one with the JSON of the other); the Parquet footer carries
@@ -1572,7 +1572,6 @@ def _fetch_info(ticker: str) -> dict:
     return {k: v for k, v in out.items() if v}
 
 
-# --- Shares outstanding (market capitalization at any date) ------------------------
 def _info_fallback(ticker: str) -> dict:
     """Name, type, sector, industry, exchange, currency without Ticker.info:
     Yahoo's search API (no crumb) and the chart metadata (the source of the
@@ -1699,14 +1698,12 @@ def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None,
             if info_hint and reason != "forced" else fetch_info(ticker))
     # keep: Yahoo info already known (if this fetch fails) and the stored range
     meta = {k: v for k, v in meta.items()
-            if k in ("currency", "exchange", "info", "history_start", "history_end", "shares")}
+            if k in ("currency", "exchange", "info", "history_start", "history_end", "shares",
+                     "fund_assets", "cap_checked")}
     if info:
         meta["info"] = {**meta.get("info", {}), **info}
     import shares
-    if (meta.get("info") or {}).get("type") == "Stock" and shares.record(ticker, meta) is None:
-        got = shares.fetch(ticker)            # not in the catalog: once, with the first download
-        if got and got["history"]:
-            meta["shares"] = got
+    meta.update(shares.ensure(ticker, meta))  # outside the catalog: once, with the first download
     meta.update({"schema": SCHEMA_VERSION, "last_checked": _now_str(),
                  "last_full_download": _now_str(), "full_download_reason": reason})
     return save_cache(ticker, new, meta)
@@ -1958,6 +1955,11 @@ def _get_data(ticker, force, extras, now, start, end, info_hint=None):
             return df, "cache"
 
     _retry_incomplete_info(ticker, meta)
+    import shares
+    upd = shares.ensure(ticker, meta)        # a history saved before: its capitalization
+    if upd:
+        meta.update(upd)
+        _update_meta(ticker, {**upd, "market_cap": shares.latest_cap(ticker, meta, df["Close"])})
     # a few sessions before the last cached one are requested again, so a
     # re-adjustment is detected on several overlapping observations
     new = download(ticker, start=last_cached - pd.Timedelta(days=OVERLAP_DAYS), now=now,
@@ -2038,7 +2040,9 @@ def _cap_columns(ticker: str, meta: dict) -> dict:
     """Market capitalization at the last Close (stored with the prices; for a
     history saved before, computed from the same metadata)."""
     import shares
-    cap = meta.get("market_cap") or shares.latest_cap(ticker, meta)
+    cap = meta.get("market_cap")
+    if cap is None and (meta.get("info") or {}).get("type") in ("Stock",) + shares.FUNDS:
+        cap = shares.latest_cap(ticker, meta)            # saved before: computed once here
     return {"Market cap (bn)": cap["value"] / 1e9 if cap else float("nan"),
             "Market cap currency": cap["currency"] if cap else "",
             "Market cap date": pd.to_datetime(cap["date"]) if cap else pd.NaT}

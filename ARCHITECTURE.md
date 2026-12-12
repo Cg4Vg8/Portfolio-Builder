@@ -56,16 +56,18 @@ workspace.py            user space resolution, private folders, atomic writes, l
 backup.py               Workspace Backup & Restore (versioned JSON / ZIP, validation)
 analyses.py             saved portfolios (index, versioned JSON exchange format)
 cache_store.py          storage, downloads, metadata, fingerprints, freshness
-shares.py               shares outstanding and market capitalizations: shipped
-                        catalog/shares.json, or fetched once into the cache metadata; every
-                        save of a stock stores its market cap at the last Close (market_cap)
+shares.py               market capitalizations of stocks (shares outstanding × Close) and
+                        ETFs/funds (fund size moved with the price): shipped catalog/shares.json,
+                        or fetched once into the cache metadata; every save of prices stores the
+                        market cap at the last Close (market_cap)
 market_update.py        the single update/download path (scheduled job and buttons)
 frontier.py cla.py constraints.py allocation.py risk.py fx.py rates.py   quantitative engine
 indices.py              index lists and core tickers
 capm.py                 CAPM/hybrid expected-return estimation (lazy)
 capm_settings.py        benchmark defaults and saved-settings validation
 catalog/assets.csv      catalog metadata (public)
-catalog/shares.json     shares outstanding (as reported) and splits of the catalog stocks, weekly
+catalog/shares.json     shares outstanding and splits of the catalog stocks, fund sizes of the
+                        catalog ETFs, weekly
 seed/                   core data (public), 13 series: EURUSD, GBPUSD, GBPEUR, GBPCHF,
                         GBPJPY, ESTR, ^IRX, SONIA and five benchmark ETFs; status file, extra_tickers.txt
 run_slots.py            schedule of the data update (standard library only)
