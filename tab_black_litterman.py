@@ -379,6 +379,8 @@ def render():
         if not historical:
             val=st.number_input('Expected annual arithmetic return (%)',value=None,key='bl_return')
             value=None if val is None else val/100
+    cov_in=mk.covariance_inputs('bl')
+    cov_est,cov_freq=cov_in['bl_cov_estimator'],cov_in['bl_cov_frequency']
     if benchmark is not None and (not cs.is_valid_ticker(benchmark) or cs.is_private(benchmark)):
         st.warning('Enter a valid benchmark ticker.'); return
     for row in caps:
@@ -393,15 +395,15 @@ def render():
         saved_data=_reference_snapshot(saved)
     except (OSError,ValueError) as e:
         st.warning('Reference portfolio unavailable: '+str(e)); return
-    sig=_sig(selected,start,end,base,adj_only,rf.rate,rf_key,method,ref,caps,custom,saved,saved_data,cal,value,historical,anchor,benchmark,fp)
+    sig=_sig(selected,start,end,base,adj_only,rf.rate,rf_key,method,ref,caps,custom,saved,saved_data,cal,value,historical,anchor,benchmark,fp,cov_est,cov_freq)
     if st.button('Calculate market-implied returns',key='btn_bl_prior',type='primary'):
         ss.pop('bl_prior',None); ss.pop('bl_result',None)
         try:
-            panel=fr.build_panel(selected,start,end,base,adj_only); hist,S=fr.estimate(panel.R)
+            panel=fr.build_panel(selected,start,end,base,adj_only); est=fr.estimate_panel(panel,cov_freq,cov_est); hist,S=est.mu,est.sigma
             w=_reference(selected,ref,hist,S,rf.rate,caps,custom,saved_data,base,end)
             if cal==CAL[2]:
                 if not benchmark or cs.is_private(benchmark): raise ValueError('Choose a public benchmark.')
-                bp=fr.build_panel([benchmark],start,end,base,adj_only); bh,bs=fr.estimate(bp.R)
+                bp=fr.build_panel([benchmark],start,end,base,adj_only); be=fr.estimate_panel(bp,est.frequency); bh,bs=be.mu,be.sigma   # same return frequency as Σ
                 d=bl.calibrate(S,w,rf.rate,'external',float(bh.iloc[0]) if historical else value,benchmark_variance=float(bs.iloc[0,0]))
             elif cal==CAL[3]:
                 d=bl.calibrate(S,w,rf.rate,'anchor',float(hist[anchor]) if historical else value,anchor=selected.index(anchor))
@@ -410,7 +412,7 @@ def render():
             prior=bl.prior(S,w,d,rf.rate)
             if cs.fingerprint(deps)!=fp or (saved and _reference_snapshot(saved)!=saved_data):
                 raise ValueError('Reference data changed during calculation. Calculate the prior again.')
-            ss['bl_prior']={'sig':sig,'panel':panel,'hist':hist,'S':S,'w':w,'d':d,'prior':prior,'deps':deps,'fp':fp}
+            ss['bl_prior']={'sig':sig,'panel':panel,'hist':hist,'S':S,'w':w,'d':d,'prior':prior,'deps':deps,'fp':fp,'estimates':est}
         except (ValueError,TypeError,fr.FrontierError,ArithmeticError,OSError) as e: st.error(str(e))
     r=ss.get('bl_prior')
     if r is None or r['sig']!=sig:
@@ -419,6 +421,11 @@ def render():
     panel,hist,S,w,prior=r['panel'],r['hist'],r['S'],r['w'],r['prior']
     st.caption(f'Sample: {panel.prices.index[0].date()} to {panel.prices.index[-1].date()} · {panel.T} returns · lambda {r["d"]:.6g}')
     for note in panel.notes: st.warning(note)
+    if r.get('estimates') is not None:
+        e=r['estimates']
+        st.caption(f"Σ: {mk.COV_LABELS.get(e.method,e.method)}, {e.observations} {e.frequency.lower()} returns · {e.reason}"
+                   +(f" · shrinkage intensity {e.intensity:.2%}" if e.intensity is not None else ''))
+        for note in e.notes: st.warning(note)
     ui.show_df(pd.DataFrame({'Ticker':selected,'Reference weight':w,'Historical return':hist.to_numpy(),'Market-implied return':prior}),hide_index=True,column_config={c:ui.pct_col() for c in ['Reference weight','Historical return','Market-implied return']})
     st.subheader('Investor views')
     try: spec=_rows(selected,method,prior,w)

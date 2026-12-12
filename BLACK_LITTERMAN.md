@@ -23,7 +23,7 @@ Benninga and Mofkadi, chapter 15, sections 15.4–15.5 (printed pp. 413–426), 
 
 ## Bayesian formulation (distinct extension)
 
-P encodes views (absolute, relative or relative groups); total-return targets q are converted to excess-return targets Q = q − r_f P1. Π = μ₀ − r_f 1, C = τΣ. With independent view errors and individual confidence c_i, Ω_ii = (1−c_i)/c_i × p_i C p_iᵀ. A zero-confidence row is removed; a 100% row has zero noise variance and must be jointly consistent. A rank-deficient compatible system is solved on its supported eigenspace; contradictory exact views are rejected. A manual Ω is supported by the mathematical API, not yet by the UI. Confidence is not a probability that the view comes true.
+P encodes views (absolute, relative or relative groups); total-return targets q are converted to excess-return targets Q = q − r_f P1. Π = μ₀ − r_f 1, C = τΣ. With independent view errors and individual confidence c_i, Ω_ii = (1−c_i)/c_i × p_i C p_iᵀ: the closed-form mapping of a confidence to a view variance described by Walters (the same one used, for instance, by PyPortfolioOpt). It is not Idzorek's original procedure, which calibrates each Ω_ii numerically so that the weight tilt of the view equals c_i times the tilt at 100% confidence; the two coincide only in special cases. A zero-confidence row is removed; a 100% row has zero noise variance and must be jointly consistent. A rank-deficient compatible system is solved on its supported eigenspace; contradictory exact views are rejected. A manual Ω is supported by the mathematical API, not yet by the UI. Confidence is not a probability that the view comes true.
 
 A = PCPᵀ + Ω; μ_final = μ₀ + CPᵀ solve(A, Q − PΠ). The posterior uncertainty of the mean is M = C − CPᵀ solve(A, PC). The optional predictive covariance is Σ + M; M alone is not asset-return covariance. With no views, μ_final = μ₀, M = τΣ. When Ω scales with τ, τ cancels in the posterior mean but not the predictive covariance. The default uses historical covariance.
 
@@ -57,4 +57,5 @@ A change in a saved reference portfolio's weights also invalidates the prior.
 
 - Simon Benninga and Tal Mofkadi, *Financial Modeling*, fifth edition, MIT Press, 2021 (chapter 15, pp. 405–434; see especially 15.4–15.6). The book also discusses portfolio means and covariance, efficient frontiers and VaR in chapters 10–12 and 25.
 - Fischer Black and Robert Litterman, “Global Portfolio Optimization,” *Financial Analysts Journal*, 48(5), 1992.
-- Thomas M. Idzorek, “A Step-by-Step Guide to the Black-Litterman Model,” 2007.
+- Jay Walters, “The Black-Litterman Model in Detail,” 2014 (SSRN 1314585): the closed-form confidence mapping Ω_ii = (1−c_i)/c_i × p_i τΣ p_iᵀ used here.
+- Thomas M. Idzorek, “A Step-by-Step Guide to the Black-Litterman Model,” 2007 (the original, iterative confidence calibration — not implemented).

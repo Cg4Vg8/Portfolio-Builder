@@ -71,7 +71,9 @@ def test_optional_shrinkage_ui(app, yahoo):
     at.checkbox(key='mk_capm_beta_adjusted').check().run()
     at.number_input(key='mk_capm_beta_shrinkage').set_value(25.).run()
     res = calculate(at).session_state['mk_frontier']
-    expected, a = ledoit_wolf(res['panel'].R)
+    import frontier as fr
+    assert res['estimates'].frequency == 'Weekly'           # US + Milan close apart
+    expected, a = ledoit_wolf(fr.period_returns(res['panel'].prices), 52)
     np.testing.assert_allclose(res['frontier'].sigma, expected)
     assert res['covariance_shrinkage'] == pytest.approx(a)
     for row in res['capm_rows'].values():
@@ -95,7 +97,8 @@ def test_historical_ledoit_wolf_save_invalidate_and_reopen(app, yahoo):
     at.selectbox(key="mk_cov_estimator").set_value(LEDOIT_WOLF).run()
     res = calculate(at).session_state["mk_frontier"]
     assert not _benchmark_calls(yahoo) and not res["capm_rows"]
-    sigma, a = ledoit_wolf(res["panel"].R)
+    import frontier as fr
+    sigma, a = ledoit_wolf(fr.period_returns(res["panel"].prices), 52)
     np.testing.assert_allclose(res["frontier"].sigma, sigma)
     assert 0 < res["covariance_shrinkage"] == pytest.approx(a)
     assert np.allclose(res["frontier"].mu, res["panel"].R.mean() * 252)   # μ unchanged

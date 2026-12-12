@@ -6,7 +6,13 @@ from indices import LOCAL_BENCHMARKS as LOCAL
 from indices import LOCAL_BY_ID
 
 SAMPLE = "Historical sample"
-LEDOIT_WOLF = "Ledoit–Wolf"
+LEDOIT_WOLF = "Ledoit–Wolf"                       # target: scaled identity (2004)
+LW_CONSTANT_CORRELATION = "Ledoit–Wolf (constant correlation)"
+LW_SINGLE_INDEX = "Ledoit–Wolf (single index)"
+COV_ESTIMATORS = (SAMPLE, LEDOIT_WOLF, LW_CONSTANT_CORRELATION, LW_SINGLE_INDEX)
+# Return frequency of the covariance matrix. Automatic = weekly when the titles
+# trade in markets that close at different times (frontier.closing_region).
+COV_FREQUENCIES = ("Automatic", "Daily", "Weekly")
 
 def local_key(group_id: str) -> str:
     """Settings key of the local benchmark of a shipped index (stable id)."""
@@ -33,7 +39,7 @@ def migrate_settings(s):
 DEFAULTS = {'mk_estimator': 'Historical', 'mk_capm_mode': 'Global',
             'mk_capm_global': GLOBAL, 'mk_capm_years': 5,
             'mk_capm_frequency': 'Weekly', 'mk_capm_premium_mode': 'Historical',
-            'mk_cov_estimator': SAMPLE, 'mk_capm_beta_adjusted': False,
+            'mk_cov_estimator': SAMPLE, 'mk_cov_frequency': 'Automatic', 'mk_capm_beta_adjusted': False,
             'mk_capm_beta_shrinkage': 100/3, 'mk_capm_alpha': 50.0, 'mk_capm_compare': False, **{local_key(g): t for g, t in LOCAL_BY_ID.items()}}
 KEYS = tuple(DEFAULTS) + ('mk_capm_mapping', 'mk_capm_premiums')
 FREQUENCIES = {'Daily': 252, 'Weekly': 52, 'Monthly': 12}
@@ -54,7 +60,8 @@ def validate_settings(s, valid_ticker):
         elif k == 'mk_capm_frequency': ok = isinstance(v,str) and v in FREQUENCIES
         elif k == 'mk_capm_premium_mode': ok = v in ('Manual', 'Historical')
         elif k == 'mk_capm_years': ok = type(v) is int and v in (1,3,5,10,20)
-        elif k == 'mk_cov_estimator': ok = isinstance(v, str) and v in (SAMPLE, LEDOIT_WOLF)
+        elif k == 'mk_cov_estimator': ok = isinstance(v, str) and v in COV_ESTIMATORS
+        elif k == 'mk_cov_frequency': ok = isinstance(v, str) and v in COV_FREQUENCIES
         elif k == 'mk_capm_beta_shrinkage': ok = _in_range(v, 0, 100)
         elif k in ('mk_capm_compare', 'mk_capm_beta_adjusted'): ok = isinstance(v, bool)
         elif k == 'mk_capm_alpha': ok = _in_range(v, 0, 100)

@@ -1,8 +1,11 @@
 """Pure Black-Litterman estimators on annual arithmetic return units.
 
 Benninga & Mofkadi, Financial Modeling, 5th ed., ch. 15 (tracking and
-return blending); Bayesian extension: Black & Litterman (1992), Idzorek
-(2007). All arrays are positional; callers must preserve ticker order.
+return blending); Bayesian extension: Black & Litterman (1992), with the
+closed-form confidence mapping Omega_ii = (1 - c_i) / c_i * p_i tau Sigma p_i'
+of Walters ("The Black-Litterman Model in Detail", 2014) — not Idzorek's
+(2007) iterative calibration of Omega to a target weight tilt.
+All arrays are positional; callers must preserve ticker order.
 No network, Streamlit or file operations here.
 """
 from dataclasses import dataclass

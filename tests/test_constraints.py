@@ -160,4 +160,4 @@ def test_cml_matches_the_net_tangency_and_respects_gross_limit():
 def test_long_only_engine_unchanged_by_the_limits_code():
     mu, sigma = problem()
     f = fr.compute_frontier(mu, sigma, rf=0.02)
-    assert f.limits is None and f.tangency.method == "active set (KKT)"
+    assert f.limits is None and f.path is not None and f.tangency.method == fr.CLA_METHOD

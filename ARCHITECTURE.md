@@ -57,7 +57,7 @@ backup.py               Workspace Backup & Restore (versioned JSON / ZIP, valida
 analyses.py             saved portfolios (index, versioned JSON exchange format)
 cache_store.py          storage, downloads, metadata, fingerprints, freshness
 market_update.py        the single update/download path (scheduled job and buttons)
-frontier.py constraints.py allocation.py risk.py fx.py rates.py   quantitative engine
+frontier.py cla.py constraints.py allocation.py risk.py fx.py rates.py   quantitative engine
 indices.py              index lists and core tickers
 capm.py                 CAPM/hybrid expected-return estimation (lazy)
 capm_settings.py        benchmark defaults and saved-settings validation

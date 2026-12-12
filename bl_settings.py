@@ -14,6 +14,7 @@ import numpy as np
 
 import black_litterman as bl
 import fx
+from capm_settings import COV_ESTIMATORS, COV_FREQUENCIES
 
 METHODS = ['Textbook — Benninga–Mofkadi', 'Bayesian — individual confidence']
 REFS = ['Market capitalization weighted', 'Maximum Sharpe Ratio', 'Global Minimum Variance',
@@ -28,7 +29,8 @@ INPUT_KEYS = ('bl_start', 'bl_end', 'bl_base', 'bl_rf_sel', 'bl_rf', 'bl_method'
               'bl_cal', 'bl_lambda', 'bl_benchmark', 'bl_anchor', 'bl_historical', 'bl_return',
               'bl_opinion_type', 'bl_gamma', 'bl_tau', 'bl_cov', 'bl_cons_on', 'bl_short',
               'bl_lo', 'bl_lo_s', 'bl_hi', 'bl_gross', 'bl_borrow', 'bl_limits_per',
-              'bl_objective', 'bl_capital', 'bl_saved_ref', 'bl_compare', 'bl_adj_only')
+              'bl_objective', 'bl_capital', 'bl_saved_ref', 'bl_compare', 'bl_adj_only',
+              'bl_cov_estimator', 'bl_cov_frequency')
 DATES = ('bl_start', 'bl_end')
 PARAMETER_OBJECTIVES = OBJECTIVES[2:]
 
@@ -198,7 +200,8 @@ def validate_settings(s, is_ticker):
     _require(isinstance(inputs, dict), 'form inputs')
     options = {'bl_base': fx.BASE_CURRENCIES, 'bl_method': METHODS, 'bl_ref': REFS,
                'bl_cal': CAL, 'bl_opinion_type': OPINION_TYPES, 'bl_cov': COVARIANCES,
-               'bl_objective': OBJECTIVES}
+               'bl_objective': OBJECTIVES, 'bl_cov_estimator': COV_ESTIMATORS,
+               'bl_cov_frequency': COV_FREQUENCIES}
     ranges = {'bl_rf':(-99,1000), 'bl_lambda':(.000001,math.inf), 'bl_return':(-math.inf,math.inf),
               'bl_gamma':(0,100), 'bl_tau':(.000001,math.inf), 'bl_lo':(0,100),
               'bl_lo_s':(-100,100),'bl_hi':(-100,200),'bl_gross':(100,500),

@@ -511,6 +511,29 @@ def test_var_and_cvar_of_the_selected_portfolio(app):
     assert any("no risk" in i.value for i in app.info)
 
 
+def test_out_of_sample_var_reestimates_on_the_first_part(app):
+    import numpy as np
+
+    import frontier as fr
+    import optimizer_tab as ot
+    import risk as pf_
+    calculate(ready(app))
+    assert any("In-sample" in c.value for c in app.caption)
+    app.checkbox(key="mk_var_oos").check().run()
+    res = app.session_state["mk_frontier"]
+    p = selected(app)
+    train, test = fr.split_panel(res["panel"])
+    r, desc = ot.oos_returns(res, p, "ms", False)
+    assert r.index.equals(test.index) and "never seen" in desc
+    est = fr.estimate_panel(train, res["inputs"].get("mk_cov_frequency", "Automatic"),
+                            res.get("covariance_method"))
+    tf = fr.compute_frontier(est.mu, est.sigma, rf=res["frontier"].rf, limits=res.get("limits"))
+    assert np.allclose(r, test.to_numpy() @ tf.tangency.weights.reindex(test.columns).to_numpy()
+                       + 0.0)
+    v = pf_.var_report(r, 0.95, 1, "historical")
+    assert metric(app, "Out-of-sample VaR (95%, 1-day)") == f"{v.var:.2%}"
+
+
 def test_weight_limits_and_short_selling_in_the_tab(app, tmp_path):
     ready(app, titles=("AAPL", "MSFT", "ENI.MI", "UNI.MI"))
     assert app.toggle(key="mk_cons_on").value is False and app.toggle(key="mk_short").value is False

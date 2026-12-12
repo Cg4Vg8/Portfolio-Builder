@@ -44,8 +44,9 @@ LIMIT_KEYS = ("mk_cons_on", "mk_short", "mk_lo", "mk_lo_s", "mk_hi", "mk_gross",
 def assumptions(base: str) -> str:
     return (f"Long-only, fully invested portfolio of the chosen titles (Σw = 1, w ≥ 0) · "
             f"Adjusted Close prices from the local cache, converted to {base} · expected "
-            "returns and covariances estimated using the selected models, annualised ×252; covariance "
-            "uses daily returns on dates common to all titles · optimal portfolio = maximum Sharpe ratio for the "
+            "returns and covariances estimated using the selected models on dates common to all "
+            "titles: μ from daily returns ×252, Σ from daily returns ×252 or weekly returns ×52 "
+            "(see *Covariance returns*) · optimal portfolio = maximum Sharpe ratio for the "
             "risk-free rate below.")
 
 
@@ -294,10 +295,7 @@ def _data_block(titles: list):
         rf, rf_txt, sel, manual = _rf_block(base, end)
         capm_settings, capm_ready = _capm_block(selected, start, end)
         capm_settings["adj_only"] = st.session_state.get("mk_adj_only", True)
-        from shrinkage import LEDOIT_WOLF, SAMPLE
-        capm_settings["mk_cov_estimator"] = st.selectbox(
-            "Covariance estimation", [SAMPLE, LEDOIT_WOLF], key="mk_cov_estimator",
-            help="Ledoit–Wolf automatically shrinks the daily covariance toward a scaled identity matrix. The historical sample is the original estimator.")
+        capm_settings.update(covariance_inputs("mk"))
         limits = _limits_block(list(selected))
         st.caption(assumptions(base) if limits is None or limits.is_default
                    else assumptions(base).replace(
@@ -365,6 +363,37 @@ def _data_block(titles: list):
                     "previous frontier was discarded. Press **Calculate frontier**.")
 
 
+COV_LABELS = {"Historical sample": "Historical sample",
+              "Ledoit–Wolf": "Ledoit–Wolf (scaled identity)",
+              "Ledoit–Wolf (constant correlation)": "Ledoit–Wolf (constant correlation)",
+              "Ledoit–Wolf (single index)": "Ledoit–Wolf (single index)"}
+FREQ_HELP = ("Return frequency of the covariance matrix Σ (μ always uses daily returns). "
+             "Markets close at different times (New York 22:00 CET, Europe 17:30 CET): daily "
+             "returns of a US and a European title cover different windows, so their daily "
+             "covariance is biased towards zero and the optimizer sees diversification that "
+             "is not there. Weekly returns (×52) remove most of the bias. Automatic: weekly when "
+             "the titles close at different times (and there is at least a year of weekly "
+             "returns), daily otherwise.")
+
+
+def covariance_inputs(prefix: str) -> dict:
+    """Covariance estimator and return frequency widgets ({prefix}_cov_estimator,
+    {prefix}_cov_frequency), shared by the Markowitz and Black–Litterman tabs."""
+    from capm_settings import COV_ESTIMATORS, COV_FREQUENCIES
+    c1, c2 = st.columns([1.4, 1])
+    est = c1.selectbox(
+        "Covariance estimation", list(COV_ESTIMATORS), key=f"{prefix}_cov_estimator",
+        format_func=lambda x: COV_LABELS.get(x, x),
+        help="Historical sample: the original estimator. Ledoit–Wolf shrinks the sample "
+             "covariance toward a structured target with an intensity estimated from the data: "
+             "a scaled identity (2004), the constant-correlation matrix (2004) or the "
+             "single-index matrix with the equally weighted market of the titles (2003) — the "
+             "alternatives of Benninga & Mofkadi, ch. 12.")
+    freq = c2.selectbox("Covariance returns", list(COV_FREQUENCIES),
+                        key=f"{prefix}_cov_frequency", help=FREQ_HELP)
+    return {f"{prefix}_cov_estimator": est, f"{prefix}_cov_frequency": freq}
+
+
 def _capm_block(selected, start, end):
     import cache_store as cs
     import capm
@@ -424,7 +453,7 @@ def _capm_block(selected, start, end):
                 except Exception as e:
                     st.error(f"{b}: {e}")
         compare = st.checkbox("Compare with historical frontier", key="mk_capm_compare", help="Compare historical mean returns using the same selected covariance estimator.")
-        st.caption("Betas use matched price endpoints in the portfolio currency. Historical premiums use each benchmark’s own daily sample (arithmetic ×252); local benchmarks are a multi-market heuristic, not a single-market CAPM. ETF returns are proxies.")
+        st.caption("Betas use matched price endpoints in the portfolio currency and excess returns over the risk-free rate of each period (the chosen rate series; constant for a custom rate). Historical premiums use each benchmark’s own daily sample: mean(R_m − r_f) ×252, with r_f the rate of the same dates — not today's rate; the CAPM line then starts at today's r_f. Local benchmarks are a multi-market heuristic, not a single-market CAPM. ETF returns are proxies.")
         settings = {"mk_estimator":method,"mk_capm_mode":mode,"mk_capm_global":g,"mk_capm_years":years,"mk_capm_frequency":freq,"mk_capm_premium_mode":pm,"mk_capm_alpha":alpha,"mk_capm_compare":compare,"mk_capm_beta_adjusted":adjusted,"mk_capm_beta_shrinkage":beta_weight,"mk_capm_mapping":mapping,"mk_capm_premiums":premiums, **{capm.local_key(gid): local[gid] for gid in indices.LOCAL_BY_ID}}
         # Saved/backup settings are JSON-compatible; dynamic widgets keep their own keys.
         ss["mk_capm_mapping"] = mapping
@@ -647,21 +676,19 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
         with st.spinner("Estimating μ and Σ and computing the frontier..."):
             panel = fr.build_panel(tickers, start, end, base,
                                    (capm_settings or {}).get("adj_only", True))
-            from shrinkage import LEDOIT_WOLF, SAMPLE, ledoit_wolf
+            from shrinkage import SAMPLE
             covariance_method = (capm_settings or {}).get("mk_cov_estimator", SAMPLE)
-            if covariance_method == LEDOIT_WOLF:
-                mu = panel.R.mean() * fr.PPY
-                sigma, intensity = ledoit_wolf(panel.R, fr.PPY)
-            elif covariance_method == SAMPLE:
-                mu, sigma = fr.estimate(panel.R)
-                intensity = None
-            else:
-                raise ValueError("Unknown covariance estimator.")
+            est = fr.estimate_panel(panel, (capm_settings or {}).get("mk_cov_frequency",
+                                                                     "Automatic"),
+                                    covariance_method)
+            mu, sigma, intensity = est.mu, est.sigma, est.intensity
             capm_rows, capm_ccys = {}, []
             historical_mu = mu.copy()
             if capm_settings and capm_settings["mk_estimator"] != "Historical":
                 import capm
-                mu, capm_rows, capm_ccys = capm.estimate_cached(tickers, end, base, rf.rate, mu, capm_settings)
+                mu, capm_rows, capm_ccys = capm.estimate_cached(
+                    tickers, end, base, rf.rate, mu, capm_settings,
+                    rf_history=fr.rf_history(rf, end))
             front = fr.compute_frontier(mu, sigma, rf=rf.rate, limits=limits)
             comparison, comparison_error = None, None
             if capm_rows and capm_settings.get("mk_capm_compare"):
@@ -677,6 +704,7 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
             "deps": deps, "fp": cs.fingerprint(deps),
             "capm_rows": capm_rows, "historical_mu": historical_mu,
             "covariance_method": covariance_method, "covariance_shrinkage": intensity,
+            "estimates": est,
             "capm_comparison": comparison, "capm_comparison_error": comparison_error,
             "sig": sig, "panel": panel, "frontier": front, "rf": rf, "rf_txt": rf_txt,
             "tag": __import__("uuid").uuid4().hex[:12],
@@ -976,7 +1004,11 @@ def saved_report(res: dict, p, sel_kind: str, capital: float, alloc,
                         "Rest of the capital at r_f (negative = borrowing)."
                         if abs(cash) > ZERO_W else "No position at r_f."],
         "estimation": (res["inputs"].get("mk_estimator", "Historical") + " expected returns; "
-                       + res.get("covariance_method", "Historical sample") + " covariance ×252"),
+                       + res.get("covariance_method", "Historical sample") + " covariance "
+                       + ("from weekly returns ×52"
+                          if getattr(res.get("estimates"), "frequency", "Daily") == "Weekly"
+                          else "×252")),
+        "covariance_frequency": getattr(res.get("estimates"), "frequency", "Daily"),
         "covariance_estimator": res.get("covariance_method", "Historical sample"),
         "covariance_shrinkage": res.get("covariance_shrinkage"),
         "capm_diagnostics": res.get("capm_rows", {}),
@@ -1267,7 +1299,7 @@ def _results():
     elif getattr(p, "certified", True) is False:
         notes.append("Optimality of this point is not certified: " + (p.message or "—") + ".")
     st.caption(" ".join(notes))
-    _var_block(res, p, capital)
+    _var_block(res, p, capital, oos=lambda: oos_returns(res, p, kind, on_cml))
     # --- save (the end of the page)
     st.subheader("Save portfolio")
     s1, s2 = st.columns([3, 1], vertical_alignment="bottom")
@@ -1296,8 +1328,44 @@ def portfolio_daily_returns(R: pd.DataFrame, p, rf: float | None,
     return pd.Series(R.to_numpy(float) @ w + daily / 252.0, index=R.index)
 
 
-def _var_block(res: dict, p, capital: float, prefix="mk"):
-    """VaR and CVaR of the selected portfolio (historical or parametric normal)."""
+def oos_returns(res: dict, p, kind: str, on_cml: bool):
+    """Out-of-sample daily returns of the selection RULE: μ, Σ, the frontier
+    and the portfolio are estimated again on the first 70% of the common dates
+    with the same settings (estimators, covariance frequency, limits, r_f) and
+    the resulting weights are held over the remaining dates. Returns (returns,
+    description) or raises DataError / FrontierError / ValueError."""
+    panel, front = res["panel"], res["frontier"]
+    inputs = res.get("inputs", {})
+    train, test = fr.split_panel(panel)
+    est = fr.estimate_panel(train, inputs.get("mk_cov_frequency", "Automatic"),
+                            res.get("covariance_method"))
+    mu = est.mu
+    rf = res["rf"]
+    if inputs.get("mk_estimator", "Historical") != "Historical":
+        import capm
+        cut = train.prices.index[-1]
+        mu, _, _ = capm.estimate_cached(panel.titles, cut, panel.base, rf.rate, est.mu, inputs,
+                                        rf_history=fr.rf_history(rf, cut))
+    tf = fr.compute_frontier(mu, est.sigma, rf=front.rf, limits=res.get("limits"))
+    rule = "cml" if on_cml and kind == "other" else kind
+    q, why = fr.same_rule_weights(tf, rule, alpha=getattr(p, "alpha", None), target=p.ret)
+    if q is None:
+        raise fr.FrontierError(why)
+    lim = front.limits
+    r = portfolio_daily_returns(test, q, front.rf, lim.borrow_cost if lim is not None else 0.0)
+    what = {"ms": "max-Sharpe portfolio", "gmv": "minimum-variance portfolio",
+            "cml": f"α = {getattr(q, 'alpha', 0):.0%} in the max-Sharpe portfolio",
+            "other": f"frontier portfolio with the target return {p.ret:.2%}"}[rule]
+    desc = (f"Weights estimated on {train.prices.index[0].date()} → "
+            f"{train.prices.index[-1].date()} ({what} of that sample, same settings), held "
+            f"over {test.index[0].date()} → {test.index[-1].date()} ({len(test)} daily "
+            "returns never seen by the estimation).")
+    return r, desc
+
+
+def _var_block(res: dict, p, capital: float, prefix="mk", oos=None):
+    """VaR and CVaR of the selected portfolio (historical or parametric normal).
+    oos: optional callable -> (out-of-sample daily returns, description)."""
     import risk
     from charts import show, var_histogram
     st.subheader("VaR and CVaR")
@@ -1326,6 +1394,8 @@ def _var_block(res: dict, p, capital: float, prefix="mk"):
         st.warning(str(e))
         return
     lbl = "1-day" if h == 1 else f"{h}-day"
+    st.caption("**In-sample**: the weights were chosen on these same returns, so these "
+               "figures tend to understate the risk the portfolio will run on new data.")
     metric_row([(f"VaR ({conf}, {lbl})", f"{v.var:.2%}"),
                 (f"CVaR ({conf}, {lbl})", f"{v.cvar:.2%}")])
     metric_row([(f"VaR amount ({base})", f"{v.var * capital:,.2f}"),
@@ -1340,6 +1410,26 @@ def _var_block(res: dict, p, capital: float, prefix="mk"):
                  f"exceeded with {conf} confidence; CVaR = average loss beyond it. Weights "
                  "held constant (rebalanced daily), part at r_f earning r_f / 252 a day; "
                  "returns not demeaned. Red: the loss tail averaged by the CVaR.")
+    if oos is not None and st.checkbox(
+            "Out-of-sample check", key=f"{prefix}_var_oos",
+            help="Estimate again on the first 70% of the common dates with the same settings, "
+                 "pick the portfolio by the same rule (max Sharpe, minimum variance, the same "
+                 "α on the capital market line or the same target return) and measure VaR "
+                 "and CVaR of those weights on the remaining 30%, which the estimation never "
+                 "saw."):
+        try:
+            r_out, desc = oos()
+            vo = risk.var_report(r_out, float(conf.rstrip("%")) / 100, h, meth, hm)
+        except (fr.DataError, fr.FrontierError, ValueError) as e:
+            st.warning("Out-of-sample check not available: " + str(getattr(e, "message", e)))
+        else:
+            metric_row([(f"Out-of-sample VaR ({conf}, {lbl})", f"{vo.var:.2%}"),
+                        (f"Out-of-sample CVaR ({conf}, {lbl})", f"{vo.cvar:.2%}")])
+            st.caption(desc + f" Realised annualised volatility out of sample: "
+                       f"{float(r_out.std()) * np.sqrt(fr.PPY):.2%} (estimated in sample: "
+                       f"{p.vol:.2%}).")
+            for n in vo.notes:
+                st.warning(n)
 
 
 # --- 4. data and method -----------------------------------------------------------------------------
@@ -1392,9 +1482,16 @@ def _method(res: dict):
                                       "Estimated annual volatility")},
             "Sharpe ratio": st.column_config.NumberColumn(format="%.2f")})
         st.write("**Annualised covariance matrix Σ**")
-        st.caption("Estimator: " + res.get("covariance_method", "Historical sample"))
+        method = res.get("covariance_method", "Historical sample")
+        est = res.get("estimates")
+        st.caption("Estimator: " + COV_LABELS.get(method, method)
+                   + (f" · {est.observations:,} {est.frequency.lower()} returns, annualised ×"
+                      f"{fr.WEEKLY_PPY if est.frequency == 'Weekly' else fr.PPY} · {est.reason}"
+                      if est is not None else ""))
         if res.get("covariance_shrinkage") is not None:
             st.caption(f"Ledoit–Wolf estimated shrinkage intensity: {res['covariance_shrinkage']:.2%}")
+        for n in (est.notes if est is not None else []):
+            st.warning(n)
         show_df(front.sigma, width="stretch", column_config={
             c: st.column_config.NumberColumn(format="%.6f") for c in front.sigma.columns})
         st.caption("Decimals per year (return²); the diagonal holds the estimated annual "

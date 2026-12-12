@@ -211,6 +211,7 @@ def test_a_failed_point_is_reported_and_breaks_the_line(monkeypatch):
                             message="forced failure")
         return real(mu_, sigma_, target=target, **kw)
     monkeypatch.setattr(fr, "min_variance", flaky)
+    monkeypatch.setattr(fr, "_cla_frontier", lambda *a, **k: None)   # point-by-point engine
     f = fr.compute_frontier(mu, sigma)
     assert len(f.failed) == 1 and f.failed[0].message == "forced failure"
     assert len(f.ok_points) == fr.N_POINTS - 1

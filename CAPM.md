@@ -50,8 +50,16 @@ CAPM=10.2%, hybrid=12.1%. Alpha endpoints recover the corresponding estimates.
   degenerate benchmark variance are errors, never silent zero betas.
 - Market risk premium: Historical by default (new CAPM/Hybrid analyses);
   Manual stays selectable, with an editable 5% per benchmark (a modeling
-  assumption, not a forecast). Historical ERP is one value per benchmark: 252 times its own daily mean
-  (in the beta window) less the arithmetic risk-free rate. Historical ERP is
+  assumption, not a forecast). Historical ERP is one value per benchmark: 252 times the mean of its daily
+  EXCESS returns R_m,t − r_f,t in the beta window, with r_f,t the rate of the
+  chosen series known at the start of each day (annual arithmetic / 252) — the
+  premium and the rate refer to the same dates. Subtracting today's rate from a
+  historical mean would mix periods (with ten years of data it understated the
+  premium by 1.1 pp with €STR, 1.75 pp with ^IRX, 1.9 pp with SONIA at the end
+  of 2026). A custom rate is constant, so the two coincide. Betas are slopes of
+  excess returns over the same per-period rates; returns before the rate
+  history begins are not used (never filled backward). The CAPM line itself
+  starts at today's r_f: μ = r_f + β·ERP. Historical ERP is
   not tied to each asset's shorter matched sample; beta frequency does not
   change this annualization. Negative premiums and negative betas are allowed.
 - All prices and FX histories are cache-first. Fetch benchmark histories is

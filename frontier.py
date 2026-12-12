@@ -418,6 +418,125 @@ def estimate(R: pd.DataFrame):
     return mu, (Y.T @ Y) / (len(R) - 1) * PPY        # sample covariance (T - 1) x 252
 
 
+# --- 2b. covariance frequency (non-synchronous closing times) -------------------------------------
+# Markets close at different times (New York 16:00 = 22:00 CET, Europe 17:30
+# CET, Asia hours earlier): a daily close-to-close return of a US title and
+# one of a European title cover different 24-hour windows, so their daily
+# covariance is biased towards zero (news after the European close shows up
+# in the European return the NEXT day). Over a week the windows overlap almost
+# entirely: weekly returns remove most of the bias (e.g. AAPL vs an S&P 500
+# ETF listed in Frankfurt: daily correlation 0.32, weekly 0.59).
+REGION_OF_SUFFIX = {
+    **dict.fromkeys(("", "TO", "V", "NE", "MX", "SA"), "Americas"),
+    **dict.fromkeys(("DE", "F", "BE", "DU", "HM", "MU", "SG", "MI", "PA", "AS", "BR", "MC", "LS",
+                     "SW", "VI", "L", "IL", "IR", "HE", "ST", "CO", "OL", "WA", "PR", "AT"),
+                    "Europe"),
+    **dict.fromkeys(("T", "HK", "AX", "NZ", "SS", "SZ", "KS", "KQ", "TW", "TWO", "SI", "BO",
+                     "NS", "JK", "BK", "KL"), "Asia-Pacific"),
+}
+WEEKLY_PPY = 52
+MIN_WEEKLY_AUTO = 52          # Automatic uses weekly returns only with at least a year of them
+
+
+def closing_region(ticker: str) -> str:
+    """Closing-time group of a title from its Yahoo exchange suffix (no
+    suffix: a US listing). Unknown suffixes form a group of their own."""
+    t = str(ticker)
+    suffix = t.rsplit(".", 1)[1].upper() if "." in t and not t.startswith("^") else ""
+    return REGION_OF_SUFFIX.get(suffix, f".{suffix}")
+
+
+def period_returns(prices: pd.DataFrame, rule: str = "W-FRI") -> pd.DataFrame:
+    """Returns between the last common prices of consecutive periods (weeks
+    ending Friday by default); a return spanning a period without any price is
+    dropped, never stretched."""
+    p = prices.sort_index()
+    per = p.index.to_period(rule)
+    last = p.groupby(per).tail(1)
+    k = last.index.to_period(rule).asi8
+    R = last.pct_change(fill_method=None)
+    keep = np.r_[False, np.diff(k) == 1]
+    return R[keep].dropna(how="any")
+
+
+@dataclass
+class Estimates:
+    mu: pd.Series                 # daily arithmetic mean x 252 (always daily: means are not
+                                  # biased by asynchronous closes, and r_f uses that scale)
+    sigma: pd.DataFrame           # annualised covariance
+    frequency: str                # "Daily" or "Weekly" (the returns behind sigma)
+    observations: int             # returns behind sigma
+    method: str                   # covariance estimator
+    intensity: float | None = None
+    regions: dict = field(default_factory=dict)      # region -> titles
+    notes: list = field(default_factory=list)
+    reason: str = ""              # why this frequency
+
+
+def cov_frequency(titles, choice: str = "Automatic", weekly_obs: int | None = None):
+    """("Daily" | "Weekly", reason) for the covariance of these titles."""
+    regions = {}
+    for t in titles:
+        regions.setdefault(closing_region(t), []).append(t)
+    if choice in ("Daily", "Weekly"):
+        return choice, regions, f"{choice.lower()} returns (chosen)"
+    if len(regions) <= 1:
+        return "Daily", regions, "daily returns: all titles close at the same time"
+    where = "; ".join(f"{r}: {', '.join(ts[:4])}{'…' if len(ts) > 4 else ''}"
+                      for r, ts in regions.items())
+    if weekly_obs is not None and weekly_obs < MIN_WEEKLY_AUTO:
+        return "Daily", regions, (f"daily returns although the titles close at different "
+                                  f"times ({where}): only {weekly_obs} weekly returns in the "
+                                  "sample (fewer than a year), so the daily cross-market "
+                                  "covariances are biased towards zero — choose a longer period")
+    return "Weekly", regions, (f"weekly returns: the titles close at different times ({where}), "
+                               "so daily cross-market covariances would be biased towards zero")
+
+
+def estimate_panel(panel: Panel, frequency: str = "Automatic", method: str | None = None,
+                   ) -> Estimates:
+    """μ (daily mean x 252) and Σ (sample or Ledoit–Wolf, from daily returns x
+    252 or weekly returns x 52) of a return panel. `frequency`: Automatic
+    (weekly when the titles close at different times, see cov_frequency),
+    Daily or Weekly. Σ from weekly returns is annualised x52 (sample
+    covariance, T - 1)."""
+    from shrinkage import ESTIMATORS, SAMPLE
+    method = method or SAMPLE
+    if method != SAMPLE and method not in ESTIMATORS:
+        raise ValueError("Unknown covariance estimator.")
+    mu = panel.R.mean() * PPY
+    W = period_returns(panel.prices) if frequency != "Daily" else None
+    freq, regions, why = cov_frequency(panel.titles, frequency,
+                                       None if W is None else len(W))
+    notes = []
+    if freq == "Weekly":
+        R, ppy = W, WEEKLY_PPY
+        if len(R) < MIN_RETURNS:
+            raise DataError(f"Only {len(R)} weekly returns are common to all titles in the "
+                            f"period (at least {MIN_RETURNS} are needed for a weekly covariance): "
+                            "choose a longer period or daily returns.")
+        if len(R) <= 2 * len(panel.titles):
+            notes.append(f"Σ is estimated from {len(R)} weekly returns for {len(panel.titles)} "
+                         "titles: few observations per title, so the sample covariance is "
+                         "noisy (singular below one per title) — a Ledoit–Wolf estimator is "
+                         "advisable.")
+    else:
+        R, ppy = panel.R, PPY
+    if method == SAMPLE:
+        Y = R - R.mean()
+        sigma, intensity = (Y.T @ Y) / (len(R) - 1) * ppy, None
+    else:
+        sigma, intensity = ESTIMATORS[method](R, ppy)
+    sigma = sigma.loc[panel.titles, panel.titles]
+    if freq == "Daily" and len(regions) > 1 and frequency == "Daily":
+        notes.append("The titles close at different times (" + ", ".join(regions)
+                     + "): daily cross-market covariances are biased towards zero "
+                       "(non-synchronous closes); weekly returns avoid most of it.")
+    if frequency == "Automatic" and freq == "Daily" and len(regions) > 1:
+        notes.append("Covariance from " + why + ".")
+    return Estimates(mu, sigma, freq, len(R), method, intensity, regions, notes, why)
+
+
 NEAR_RISKLESS_VOL = 0.01      # estimated annual volatility below 1%: almost riskless
 
 
@@ -488,6 +607,7 @@ class Frontier:
     tangency: Point | None = None      # max-Sharpe portfolio (also among the points)
     tangency_note: str | None = None   # why there is none
     limits: object = None              # constraints.Limits (None: long-only engine)
+    path: object = None                # cla.Path: exact frontier (None: point-by-point solvers)
 
     @property
     def gmv(self) -> Point:
@@ -531,18 +651,21 @@ def _slsqp(S, mu, target, allowed, w0, a=None, upper=1.0):
     return np.asarray(res.x, float), bool(res.success), str(res.message)
 
 
-def _kkt(S, mu, target, allowed, w, a=None):
+def _kkt(S, mu, target, allowed, w, a=None, bulk_drops: int = 0):
     """Active-set polish from the SLSQP point: solve the KKT system on the
     support exactly, drop titles that would go negative, add excluded titles
     whose multiplier is negative. Equality a'w = 1 (default a = 1). Returns
     {"w", "strict"} (optimality certified), {"degenerate": True} (singular
-    system) or None (no settle)."""
+    system) or None (no settle). bulk_drops: during the first iterations,
+    drop every title that would go negative at once (a start from the
+    unconstrained solution holds many such titles); afterwards one at a time,
+    the classical rule, so the method cannot cycle."""
     n = len(mu)
     a = np.ones(n) if a is None else np.asarray(a, float)
     sup = allowed & (w > 1e-9)
     if not sup.any():
         sup = allowed & (w >= w[allowed].max())
-    for _ in range(3 * n + 3):
+    for it in range(3 * n + 3):
         idx = np.flatnonzero(sup)
         k = len(idx)
         if k == 0:
@@ -566,7 +689,10 @@ def _kkt(S, mu, target, allowed, w, a=None):
         sol = np.linalg.solve(K, rhs)
         wS = sol[:k]
         if wS.min() < -NEG_TOL:
-            sup[idx[int(np.argmin(wS))]] = False
+            if it < bulk_drops and (wS >= -NEG_TOL).any():
+                sup[idx[wS < -NEG_TOL]] = False
+            else:
+                sup[idx[int(np.argmin(wS))]] = False
             continue
         w_new = np.zeros(n)
         w_new[idx] = np.maximum(wS, 0.0)
@@ -637,7 +763,7 @@ def min_variance(mu: pd.Series, sigma: pd.DataFrame, target: float | None = None
                 start[idx] = np.maximum(u, 0.0)
         except np.linalg.LinAlgError:
             pass
-        k = _kkt(S, m, None, allowed, start)
+        k = _kkt(S, m, None, allowed, start, bulk_drops=8)
         if k is not None and not k["degenerate"]:
             chk = _check(k["w"], m, None, allowed)
             if chk["ok"]:
@@ -818,6 +944,28 @@ def risk_free_of(key: str | None, base: str, end, manual_eff: float, download: b
     return r, " ".join([txt] + list(r.notes))
 
 
+def rf_history(rf, end=None):
+    """Annual arithmetic rates (the scale of mu) by date of the series behind
+    `rf` (a rates.RiskFree), from the cache, up to `end`; None for a custom
+    rate or a series not in the cache. Used where a historical average must be
+    taken over the same dates as the returns (CAPM premium and excess returns)."""
+    import cache_store as cs
+    key = getattr(rf, "source", None)
+    if key not in rates.RATE_SERIES:
+        return None
+    q = cs.load_column(key, "Close")
+    if q is None or q.dropna().empty:
+        return None
+    q = q.dropna().sort_index()
+    if end is not None:
+        q = q[q.index <= pd.Timestamp(end)]
+    eff = np.asarray(rates.to_effective(q.to_numpy(float), rates.RATE_SERIES[key].convention),
+                     float)
+    ok = np.isfinite(eff) & (eff > -1.0)
+    out = pd.Series(rates.effective_to_arithmetic(eff[ok]), index=q.index[ok], name=key)
+    return out[~out.index.duplicated(keep="last")] if len(out) else None
+
+
 def _check_inputs(mu: pd.Series, sigma: pd.DataFrame, rf):
     """Finite μ, finite symmetric Σ with a non-negative diagonal, a finite r_f:
     otherwise a clear FrontierError instead of a failure inside a solver."""
@@ -843,6 +991,12 @@ def compute_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int = N_POINT
     `limits` (constraints.Limits): weight limits / short selling; None or the
     defaults (0 <= w <= 1) use the long-only engine below, unchanged."""
     _check_inputs(mu, sigma, rf)
+    box = limits is None or limits.is_default or (limits.gross is None
+                                                  and not limits.borrow_cost)
+    if box and len(mu) >= 2:
+        front = _cla_frontier(mu, sigma, n_points, rf, limits)
+        if front is not None:
+            return front
     if limits is not None and not limits.is_default:
         import constraints
         if len(mu) < 2:
@@ -864,6 +1018,106 @@ def compute_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int = N_POINT
         return front
     pos = next((i for i, p in enumerate(pts) if i > 0 and (p.ret if p.ok else p.target) > tp.ret),
                len(pts))
+    pts.insert(pos, tp)
+    front.tangency = tp
+    return front
+
+
+CLA_METHOD = "critical line algorithm (exact corner portfolios)"
+
+
+def _cla_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int, rf, limits):
+    """The frontier from the critical line (cla.py): the GMV from the
+    existing certified solver, then the whole efficient branch exactly; grid
+    points, the tangency portfolio and later targets are interpolations of
+    corner portfolios. None when the path cannot be certified (singular Σ on
+    the titles held, a single-point frontier, numerical trouble): the caller
+    then uses the point-by-point solvers."""
+    import cla
+    if list(sigma.index) != list(mu.index) or list(sigma.columns) != list(mu.index):
+        raise FrontierError("μ and Σ are not aligned on the same titles.")
+    names = list(mu.index)
+    m = mu.to_numpy(float)
+    S = sigma.loc[names, names].to_numpy(float)
+    n = len(m)
+    default = limits is None or limits.is_default
+    lim = None if default else limits
+    lo = np.zeros(n) if default else np.array(lim.lo, float)
+    hi = np.ones(n) if default else np.array(lim.hi, float)
+    if default:
+        gmv = min_variance(mu, sigma)
+    else:
+        import constraints
+        if constraints.feasibility(lim, names):
+            return None                       # the generic path reports why
+        gmv = constraints.point(mu, sigma, lim)
+    if not gmv.ok or gmv.weights is None:
+        return None
+    try:
+        P = cla.path(m, S, lo, hi, gmv.weights.to_numpy(float))
+    except (cla.CLAError, np.linalg.LinAlgError, FloatingPointError):
+        return None
+    if P.ret[-1] - P.ret[0] <= RET_TOL or len(P.ret) < 2:
+        return None
+    if default:
+        top = float(m.max())
+    else:
+        import constraints
+        top, _ = constraints.max_return(m, lim)
+        if top is None:
+            return None
+    if abs(P.ret[-1] - top) > 1e-8 * max(1.0, abs(top)):
+        return None                           # the path must end at the highest return
+
+    def make(w, target=None, gmv_point=None):
+        if gmv_point is not None:
+            return gmv_point
+        ret, vol = float(m @ w), float(np.sqrt(max(w @ S @ w, 0.0)))
+        if default:
+            chk = _check(w, m, target, np.ones(n, bool))
+            ok = chk["ok"]
+        else:
+            import constraints
+            chk = constraints.check(w, lim, m, target)
+            ok = chk["ok"]
+        stat, signs = cla.kkt_residual(w, m, S, lo, hi)
+        chk["stationarity"], chk["multiplier signs"] = stat, signs
+        if not ok or not signs or stat > 1e-6:
+            raise FrontierError("verification failed")
+        return Point(target=ret if target is None else float(target),
+                     weights=pd.Series(w, index=names), ret=ret, vol=vol, ok=True,
+                     message="", certified=True, unique=True if P.pd else None, checks=chk,
+                     method=CLA_METHOD)
+    try:
+        targets = np.linspace(P.ret[0], P.ret[-1], max(int(n_points), 2))
+        pts = [gmv] + [make(P.at_return(t), target=t) for t in targets[1:]]
+        pts[-1].target = float(P.ret[-1])
+    except FrontierError:
+        return None
+    notes = structure_notes(sigma) + ([] if default else ["Weight " + lim.describe() + "."])
+    front = Frontier(mu, sigma, pts, notes, limits=lim, path=P)
+    if rf is None:
+        return front
+    front.rf = float(rf)
+    w_t, sr = P.max_sharpe(float(rf))
+    if w_t is None:
+        front.tangency_note = (
+            f"no title has an estimated annual return above the risk-free rate ({rf:.2%}; "
+            f"highest {m.max():.2%}): every portfolio has a Sharpe ratio ≤ 0, so there is no "
+            "tangency portfolio" if default else
+            "no portfolio allowed by the limits has an estimated return above the risk-free "
+            "rate: there is no tangency portfolio")
+        return front
+    try:
+        tp = make(w_t)
+    except FrontierError:
+        return None
+    same = next((p for p in pts if p.ok and abs(p.ret - tp.ret) <= 1e-9
+                 and float((p.weights - tp.weights).abs().max()) <= 1e-7), None)
+    if same is not None:
+        front.tangency = same
+        return front
+    pos = next((i for i, p in enumerate(pts) if i > 0 and p.ret > tp.ret), len(pts))
     pts.insert(pos, tp)
     front.tangency = tp
     return front
@@ -1000,6 +1254,8 @@ def frontier_point(front: Frontier, target: float) -> Point:
     near = min(pts, key=lambda p: abs(p.ret - m))
     if abs(near.ret - m) <= 1e-12:
         return near
+    if front.path is not None:
+        return _path_point(front, front.path.at_return(m), target=m)
     if front.limits is not None:
         import constraints
         return constraints.point(front.mu, front.sigma, front.limits, target=m,
@@ -1018,6 +1274,8 @@ def frontier_point_for_vol(front: Frontier, vol: float) -> Point:
         return lo
     if abs(hi.vol - v) <= 1e-12:
         return hi
+    if front.path is not None:
+        return _path_point(front, front.path.at_vol(v))
     a, b, best = lo.ret, hi.ret, lo
     for _ in range(80):
         mid = 0.5 * (a + b)
@@ -1029,3 +1287,66 @@ def frontier_point_for_vol(front: Frontier, vol: float) -> Point:
             break
         a, b = (mid, b) if p.vol < v else (a, mid)
     return best
+
+
+def _path_point(front: Frontier, w: np.ndarray, target: float | None = None) -> Point:
+    """A verified Point on the exact frontier (interpolated corner portfolios)."""
+    names = list(front.mu.index)
+    m = front.mu.to_numpy(float)
+    S = front.sigma.loc[names, names].to_numpy(float)
+    if front.limits is None:
+        chk = _check(w, m, target, np.ones(len(m), bool))
+    else:
+        import constraints
+        chk = constraints.check(w, front.limits, m, target)
+    import cla
+    P = front.path
+    stat, signs = cla.kkt_residual(w, m, S, P.lo, P.hi)
+    chk["stationarity"], chk["multiplier signs"] = stat, signs
+    ret, vol = float(m @ w), float(np.sqrt(max(w @ S @ w, 0.0)))
+    if not chk["ok"] or not signs or stat > 1e-6:
+        return Point(target=np.nan if target is None else float(target), weights=None,
+                     ret=np.nan, vol=np.nan, ok=False, message=f"verification failed {chk}")
+    return Point(target=ret if target is None else float(target),
+                 weights=pd.Series(w, index=names), ret=ret, vol=vol, ok=True, message="",
+                 certified=True, unique=True if front.path.pd else None, checks=chk,
+                 method=CLA_METHOD)
+
+
+# --- 8. out-of-sample check -------------------------------------------------------------------------
+OOS_TRAIN_SHARE = 0.7          # first 70% of the common dates estimate, the rest evaluates
+OOS_MIN_TEST = 60              # daily returns needed in the evaluation part
+
+
+def split_panel(panel: Panel, share: float = OOS_TRAIN_SHARE):
+    """(training Panel, evaluation returns) split by date: the training part
+    holds the first `share` of the common dates, the evaluation part the
+    returns AFTER its last date (no overlap, no look-ahead)."""
+    n = len(panel.prices)
+    k = int(np.floor(n * float(share)))
+    if k - 1 < MIN_RETURNS or n - k < OOS_MIN_TEST:
+        raise DataError(f"The sample is too short for an out-of-sample check ({n} dates: at "
+                        f"least {MIN_RETURNS + 1} to estimate and {OOS_MIN_TEST} to evaluate).")
+    cut = panel.prices.index[k - 1]
+    train = Panel(prices=panel.prices.loc[:cut], R=panel.R.loc[:cut], base=panel.base,
+                  requested=(panel.prices.index[0], cut), fx=panel.fx)
+    return train, panel.R.loc[panel.R.index > cut]
+
+
+def same_rule_weights(front: Frontier, kind: str, alpha=None, target=None):
+    """The portfolio of `front` chosen by the same rule as the selection:
+    'ms' the max-Sharpe portfolio, 'gmv' the minimum-variance one, 'cml' the
+    same share alpha in the max-Sharpe portfolio, 'other' the same target
+    return (clipped to this frontier). (Point or CMLPoint, None) or (None, why)."""
+    if kind in ("ms", "cml") and front.tangency is None:
+        return None, ("no max-Sharpe portfolio on the estimation part: "
+                      + (front.tangency_note or "—"))
+    if kind == "ms":
+        return front.tangency, None
+    if kind == "gmv":
+        return front.gmv, None
+    if kind == "cml":
+        a_max = cml_bounds(front)[0]
+        return cml_point(front, float(np.clip(alpha, 0.0, a_max))), None
+    p = frontier_point(front, float(target))
+    return (p, None) if p.ok else (None, p.message)

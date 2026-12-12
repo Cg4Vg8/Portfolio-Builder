@@ -1,8 +1,11 @@
 # Optional Markowitz shrinkage estimators
 
-Historical sample covariance and raw CAPM beta remain defaults. The options
-are independent and available only in Markowitz; Black–Litterman is unchanged.
-Neither changes the common adjusted-return panel, the constraints, or solver.
+Historical sample covariance and raw CAPM beta remain defaults. The covariance
+options are available in Markowitz and Black–Litterman (Σ of the prior and of
+the posterior); adjusted beta only in Markowitz. None changes the common
+adjusted-return panel or the constraints. Every estimator works on the returns
+chosen by *Covariance returns* (daily ×252 or weekly ×52, see frontier.py
+§2b: Automatic = weekly when the titles close at different times).
 
 ## Ledoit–Wolf covariance (scaled identity)
 
@@ -34,6 +37,25 @@ betas and is optional because the target may be inappropriate for some assets.
 Settings are saved with portfolios and backups; older saved settings restore
 the original defaults. The historical comparison uses the same selected
 covariance as the CAPM result, isolating the expected-return estimator.
+
+## Ledoit–Wolf covariance (constant correlation, single index)
+
+Same form k[(1−δ)S + δF] with S = Y'Y/T and δ = clip((π̂ − ρ̂)/γ̂/T, 0, 1),
+the optimal asymptotic intensity: π̂ is the sum of the asymptotic variances of
+the entries of S, ρ̂ their asymptotic covariances with F, γ̂ = ||S − F||²_F.
+Formulas as in the authors' code (covCor, covMarket).
+
+* Constant correlation (Ledoit & Wolf 2004, "Honey, I shrunk the sample
+  covariance matrix", Journal of Portfolio Management 30(4)): F_ii = S_ii,
+  F_ij = r̄ sqrt(S_ii S_jj) with r̄ the average sample correlation.
+* Single index (Ledoit & Wolf 2003, "Improved estimation of the covariance
+  matrix of stock returns with an application to portfolio selection",
+  Journal of Empirical Finance 10): F_ij = cov(i,m) cov(j,m)/var(m), F_ii = S_ii,
+  with m the equally weighted average of the titles (no external index needed).
+
+These are the single-index and constant-correlation models of Benninga &
+Mofkadi (ch. 12, 12.5–12.7) used as shrinkage targets with an estimated rather
+than hand-picked weight.
 
 References: Ledoit and Wolf (2004), *A well-conditioned estimator for
 large-dimensional covariance matrices*, Journal of Multivariate Analysis 88,

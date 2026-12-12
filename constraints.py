@@ -163,6 +163,19 @@ class _QP:
         self.A, self.b = np.array(A), np.array(b)
         self.G = np.vstack(G)
         self.cost = cost
+        self.target_row = (len(b) - 1) if (rf is None and target is not None) else None
+        self._cache = {}                 # solver matrices, shared by with_target() copies
+        self.duals = None
+
+    def with_target(self, target):
+        """The same problem for another target return: only b changes, the
+        matrices (and the solver data built from them) are reused."""
+        import copy
+        q = copy.copy(self)
+        q.b = self.b.copy()
+        q.b[self.target_row] = float(target)
+        q.duals = None
+        return q
 
     def w(self, x):
         return self.P @ x
@@ -182,24 +195,57 @@ class _QP:
         except Exception:                                            # noqa: BLE001
             return self._slsqp(x0)
 
-    def _clarabel(self):
+    def _clarabel(self, tight=False):
         import clarabel
         from scipy import sparse
         nx = self.P.shape[1]
-        Pq = sparse.csc_matrix(np.triu(2.0 * self.P.T @ self.S @ self.P))
-        A = sparse.csc_matrix(np.vstack([self.A, self.G, -np.eye(nx)]))
-        b = np.r_[self.b, np.zeros(len(self.G)), np.zeros(nx)]
-        st = clarabel.DefaultSettings()
-        st.verbose = False
-        st.tol_gap_abs = st.tol_gap_rel = st.tol_feas = 1e-12
-        st.tol_ktratio = 1e-10
-        sol = clarabel.DefaultSolver(
-            Pq, np.zeros(nx), A, b,
-            [clarabel.ZeroConeT(len(self.b)), clarabel.NonnegativeConeT(len(self.G) + nx)], st)
+        n, k, g = self.n, len(self.b), len(self.G)
+        # With short selling the solver works on [w (free), x] with w = P x:
+        # the objective w'Σw has n²/2 non-zeros instead of 2n² for the
+        # quadratic form in (u, v). The constraints keep their coefficients on
+        # x, so the duals of A, G and x ≥ 0 are the multipliers of THIS
+        # problem as well (the duals of the linking rows w − P x = 0 equal
+        # −2Σw and drop out of the stationarity in x).
+        ext = self.short
+        if "clarabel" not in self._cache:          # built once per set of limits
+            if ext:
+                Pq = sparse.block_diag([sparse.csc_matrix(np.triu(2.0 * self.S)),
+                                        sparse.csc_matrix((nx, nx))], format="csc")
+                Z = np.zeros
+                A = sparse.csc_matrix(np.vstack([
+                    np.hstack([Z((k, n)), self.A]),
+                    np.hstack([np.eye(n), -self.P]),
+                    np.hstack([Z((g, n)), self.G]),
+                    np.hstack([Z((nx, n)), -np.eye(nx)])]))
+                n_eq = k + n
+            else:
+                Pq = sparse.csc_matrix(np.triu(2.0 * self.P.T @ self.S @ self.P))
+                A = sparse.csc_matrix(np.vstack([self.A, self.G, -np.eye(nx)]))
+                n_eq = k
+            st = clarabel.DefaultSettings()
+            st.verbose = False
+            # 1e-10: tighter tolerances sit at the floating-point floor and cost ~4x
+            # the iterations; optimality is certified independently by kkt() anyway
+            st.tol_gap_abs = st.tol_gap_rel = st.tol_feas = 1e-10
+            st.tol_ktratio = 1e-10
+            cones = [clarabel.ZeroConeT(n_eq), clarabel.NonnegativeConeT(g + nx)]
+            self._cache["clarabel"] = (Pq, A, st, cones)
+        Pq, A, st, cones = self._cache["clarabel"]
+        if tight:                                  # a refinement after a failed certificate
+            st = clarabel.DefaultSettings()
+            st.verbose = False
+            st.tol_gap_abs = st.tol_gap_rel = st.tol_feas = 1e-12
+            st.tol_ktratio = 1e-10
+        b = np.r_[self.b, np.zeros(n if ext else 0), np.zeros(g), np.zeros(nx)]
+        sol = clarabel.DefaultSolver(Pq, np.zeros(Pq.shape[0]), A, b, cones, st)
         r = sol.solve()
         if str(r.status) not in ("Solved", "AlmostSolved"):
             raise RuntimeError(str(r.status))
-        return np.maximum(np.asarray(r.x, float), 0.0), True, f"Clarabel: {r.status}"
+        x = np.maximum(np.asarray(r.x, float)[n if ext else 0:], 0.0)
+        z = np.asarray(r.z, float)
+        o = k + (n if ext else 0)
+        self.duals = {"x": x.copy(), "eq": z[:k], "G": z[o:o + g], "x_lb": z[o + g:]}
+        return x, True, f"Clarabel: {r.status}"
 
     def _slsqp(self, x0):
         from scipy.optimize import minimize
@@ -213,13 +259,47 @@ class _QP:
         return x, bool(r.success), str(r.message)
 
     def kkt(self, x) -> dict:
-        """Certificate of global optimality (convex problem)."""
+        """Certificate of global optimality (convex problem). The multipliers
+        are the solver's duals when it is Clarabel and x is its solution (a
+        direct check of stationarity, signs and complementarity); otherwise
+        they are fitted by non-negative least squares on the active constraints."""
         from scipy.optimize import nnls
         A, b, G = self.A, self.b, self.G
         eq_err = float(np.abs(A @ x - b).max())
         g_val = G @ x
         ineq_err = float(max(g_val.max(initial=0.0), 0.0))
         feas = eq_err <= FEAS_TOL and ineq_err <= FEAS_TOL and x.min() >= -FEAS_TOL
+        d = self.duals
+        xs = None if d is None else d["x"]
+        same = xs is not None and np.abs(xs - x).max(initial=0.0) <= 1e-9
+        if xs is not None and not same and self.short:
+            # x may be the solver's point with the overlap of u and v removed
+            # (same w, real long and short parts): certify the solver's point,
+            # provided that overlap is negligible; feasibility is checked on x
+            n = self.n
+            wv = self.P @ xs
+            rebuilt = np.r_[np.maximum(wv, 0.0), np.maximum(-wv, 0.0), xs[-1]]
+            same = (np.abs(rebuilt - x).max(initial=0.0) <= 1e-12
+                    and float(np.minimum(xs[:n], xs[n:2 * n]).max()) <= 1e-7)
+        if same:
+            g = self.grad(xs)
+            gv = G @ xs
+            scale = max(1.0, float(np.abs(g).max()))
+            res = g + A.T @ d["eq"] + G.T @ d["G"] - d["x_lb"]
+            stat = float(np.linalg.norm(res)) / scale
+            signs = (d["G"].min(initial=0.0) >= -1e-9 * scale
+                     and d["x_lb"].min(initial=0.0) >= -1e-9 * scale)
+            comp = signs and max(float(np.max(np.maximum(d["G"], 0) * np.maximum(-gv, 0),
+                                              initial=0.0)),
+                                 float(np.max(np.maximum(d["x_lb"], 0) * np.maximum(xs, 0),
+                                              initial=0.0))) <= 1e-9 * scale
+            if self.short and self.cost.any():
+                n = self.n
+                comp = comp and float(np.minimum(xs[:n], xs[n:2 * n]).max()) <= 1e-7
+            if feas and stat <= KKT_TOL and comp:
+                return {"feasible": feas, "stationarity": stat, "complementary": comp,
+                        "certified": True, "eq_error": eq_err, "ineq_error": ineq_err,
+                        "multipliers": "solver duals"}
         act_g = g_val >= -ACT_TOL
         act_x = x <= ACT_TOL
         # ∇f + A'λ + G_act'μ − e_act'ν = 0,  μ, ν ≥ 0,  λ free (λ = λ⁺ − λ⁻)
@@ -265,10 +345,13 @@ def max_return(mu, lim: Limits):
     return _net(w, mu, lim), w
 
 
-def solve(S, mu, lim: Limits, target=None, rf=None, w0=None):
+def solve(S, mu, lim: Limits, target=None, rf=None, w0=None, qp=None):
     """(weights, info) of the minimum-variance (target) or max-Sharpe (rf)
-    portfolio under the limits; weights None when not certified."""
-    q = _QP(S, mu, lim, rf=rf, target=target)
+    portfolio under the limits; weights None when not certified. qp: a
+    prebuilt _QP of the same limits with a target row (reused along the
+    frontier: only the target changes)."""
+    q = (qp.with_target(target) if qp is not None and target is not None and rf is None
+         else _QP(S, mu, lim, rf=rf, target=target))
     k0 = 1.0
     if rf is not None:                       # scale the start onto (μ − r_f)'y = 1
         ws = np.full(len(mu), 1.0 / len(mu)) if w0 is None else np.asarray(w0, float)
@@ -280,6 +363,17 @@ def solve(S, mu, lim: Limits, target=None, rf=None, w0=None):
         w = q.w(x)
         x = np.r_[np.maximum(w, 0.0), np.maximum(-w, 0.0), k]
     cert = q.kkt(x)
+    if not cert["certified"] and msg.startswith("Clarabel"):
+        try:                                       # once more at the floating-point floor
+            x2, ok2, msg2 = q._clarabel(tight=True)
+            if q.short:
+                w2 = q.w(x2)
+                x2 = np.r_[np.maximum(w2, 0.0), np.maximum(-w2, 0.0), x2[-1]]
+            cert2 = q.kkt(x2)
+            if cert2["certified"]:
+                x, ok, msg, cert = x2, ok2, msg2 + " (tight tolerances)", cert2
+        except Exception:                                            # noqa: BLE001
+            pass
     info = {"converged": ok, "message": msg, **cert}
     if not cert["certified"]:
         return None, info
@@ -312,13 +406,14 @@ def exposures(w: pd.Series) -> dict:
 
 
 # --- frontier with limits --------------------------------------------------------------------------
-def point(mu: pd.Series, sigma: pd.DataFrame, lim: Limits, target=None, rf=None, w0=None):
+def point(mu: pd.Series, sigma: pd.DataFrame, lim: Limits, target=None, rf=None, w0=None,
+          qp=None):
     """frontier.Point under the limits (verified and KKT-certified, or failed)."""
     import frontier as fr
     names = list(mu.index)
     m = mu.to_numpy(float)
     S = sigma.loc[names, names].to_numpy(float)
-    w, info = solve(S, m, lim, target=target, rf=rf, w0=w0)
+    w, info = solve(S, m, lim, target=target, rf=rf, w0=w0, qp=qp)
     tgt = np.nan if target is None else float(target)
     if w is None:
         why = ("optimality not certified (KKT): " + info["message"]
@@ -358,8 +453,10 @@ def compute(mu: pd.Series, sigma: pd.DataFrame, lim: Limits, n_points: int, rf=N
                             "highest attainable return: the frontier is that single portfolio.")
     else:
         pts, prev = [gmv], gmv.weights.to_numpy()
+        S = sigma.loc[names, names].to_numpy(float)
+        qp = _QP(S, m, lim, target=float(gmv.ret))      # matrices built once
         for t in np.linspace(gmv.ret, m_max, max(int(n_points), 2))[1:]:
-            p = point(mu, sigma, lim, target=float(t), w0=prev)
+            p = point(mu, sigma, lim, target=float(t), w0=prev, qp=qp)
             pts.append(p)
             if p.ok:
                 prev = p.weights.to_numpy()

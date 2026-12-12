@@ -111,15 +111,51 @@ def benchmark_map(tickers, mode, global_ticker, local, overrides=None, groups_of
 
 
 def returns_from_prices(p, frequency):
+    return _returns_with_starts(p, frequency)[0]
+
+
+def _returns_with_starts(p, frequency):
+    """(returns, start date of each return): daily returns between
+    consecutive dates, or between the last prices of consecutive weeks /
+    months (a period without any price ends the chain: no stretched return)."""
     if frequency == "Daily":
-        return p.pct_change(fill_method=None).dropna()
+        r = p.pct_change(fill_method=None)
+        starts = pd.Series(p.index, index=p.index).shift(1)
+        keep = r.notna().all(axis=1) if isinstance(r, pd.DataFrame) else r.notna()
+        return r[keep], pd.DatetimeIndex(starts[keep])
     freq = "W-FRI" if frequency == "Weekly" else "M"
     p = p.groupby(p.index.to_period(freq)).tail(1)
+    if not len(p):
+        return p, pd.DatetimeIndex([])
     periods = p.index.to_period(freq)
-    return p.pct_change(fill_method=None).loc[np.r_[False, np.diff(periods.asi8)==1]].dropna() if len(p) else p
+    starts = pd.Series(p.index, index=p.index).shift(1)
+    r = p.pct_change(fill_method=None)
+    keep = np.r_[False, np.diff(periods.asi8) == 1]
+    r, starts = r.loc[keep], starts.loc[keep]
+    ok = r.notna().all(axis=1) if isinstance(r, pd.DataFrame) else r.notna()
+    return r[ok], pd.DatetimeIndex(starts[ok])
 
 
-def historical_premium(prices, returns, frequency, rf):
+def rf_per_period(starts, frequency, rf, rf_history=None):
+    """Risk-free return of each period (Series on the period starts): the
+    annual arithmetic rate (scale of mu) known at the START of the period,
+    divided by the periods per year — or the constant rf / periods per year
+    when there is no rate history (custom rate). NaN before the history
+    begins (never filled backward)."""
+    ppy = FREQUENCIES[frequency]
+    starts = pd.DatetimeIndex(starts)
+    if rf_history is None:
+        return pd.Series(float(rf) / ppy, index=starts)
+    h = rf_history.dropna().sort_index()
+    h = h[~h.index.duplicated(keep="last")]
+    return pd.Series(h.reindex(starts, method="ffill").to_numpy(float) / ppy, index=starts)
+
+
+def historical_premium(prices, returns, frequency, rf, rf_period=None):
+    """Annual arithmetic market premium of `returns` (periods of `frequency`):
+    mean(R_m,t - r_f,t) x periods per year, with r_f,t the risk-free return of
+    the same period (rf_period, aligned with `returns`); without rf_period,
+    mean(R_m) x periods per year - rf (constant rate)."""
     if frequency == "Daily":
         span = (prices.index[-1] - prices.index[0]).days
         per_year = len(returns) * 365.25 / span if span > 0 else 0
@@ -127,34 +163,53 @@ def historical_premium(prices, returns, frequency, rf):
         if not 0.85 * 252 <= per_year <= 1.1 * 252:
             raise ValueError(f"Daily benchmark sample has {per_year:.0f} returns per year; "
                              "check missing sessions before annualizing.")
-    return float(returns.mean() * FREQUENCIES[frequency] - rf)
+    if rf_period is None:
+        return float(returns.mean() * FREQUENCIES[frequency] - rf)
+    ex = returns.to_numpy(float) - np.asarray(rf_period, float)
+    return float(np.mean(ex) * FREQUENCIES[frequency])
 
 
-def pair_estimate(prices, asset, benchmark, frequency, rf, premium=None, beta_shrinkage=0.):
+def pair_estimate(prices, asset, benchmark, frequency, rf, premium=None, beta_shrinkage=0.,
+                  rf_history=None):
     """Use synchronized price endpoints, not independently aligned return dates.
     Premium and rf are annual arithmetic decimals in the portfolio currency.
-    If premium is None this helper uses the matched sample. The application
-    estimates one premium per benchmark from its own history.
+    Beta is the slope of the excess returns, cov(R_a - r_f, R_m - r_f) /
+    var(R_m - r_f), with r_f,t the rate known at the start of each period
+    (rf_history: annual arithmetic rates by date; None = the constant rf, which
+    leaves beta unchanged). Returns before the rate history begins are not
+    used. If premium is None this helper uses the matched sample (excess
+    returns over the same periods). Expected return = rf + beta x premium,
+    with rf the current rate.
     """
     if frequency not in FREQUENCIES: raise ValueError('Invalid return frequency')
     if not np.isfinite(rf): raise ValueError("Invalid risk-free rate")
     p = prices[[asset,benchmark]].dropna().sort_index() if asset != benchmark else prices[[asset]].dropna().sort_index()
     if not p.index.is_unique or not np.isfinite(p.to_numpy()).all() or (p<=0).any().any():
         raise ValueError('Invalid paired prices')
-    r = returns_from_prices(p, frequency)
-    if len(r)< {'Daily':60,'Weekly':26,'Monthly':12}[frequency]: raise ValueError('Insufficient paired returns')
-    m = r[benchmark]; a = r[asset]; var = float(m.var())
+    r, starts = _returns_with_starts(p, frequency)
+    rfp = rf_per_period(starts, frequency, rf, rf_history)
+    have = rfp.notna().to_numpy()
+    r, rfp = r[have], rfp[have]
+    if len(r)< {'Daily':60,'Weekly':26,'Monthly':12}[frequency]: raise ValueError('Insufficient paired returns' + ('' if have.all() else ' after the start of the risk-free rate history'))
+    rf_v = rfp.to_numpy(float)
+    m = r[benchmark] - rf_v; a = r[asset] - rf_v; var = float(m.var())
     if not np.isfinite(var) or var <= 1e-14: raise ValueError('Benchmark variance too small')
     beta = float(a.cov(m)/var)
-    erp = float(historical_premium(p, m, frequency, rf) if premium is None else premium)
+    sample = p.loc[starts[have][0]:] if len(r) else p
+    erp = float(historical_premium(sample, r[benchmark], frequency, rf, rf_v) if premium is None else premium)
     beta_used = adjusted_beta(beta, beta_shrinkage)
     mu = rf+beta_used*erp
     if not np.isfinite([beta,erp,mu]).all(): raise ValueError('Non-finite CAPM estimate')
     return {'beta':beta,'beta_used':beta_used,'beta_shrinkage':beta_shrinkage,'premium':erp,'expected_return':mu,'observations':len(r),
-            'start':str(p.index[0].date()),'end':str(p.index[-1].date()),'benchmark':benchmark}
+            'start':str(sample.index[0].date()),'end':str(p.index[-1].date()),'benchmark':benchmark}
 
 
-def estimate_cached(tickers, end, base, rf, historical, settings):
+def estimate_cached(tickers, end, base, rf, historical, settings, rf_history=None):
+    """CAPM (or hybrid) expected returns of `tickers` from the cache.
+    rf: the current annual arithmetic rate (the intercept of the CAPM line);
+    rf_history: annual arithmetic rates by date of the same series (None for a
+    custom rate), used for the excess returns behind beta and the historical
+    premium, so that the premium is mean(R_m - r_f) over its own sample."""
     import frontier as fr
     mapping = settings['mk_capm_mapping']; premiums = settings['mk_capm_premiums']
     if set(mapping) != set(tickers):
@@ -181,11 +236,15 @@ def estimate_cached(tickers, end, base, rf, historical, settings):
     if settings["mk_capm_premium_mode"] == "Historical":
         for b in set(mapping.values()):
             bp = conv[[b]].dropna()
-            rr = returns_from_prices(bp, "Daily")
+            rr, st0 = _returns_with_starts(bp, "Daily")
+            rfp = rf_per_period(st0, "Daily", rf, rf_history)
+            have = rfp.notna().to_numpy()
+            rr, rfp = rr[have], rfp[have]
             if len(rr) < 60:
-                raise fr.DataError("Insufficient benchmark history", {b:"Insufficient returns for historical premium"})
+                raise fr.DataError("Insufficient benchmark history", {b:"Insufficient returns for historical premium"
+                                   + ("" if have.all() else " after the start of the risk-free rate history")})
             try:
-                estimated_premiums[b] = historical_premium(bp, rr[b], "Daily", rf)
+                estimated_premiums[b] = historical_premium(bp.loc[st0[have][0]:], rr[b], "Daily", rf, rfp.to_numpy(float))
             except ValueError as exc:
                 raise fr.DataError("Invalid benchmark history:", {b: str(exc)}) from exc
     for t in tickers:
@@ -194,7 +253,8 @@ def estimate_cached(tickers, end, base, rf, historical, settings):
             premium = estimated_premiums[b] if settings['mk_capm_premium_mode']=='Historical' else premiums[b]/100
             rows[t]=pair_estimate(conv,t,b,settings['mk_capm_frequency'],rf,premium,
                                   settings.get('mk_capm_beta_shrinkage', 100/3)/100
-                                  if settings.get('mk_capm_beta_adjusted', False) else 0.)
+                                  if settings.get('mk_capm_beta_adjusted', False) else 0.,
+                                  rf_history=rf_history)
         except (ValueError,KeyError) as e: raise fr.DataError('CAPM estimation failed:',{t:str(e)}) from e
     mu = pd.Series({t:r['expected_return'] for t,r in rows.items()}).reindex(historical.index)
     alpha = settings['mk_capm_alpha']/100 if settings['mk_estimator']=='Hybrid' else 1

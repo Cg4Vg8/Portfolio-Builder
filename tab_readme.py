@@ -438,12 +438,12 @@ data stay in one folder across sessions. No paid storage is used.
     )
     st.subheader("📊 Markowitz optimization — how it works", anchor="readme-markowitz")
     st.markdown("""**Expected returns estimation.** Historical arithmetic mean remains the default.
-CAPM and Hybrid Historical–CAPM change only the expected-return vector. Covariance estimation is independently selectable (historical sample or Ledoit–Wolf); the solver is unchanged.
-Global benchmark (default IUSQ.DE, an ETF proxy for MSCI ACWI) or local benchmark proxies (SXR8.DE (S&P 500 proxy for the S&P 100 group), EXS1.DE, MIBA.MI, SXRW.DE) may be selected and customised. In Local mode each asset takes, in order: its manual override; itself if it is a configured benchmark (e.g. MIBA.MI: beta = 1); the benchmark of its index groups (shipped or yours; different benchmarks need a choice); otherwise a benchmark must be entered. A table shows each asset's benchmark and how it was assigned. CAPM betas use adjusted prices converted to the analysis currency before matching price endpoints; the beta period and frequency are independently configurable. A manual annual arithmetic market premium is an assumption; historical premiums are estimated per benchmark from its own daily sample. Local premiums are in the same analysis currency and represent a multi-market heuristic. The hybrid combines the historical and CAPM estimates. No benchmark download is automatic; explicit fetch only. Model estimates are not guaranteed forecasts.""")
-    st.latex(r"\beta_i=\frac{\operatorname{Cov}(r_i,r_m)}{\operatorname{Var}(r_m)},\qquad \mu_i^{CAPM}=r_f+\beta_i ERP_m")
+CAPM and Hybrid Historical–CAPM change only the expected-return vector. Covariance estimation is independently selectable (historical sample or one of three Ledoit–Wolf estimators), and so is the return frequency of Σ (daily ×252 or weekly ×52; Automatic = weekly when the titles close at different times).
+Global benchmark (default IUSQ.DE, an ETF proxy for MSCI ACWI) or local benchmark proxies (SXR8.DE (S&P 500 proxy for the S&P 100 group), EXS1.DE, MIBA.MI, SXRW.DE) may be selected and customised. In Local mode each asset takes, in order: its manual override; itself if it is a configured benchmark (e.g. MIBA.MI: beta = 1); the benchmark of its index groups (shipped or yours; different benchmarks need a choice); otherwise a benchmark must be entered. A table shows each asset's benchmark and how it was assigned. CAPM betas use adjusted prices converted to the analysis currency before matching price endpoints; the beta period and frequency are independently configurable. Betas are slopes of excess returns over the risk-free rate of each period. A manual annual arithmetic market premium is an assumption; historical premiums are estimated per benchmark from its own daily sample as mean(R_m − r_f) ×252, with r_f the rate of the same dates (the chosen rate series), not today's rate; the CAPM line starts at today's r_f. Local premiums are in the same analysis currency and represent a multi-market heuristic. The hybrid combines the historical and CAPM estimates. No benchmark download is automatic; explicit fetch only. Model estimates are not guaranteed forecasts.""")
+    st.latex(r"\beta_i=\frac{\operatorname{Cov}(r_i-r_f,\,r_m-r_f)}{\operatorname{Var}(r_m-r_f)},\quad ERP_m=252\,\overline{(r_{m,t}-r_{f,t})},\quad \mu_i^{CAPM}=r_f+\beta_i ERP_m")
     st.latex(r"\mu_i^{hybrid}=(1-\alpha)\mu_i^{hist}+\alpha\mu_i^{CAPM}")
-    st.markdown("**Optional shrinkage estimators (Markowitz).** Ledoit–Wolf estimates the daily covariance using denominator T, then shrinks toward a scaled identity and annualises once. Adjusted beta shrinks the raw beta toward one; the target weight defaults to one third when enabled. Both are off by default. See SHRINKAGE.md for assumptions and references.")
-    st.latex(r"S=Y^\top Y/T,\quad \Sigma_{LW}=252[(1-\delta)S+\delta\,\operatorname{tr}(S)I/n]")
+    st.markdown("**Optional shrinkage estimators.** Ledoit–Wolf estimates the covariance using denominator T, then shrinks it toward a structured target F with an intensity δ estimated from the data and annualises once: a scaled identity (2004), the constant-correlation matrix (2004) or the single-index matrix with the equally weighted market of the titles (2003) — the alternatives of Benninga & Mofkadi, ch. 12. Adjusted beta shrinks the raw beta toward one; the target weight defaults to one third when enabled. Both are off by default. See SHRINKAGE.md for assumptions and references.")
+    st.latex(r"S=Y^\top Y/T,\quad \Sigma_{LW}=k[(1-\delta)S+\delta F],\quad F\in\{\operatorname{tr}(S)I/n,\ \bar\rho\,\sigma_i\sigma_j,\ \beta_i\beta_j\sigma_m^2\},\ k=252\text{ or }52")
     st.latex(r"\beta_{used}=(1-\gamma)\beta_{raw}+\gamma")
     st.caption("Example: arithmetic risk-free rate 3%, market premium 6%, beta 1.2 → CAPM 10.2%. With historical mean 14% and CAPM weight 50%, hybrid return 12.1%. See CAPM.md for details, assumptions and sources.")
     st.markdown(
@@ -597,7 +597,9 @@ Moving the target only picks a point already computed.
     st.markdown("A title with an unknown currency or without the exchange rate in the cache "
                 "stops the calculation, with the symbol to download.")
     st.markdown(r"**Estimates.** With the $T \times n$ panel $R$ of daily returns, "
-                r"annualised once (×252), as decimals:")
+                r"annualised once (×252), as decimals (Σ from weekly returns: the same "
+                r"formula on the returns between the last common prices of consecutive weeks, "
+                r"×52 — see *Covariance returns* below):")
     st.latex(r"\begin{gathered}\mu = 252\cdot\frac{R^\top 1_T}{T}, \\ "
              r"\Sigma = 252\cdot\frac{Y^\top Y}{T-1}, \\ Y = R - 1_T\,\bar r^\top"
              r"\end{gathered}")
@@ -631,10 +633,30 @@ long-only constraint the titles held change along the frontier, so every point
 is solved as its own constrained problem (51 points). At the top end, if several
 titles share the highest return, the point is their minimum-variance combination.
 
-**Checks.** Each point is solved with SciPy SLSQP or, along the frontier, from
-the titles held at the previous point, and polished by solving the optimality
-(KKT) conditions exactly (this long-only engine is used whenever no weight
-limits are set); it is accepted only if the weights are finite, sum to 1
+**The critical line.** Without a gross limit or a borrow cost (long-only, or
+any per-title limits lo ≤ w ≤ hi, short positions included) the whole frontier
+is computed exactly by Markowitz's critical line algorithm (cla.py): from the
+GMV the solution of min ½wᵀΣw − λμᵀw is followed as λ grows; between two
+"corner portfolios" the weights are linear in the target return, so every grid
+point, every typed target return or volatility (a quadratic) and the max-Sharpe
+portfolio (closed form on each segment) are exact interpolations, certified by
+the KKT conditions at both ends of each segment. If the path cannot be
+certified (e.g. Σ singular on the titles held), the point-by-point solvers
+below are used instead.
+
+**Covariance returns.** Markets close at different times (New York 22:00 CET,
+Europe 17:30 CET): daily close-to-close returns of a US and a European title
+cover different 24-hour windows, so their daily covariance is biased towards
+zero and the optimizer sees diversification that is not there (AAPL and an
+S&P 500 ETF listed in Frankfurt: daily correlation 0.32, weekly 0.59). With
+*Automatic*, Σ uses weekly returns (×52) when the titles close at different
+times and there is at least a year of weekly returns; μ always uses daily
+returns (a mean is not biased by asynchronous closes, and r_f is on that scale).
+
+**Checks.** Point by point, each point is solved with SciPy SLSQP or, along the
+frontier, from the titles held at the previous point, and polished by solving the
+optimality (KKT) conditions exactly (this long-only engine is the fallback of the
+critical line whenever no weight limits are set); it is accepted only if the weights are finite, sum to 1
 within $10^{-9}$, are $\ge 0$ and meet the target within $10^{-9}$. Return and
 volatility are recomputed from the weights. A point that fails is reported and
 the line is interrupted there. If all titles have the same estimated return the
@@ -693,7 +715,8 @@ risky portfolio. The gross limit is made convex by writing w = u − v with
 u, v ≥ 0 and Σ(u + v) ≤ L, and the borrow cost c is charged on the short side
 (return μᵀw − c·Σv); the max-Sharpe portfolio uses the homogeneous transform
 y = κw (κ ≥ 0), with no artificial bounds. Every problem is a convex QP solved
-by Clarabel (interior point; SciPy SLSQP as fallback) and a point is accepted
+by Clarabel (interior point; SciPy SLSQP as fallback; the matrices are built once
+per frontier and the multipliers are Clarabel's duals) and a point is accepted
 only with a KKT certificate: feasibility within 10⁻⁸, stationarity within 10⁻⁶
 (relative) with non-negative multipliers on the active limits, complementarity.
 With weight limits the capital market line stops at the optimal portfolio when

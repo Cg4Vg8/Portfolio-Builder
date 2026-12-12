@@ -1,5 +1,36 @@
 # Changelog
 
+## 2026-12-12 — Theory and speed audit (Benninga & Mofkadi, 5th ed.)
+
+- **Covariance from weekly returns across closing times.** New *Covariance
+  returns* setting (Automatic / Daily / Weekly, Markowitz and Black–Litterman).
+  Automatic uses weekly returns (last common price of each week, ×52) when the
+  titles close in different regions (Americas / Europe / Asia-Pacific, by ticker
+  suffix) and there is at least a year of weeks: daily close-to-close returns of
+  markets that close hours apart understate their covariance (AAPL vs SXR8.DE:
+  daily correlation 0.32, weekly 0.59). μ stays on daily returns ×252.
+- **CAPM premium over the same dates.** Historical ERP = mean(R_m,t − r_f,t) ×252
+  with r_f,t the rate of the chosen series at each date (not today's rate minus a
+  ten-year mean: −1.1 to −1.9 pp at the end of 2026); betas on excess returns.
+  The CAPM line still starts at today's r_f.
+- **Critical line algorithm** (`cla.py`) for every frontier without a gross
+  limit or borrow cost (long-only or per-title limits, shorts included): the
+  exact corner portfolios, with grid points, typed targets (return or
+  volatility) and the max-Sharpe portfolio in closed form, each certified by
+  the KKT conditions. n = 300 long-only 2.1 s → 0.28 s; 10% caps 11.4 s → 0.36 s;
+  volatility target 0.1 s → 0.004 s. The point-by-point engines remain the
+  fallback.
+- Clarabel: matrices built once per frontier, multipliers taken from its duals
+  (NNLS only as fallback), one tight-tolerance retry before giving up a point;
+  gross limit + borrow cost n = 200: 15.8 s → 7.6 s.
+- **Ledoit–Wolf constant correlation (2004) and single index (2003)** covariance
+  estimators, cross-checked against the authors' code.
+- **VaR**: labelled in-sample; optional out-of-sample check (estimate on the
+  first 70% of dates with the same settings and selection rule, measure on the
+  remaining 30%).
+- Black–Litterman: the confidence → Ω mapping is credited to Walters' closed
+  form, not Idzorek's iterative method (formula unchanged).
+
 ## 2026-12-08 — Integrity audit, cache-first, download engine, Adjusted Close option
 
 - **Use Adjusted Close only** (Markowitz and Black–Litterman, on by default): off,
