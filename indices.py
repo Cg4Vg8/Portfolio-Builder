@@ -95,9 +95,11 @@ class BenchmarkDef:
 #   policy    "Accumulating" only when the fund's own name says "(Acc)";
 #             otherwise not stated. Betas use Adjusted Close (dividends
 #             reinvested), so the distribution policy does not change them.
-# The S&P 100 group uses an S&P 500 ETF as its proxy (no UCITS S&P 100 ETF is
-# shipped): its beta is against the S&P 500, a wider index.
-EXCHANGES = {"DE": "Xetra", "MI": "Borsa Italiana"}
+# Every benchmark is a listing on the home market of its index, in the local
+# currency (USD, EUR, GBp): it closes with the stocks it stands for, so daily
+# betas pair synchronous returns. MSCI ACWI has no home market: its US listing
+# trades in the index currency (USD). All have at least ten years of history.
+EXCHANGES = {"DE": "Xetra", "MI": "Borsa Italiana", "L": "London Stock Exchange"}
 
 
 def exchange_of(ticker: str) -> str:
@@ -117,20 +119,20 @@ def describe_listing(ticker: str, fund_name: str, currency: str, exposure: str) 
     return ", ".join(p for p in parts if p)
 
 
-GLOBAL = BenchmarkDef("IUSQ.DE", "iShares MSCI ACWI UCITS ETF (Acc)", "EUR", "WORLD",
-                      policy=policy_of("iShares MSCI ACWI UCITS ETF (Acc)"))
+GLOBAL = BenchmarkDef("ACWI", "iShares MSCI ACWI ETF", "USD", "WORLD",
+                      policy=policy_of("iShares MSCI ACWI ETF"))
 
 REGISTRY = {d.id: dataclasses.replace(d, policy=policy_of(d.benchmark_name)) for d in (
-    IndexDef("sp100", "S&P 100", tuple(SP100), "United States", "SXR8.DE",
-             "iShares Core S&P 500 UCITS ETF (Acc)", "EUR", "United States",
+    IndexDef("sp100", "S&P 100", tuple(SP100), "United States", "OEF",
+             "iShares S&P 100 ETF", "USD", "United States",
              alternative="^OEX"),
     IndexDef("dax40", "DAX 40", tuple(DAX40), "Germany", "EXS1.DE",
              "iShares Core DAX UCITS ETF (DE)", "EUR", "Germany", alternative="^GDAXI"),
     IndexDef("ftsemib", "FTSE MIB", tuple(FTSEMIB40), "Italy", "MIBA.MI",
              "iShares FTSE MIB UCITS ETF EUR (Acc)", "EUR", "Italy",
              alternative="FTSEMIB.MI", aliases=("FTSE MIB 40",)),
-    IndexDef("ftse100", "FTSE 100", tuple(FTSE100), "United Kingdom", "SXRW.DE",
-             "iShares Core FTSE 100 UCITS ETF (Acc)", "EUR", "United Kingdom",
+    IndexDef("ftse100", "FTSE 100", tuple(FTSE100), "United Kingdom", "CUKX.L",
+             "iShares Core FTSE 100 UCITS ETF (Acc)", "GBp", "United Kingdom",
              alternative="^FTSE", aliases=("FTSE 100 (top 50)", "FTSE 100 Top 50")),
 )}
 

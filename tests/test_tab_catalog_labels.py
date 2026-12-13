@@ -252,12 +252,12 @@ def test_my_labels_follow_search_filter_and_sort_with_autosave(app, scripted):
     assert "1 instruments in the label editor" in " ".join(c.value for c in app.caption)
 
 
-def test_coverage_starts_at_5_10_years_and_is_independent_of_the_period(app):
+def test_coverage_starts_at_5_years_or_more_and_is_independent_of_the_period(app):
     from test_tab_markowitz import ready
     ready(app, titles=("AAPL", "MSFT"), fx=False)
     period = (app.session_state["mk_start"], app.session_state["mk_end"])
     cov = app.multiselect(key="mk_uni_f_Coverage")
-    assert cov.value == ["5-10 years"]
+    assert cov.value == ["5-10 years", "10-20 years", "20+ years"]
     cov.set_value([]).run()
     assert not app.exception and app.multiselect(key="mk_uni_f_Coverage").value == []
     assert (app.session_state["mk_start"], app.session_state["mk_end"]) == period

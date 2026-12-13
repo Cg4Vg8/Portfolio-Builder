@@ -122,6 +122,10 @@ def set_universe(tickers: list, source: str | None = None, titles=None):
     set_selection("mk_uni", ss["mk_assets"])
 
 
+# default Coverage filter: titles with at least 5 years of history
+MIN_5Y = ("5-10 years", "10-20 years", "20+ years")
+
+
 @ws.consistent_read
 def _universe_table(titles: list) -> pd.DataFrame:
     """The cached titles with their catalog metadata and coverage (metadata only)."""
@@ -199,7 +203,7 @@ def _universe_block(titles: list, start, end, base: str) -> list:
         set_selection("mk_uni", ss.get("mk_assets", []))
     selected = pick(_universe_table(titles), "mk_uni", height=240,
                     filters=("Index", "Country", "Currency", "Sector", "Type", "Coverage",
-                             "Data"), filter_defaults={"Coverage": ["5-10 years"]})
+                             "Data"), filter_defaults={"Coverage": list(MIN_5Y)})
     ss["mk_assets"] = selected
     ss["_mk_uni_synced"] = list(selected)
     w1, w2 = st.columns([2, 1], vertical_alignment="bottom")
@@ -436,7 +440,7 @@ def _capm_block(selected, start, end):
         overrides = {}
         resolution = None
         if mode == "Global":
-            g = st.text_input("Global benchmark ticker (IUSQ.DE = accumulating MSCI ACWI ETF)", value=capm.GLOBAL, key="mk_capm_global").strip().upper()
+            g = st.text_input("Global benchmark ticker (ACWI = iShares MSCI ACWI ETF, USD)", value=capm.GLOBAL, key="mk_capm_global").strip().upper()
         else:
             resolution, overrides, local = _local_benchmarks(selected, local)
         years = st.selectbox("Beta estimation period (years)", [1,3,5,10,20], index=2, key="mk_capm_years")
@@ -494,8 +498,8 @@ def _local_benchmarks(selected, local):
     import indices
     ss = st.session_state
     st.caption("Each asset uses the benchmark of its index group; an asset that is "
-               "itself a configured benchmark uses itself (beta = 1). The S&P 100 group "
-               "uses an accumulating S&P 500 proxy (SXR8.DE).")
+               "itself a configured benchmark uses itself (beta = 1). Benchmarks trade on "
+               "the home market of their index, in local currency (S&P 100: OEF).")
     groups = {t: [gid for gid, _ in index_groups.groups_of(t)] for t in selected}
     used = {gid for ids in groups.values() for gid in ids}
     shipped = [d for d in indices.REGISTRY.values() if d.id in used]

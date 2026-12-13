@@ -30,6 +30,14 @@ LEGACY_LOCAL_KEYS = {f'mk_capm_local_{i}': local_key(g)
                      for i, g in enumerate(('sp100', 'dax40', 'ftsemib', 'ftse100'))}
 
 
+# Benchmarks shipped by earlier versions (EUR listings on Xetra) -> the home
+# market listings in local currency. Only the old DEFAULTS are replaced: a
+# benchmark the user typed stays as it is.
+LEGACY_BENCHMARKS = {'mk_capm_global': ('IUSQ.DE', 'ACWI'),
+                     local_key('sp100'): ('SXR8.DE', 'OEF'),
+                     local_key('ftse100'): ('SXRW.DE', 'CUKX.L')}
+
+
 def migrate_settings(s):
     """Rename legacy positional CAPM keys in place (a new key already present
     wins); returns `s`. Used by saved portfolios, backups and the session."""
@@ -41,6 +49,9 @@ def migrate_settings(s):
             if old in s:
                 v = s.pop(old)
                 s.setdefault(new, v)
+        for k, (old, new) in LEGACY_BENCHMARKS.items():
+            if s.get(k) == old:
+                s[k] = new
     return s
 
 

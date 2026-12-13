@@ -29,12 +29,12 @@ def resolve(tickers, overrides=None, groups=None, custom=NO_CUSTOM, local=None):
 
 # --- resolver -----------------------------------------------------------------------------
 def test_configured_benchmarks_are_their_own_benchmark():
-    r = resolve(["MIBA.MI", "ENI.MI", "IUSQ.DE", "SXR8.DE", "AAPL"])
+    r = resolve(["MIBA.MI", "ENI.MI", "ACWI", "OEF", "AAPL"])
     assert r.ok
-    assert r.mapping == {"MIBA.MI": "MIBA.MI", "ENI.MI": "MIBA.MI", "IUSQ.DE": "IUSQ.DE",
-                         "SXR8.DE": "SXR8.DE", "AAPL": "SXR8.DE"}
-    assert r.source == {"MIBA.MI": "self", "ENI.MI": "index", "IUSQ.DE": "self",
-                        "SXR8.DE": "self", "AAPL": "index"}
+    assert r.mapping == {"MIBA.MI": "MIBA.MI", "ENI.MI": "MIBA.MI", "ACWI": "ACWI",
+                         "OEF": "OEF", "AAPL": "OEF"}
+    assert r.source == {"MIBA.MI": "self", "ENI.MI": "index", "ACWI": "self",
+                        "OEF": "self", "AAPL": "index"}
 
 
 def test_the_mib_benchmark_alone_needs_no_manual_input():
@@ -79,8 +79,8 @@ def test_groups_with_one_benchmark_conflicts_and_missing_benchmarks():
 
 
 def test_global_mode_maps_everything_to_the_global_benchmark():
-    r = capm.resolve_benchmarks(["MIBA.MI", "X"], "Global", "IUSQ.DE", cfg.LOCAL, custom={})
-    assert r.mapping == {"MIBA.MI": "IUSQ.DE", "X": "IUSQ.DE"} and r.ok
+    r = capm.resolve_benchmarks(["MIBA.MI", "X"], "Global", "ACWI", cfg.LOCAL, custom={})
+    assert r.mapping == {"MIBA.MI": "ACWI", "X": "ACWI"} and r.ok
 
 
 def test_self_benchmark_beta_is_one():
@@ -95,10 +95,10 @@ def test_self_benchmark_beta_is_one():
 def test_registry_derives_every_public_table():
     assert list(indices.REGISTRY) == ["sp100", "dax40", "ftsemib", "ftse100"]
     assert indices.INDICES == {d.name: list(d.constituents) for d in indices.REGISTRY.values()}
-    assert indices.LOCAL_BENCHMARKS == {"S&P 100": "SXR8.DE", "DAX 40": "EXS1.DE",
-                                        "FTSE MIB": "MIBA.MI", "FTSE 100": "SXRW.DE"}
+    assert indices.LOCAL_BENCHMARKS == {"S&P 100": "OEF", "DAX 40": "EXS1.DE",
+                                        "FTSE MIB": "MIBA.MI", "FTSE 100": "CUKX.L"}
     assert indices.LOCAL_BY_ID["ftsemib"] == "MIBA.MI"
-    assert set(indices.BENCHMARK_MARKETS) == {"IUSQ.DE", *indices.LOCAL_BENCHMARKS.values()}
+    assert set(indices.BENCHMARK_MARKETS) == {"ACWI", *indices.LOCAL_BENCHMARKS.values()}
     assert len(indices.core_tickers()) == 13
     assert indices.id_of("FTSE MIB 40") == indices.id_of("FTSE MIB") == "ftsemib"
     assert indices.id_of("FTSE 100 (top 50)") == "ftse100" and indices.id_of("Nope") is None

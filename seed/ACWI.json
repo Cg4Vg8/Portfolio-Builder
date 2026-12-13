@@ -1,0 +1,44 @@
+{
+ "currency": "USD",
+ "exchange": "NGM",
+ "schema": 3,
+ "last_checked": "2026-12-13 16:19:53",
+ "last_full_download": "2026-11-29 14:19:29",
+ "full_download_reason": "new ticker",
+ "rows": 4708,
+ "from": "2008-03-28",
+ "to": "2026-12-11",
+ "last_close": 146.69000244140625,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "info": {
+  "name": "iShares MSCI ACWI ETF",
+  "type": "ETF",
+  "currency": "USD",
+  "exchange": "NGM",
+  "country": "WORLD"
+ },
+ "cap_checked": "2026-12-13",
+ "fund_assets": {
+  "assets": 32596559872.0,
+  "currency": "USD",
+  "date": "2026-12-13",
+  "source": "Yahoo Finance total assets"
+ },
+ "digest": "342748ccdfa9e452",
+ "saved": "2026-12-13T15:19:53.914877Z",
+ "market_cap": {
+  "value": 32596559872.0,
+  "currency": "USD",
+  "date": "2026-12-11",
+  "basis": "Fund size 2026-12-13 (Yahoo Finance total assets)",
+  "v": 2
+ }
+}

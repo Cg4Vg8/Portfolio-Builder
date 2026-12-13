@@ -657,13 +657,13 @@ def test_saved_limits_are_restored_and_kept_across_tabs(app, private_space):
 
 
 @pytest.mark.parametrize(("method", "mapping"), [
-    ("Index model (global)", {"AAPL": "IUSQ.DE", "ENI.MI": "IUSQ.DE"}),
-    ("Index model (local)", {"AAPL": "SXR8.DE", "ENI.MI": "MIBA.MI"}),
+    ("Index model (global)", {"AAPL": "ACWI", "ENI.MI": "ACWI"}),
+    ("Index model (local)", {"AAPL": "OEF", "ENI.MI": "MIBA.MI"}),
 ])
 def test_index_model_frontier_and_out_of_sample(app, yahoo, method, mapping):
     import cache_store as cs
 
-    for benchmark, source in [("SXR8.DE", "ACWI"), ("MIBA.MI", "MSFT")]:
+    for benchmark, source in [("OEF", "ACWI"), ("MIBA.MI", "MSFT")]:
         yahoo.data[benchmark] = yahoo.data[source].copy()
     for benchmark in set(mapping.values()):
         cs.get_data(benchmark, extras=True)
@@ -676,9 +676,9 @@ def test_index_model_frontier_and_out_of_sample(app, yahoo, method, mapping):
     assert result["frontier"].ok_points
     est = result["estimates"]
     assert est.method == method and est.index_map == mapping
-    prices = result["panel"].prices.copy()
-    for benchmark in set(mapping.values()):
-        prices[benchmark] = yahoo.data[benchmark]["Adj Close"]
+    import frontier as fr
+    indices = sorted(set(mapping.values()))                # in the analysis currency
+    prices = result["panel"].prices.join(fr.index_prices(result["panel"], indices))
     returns = prices.dropna().pct_change().dropna()
     expected = {asset: returns[asset].cov(returns[index]) / returns[index].var()
                 for asset, index in mapping.items()}
@@ -695,4 +695,4 @@ def test_index_model_missing_benchmark_explained(app):
     calculate(app)
     assert "mk_frontier" not in app.session_state
     assert any("Index history unavailable" in e.value and "cache" in e.value for e in app.error)
-    assert any("IUSQ.DE" in m.value for m in app.markdown)
+    assert any("ACWI" in m.value for m in app.markdown)

@@ -297,14 +297,14 @@ def test_index_model_covariance_and_view_tables(bl_app):
     index model regresses every title on MSCI ACWI. Absolute views have no
     comparison column."""
     import covariance as cv
-    cs.get_data("IUSQ.DE", extras=True)
+    cs.get_data("ACWI", extras=True)
     at = bl_app
     at.selectbox(key="bl_cov_estimator").set_value(cv.INDEX_GLOBAL).run()
     assert not at.exception, at.exception
     _prior(at)
     est = at.session_state["bl_prior"]["estimates"]
     assert est.method == cv.INDEX_GLOBAL and set(est.betas) == set(TITLES)
-    assert set(est.index_map.values()) == {"IUSQ.DE"}
+    assert set(est.index_map.values()) == {"ACWI"}
     assert any("Index model betas" in c.value for c in at.caption)
     text = [m.value for m in at.markdown]
     assert any(t.startswith("**Absolute views**") for t in text)

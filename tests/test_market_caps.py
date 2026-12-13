@@ -196,23 +196,23 @@ def test_etf_capitalization_is_the_fund_size_moved_with_the_price(yahoo, monkeyp
     import tab_black_litterman as tb
     monkeypatch.setattr(cs, "fetch_info", lambda t: {"currency": "EUR", "type": "ETF",
                                                      "name": "Test ETF EUR (Acc)"})
-    monkeypatch.setattr(shares, "_shipped_funds", lambda: {"IUSQ.DE": FUND})
-    cs.get_data("IUSQ.DE")
-    meta = cs._read_meta_ro("IUSQ.DE")
-    close = cs.load_column("IUSQ.DE", "Close")
+    monkeypatch.setattr(shares, "_shipped_funds", lambda: {"EXS1.DE": FUND})
+    cs.get_data("EXS1.DE")
+    meta = cs._read_meta_ro("EXS1.DE")
+    close = cs.load_column("EXS1.DE", "Close")
     ref = float(close[close.index <= "2026-06-30"].iloc[-1])
     assert meta["market_cap"]["value"] == pytest.approx(8.0e9 * meta["last_close"] / ref)
     assert meta["market_cap"]["currency"] == "EUR"
     # the Cache may move a later size back with the prices (intentional)...
     c = float(close[close.index <= "2026-03-31"].iloc[-1])
-    cap, why = shares.cap_at("IUSQ.DE", "2026-03-31", close, meta, "EUR")
+    cap, why = shares.cap_at("EXS1.DE", "2026-03-31", close, meta, "EUR")
     assert why is None and cap["value"] == pytest.approx(8.0e9 * c / ref)
     assert "flows ignored" in cap["basis"]
-    assert shares.cap_at("IUSQ.DE", "2024-06-28", close, meta, "EUR")[0] is None  # over a year
+    assert shares.cap_at("EXS1.DE", "2024-06-28", close, meta, "EUR")[0] is None  # over a year
     # ...Black-Litterman uses only what was known at the end date
-    row, why = tb._cap_from_cache("IUSQ.DE", dt.date(2026, 3, 31))
+    row, why = tb._cap_from_cache("EXS1.DE", dt.date(2026, 3, 31))
     assert row is None and "after 2026-03-31" in why
-    row, why = tb._cap_from_cache("IUSQ.DE", dt.date(2026, 9, 30))
+    row, why = tb._cap_from_cache("EXS1.DE", dt.date(2026, 9, 30))
     c = float(close[close.index <= "2026-09-30"].iloc[-1])
     assert why is None and row["Amount"] == pytest.approx(8.0e9 * c / ref)
 
@@ -300,21 +300,21 @@ def test_the_capitalization_appears_once_the_fx_series_is_stored(yahoo, monkeypa
     import tab_black_litterman as tb
     monkeypatch.setattr(cs, "fetch_info", lambda t: {"currency": "EUR", "type": "ETF",
                                                      "name": "Test ETF GBP (Acc)"})
-    day = cs.expected_last_session("IUSQ.DE")
-    monkeypatch.setattr(shares, "_shipped_funds", lambda: {"IUSQ.DE": {
+    day = cs.expected_last_session("EXS1.DE")
+    monkeypatch.setattr(shares, "_shipped_funds", lambda: {"EXS1.DE": {
         "assets": 5.0e9, "currency": "GBP", "date": str(day.date() - dt.timedelta(days=30))}})
-    cs.get_data("IUSQ.DE")
-    assert cs._read_meta_ro("IUSQ.DE")["market_cap"] is None             # no GBP/EUR yet
-    assert np.isnan(cs.cache_overview().set_index("Ticker").loc["IUSQ.DE", "Market cap (bn)"])
-    row, why = tb._cap_from_cache("IUSQ.DE", day.date())
+    cs.get_data("EXS1.DE")
+    assert cs._read_meta_ro("EXS1.DE")["market_cap"] is None             # no GBP/EUR yet
+    assert np.isnan(cs.cache_overview().set_index("Ticker").loc["EXS1.DE", "Market cap (bn)"])
+    row, why = tb._cap_from_cache("EXS1.DE", day.date())
     assert row is None and "EUR→GBP" in why
-    assert tb._cache_caps(["IUSQ.DE"], day.date(), "EUR")[0]["Amount"] is None
+    assert tb._cache_caps(["EXS1.DE"], day.date(), "EUR")[0]["Amount"] is None
     from conftest import make_history
     yahoo.data["GBPEUR=X"] = make_history("2024-01-02", day, base=1.17)
     cs.get_data("GBPEUR=X")
-    row, why = tb._cap_from_cache("IUSQ.DE", day.date())
+    row, why = tb._cap_from_cache("EXS1.DE", day.date())
     assert why is None and row["Currency"] == "GBP" and row["Amount"] > 0
-    assert cs.cache_overview().set_index("Ticker").loc["IUSQ.DE", "Market cap (bn)"] > 0
+    assert cs.cache_overview().set_index("Ticker").loc["EXS1.DE", "Market cap (bn)"] > 0
 
 
 def test_a_weekend_valuation_uses_a_size_known_then_and_fridays_close():

@@ -71,8 +71,8 @@ def test_invalid_pairs(case):
 
 
 def test_benchmark_mapping():
-    assert capm.benchmark_map(['AAPL','ENI.MI'],'Global',cfg.GLOBAL,cfg.LOCAL)=={'AAPL':'IUSQ.DE','ENI.MI':'IUSQ.DE'}
-    assert capm.benchmark_map(['AAPL','SAP.DE','ENI.MI','VOD.L'],'Local',cfg.GLOBAL,cfg.LOCAL)==dict(zip(['AAPL','SAP.DE','ENI.MI','VOD.L'],['SXR8.DE','EXS1.DE','MIBA.MI','SXRW.DE']))
+    assert capm.benchmark_map(['AAPL','ENI.MI'],'Global',cfg.GLOBAL,cfg.LOCAL)=={'AAPL':'ACWI','ENI.MI':'ACWI'}
+    assert capm.benchmark_map(['AAPL','SAP.DE','ENI.MI','VOD.L'],'Local',cfg.GLOBAL,cfg.LOCAL)==dict(zip(['AAPL','SAP.DE','ENI.MI','VOD.L'],['OEF','EXS1.DE','MIBA.MI','CUKX.L']))
     with pytest.raises(ValueError,match='explicitly'): capm.benchmark_map(['CUSTOM'],'Local',cfg.GLOBAL,cfg.LOCAL)
     assert capm.benchmark_map(['CUSTOM'],'Local',cfg.GLOBAL,cfg.LOCAL,{'CUSTOM':'M'})=={'CUSTOM':'M'}
 
@@ -152,9 +152,9 @@ def test_catalog_count_and_global_core_configuration():
     assert len(indices.FTSE100)==len(set(indices.FTSE100))==100
     assert len(indices.catalog_tickers())==294
     assert set(catalog.load().Ticker)==set(indices.catalog_tickers())
-    assert len(indices.core_tickers())==13 and cs.is_core('IUSQ.DE')
-    assert 'IUSQ.DE' in market_update.tickers_to_update(personal=False)
-    for old in ('ACWI', 'OEF', 'IMIB.MI', 'ISF.L'):     # earlier benchmarks: not shipped
+    assert len(indices.core_tickers())==13 and cs.is_core('ACWI')
+    assert 'ACWI' in market_update.tickers_to_update(personal=False)
+    for old in ('IUSQ.DE', 'SXR8.DE', 'SXRW.DE', 'IMIB.MI', 'ISF.L'):   # earlier benchmarks
         assert not cs.is_core(old) and old not in set(catalog.load().Ticker)
         assert old not in market_update.tickers_to_update(personal=False)
     assert set(cfg.LOCAL.values()) <= set(market_update.tickers_to_update(personal=False))
@@ -167,3 +167,15 @@ def test_weekly_source_cannot_supply_daily_historical_erp(monkeypatch):
     with pytest.raises(fr.DataError, match='Invalid benchmark history'):
         capm.estimate_cached(['A', 'B'], p.index[-1], 'USD', .03, pd.Series({'A': 0., 'B': 0.}),
                              settings(premium_mode='Historical'))
+
+
+def test_saved_default_benchmarks_of_earlier_versions_load_as_local_currency_listings():
+    s = {'mk_capm_global': 'IUSQ.DE', 'mk_capm_local_0': 'SXR8.DE',      # positional, legacy
+         cfg.local_key('ftse100'): 'SXRW.DE', cfg.local_key('dax40'): 'EXS1.DE'}
+    cfg.validate_settings(s, lambda t: True)
+    assert s['mk_capm_global'] == 'ACWI'
+    assert s[cfg.local_key('sp100')] == 'OEF' and s[cfg.local_key('ftse100')] == 'CUKX.L'
+    assert s[cfg.local_key('dax40')] == 'EXS1.DE'
+    typed = {'mk_capm_global': 'VWCE.DE'}                     # a user's own choice stays
+    cfg.validate_settings(typed, lambda t: True)
+    assert typed['mk_capm_global'] == 'VWCE.DE'

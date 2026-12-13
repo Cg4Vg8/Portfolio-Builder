@@ -115,7 +115,7 @@ def _factor_panel(T=600, seed=5):
     beta = {'SAP.DE': .9, 'ALV.DE': 1.1, 'ENI.MI': 1.3}
     R = pd.DataFrame({t: b * (loc if t.endswith('.DE') else g) + rng.normal(0, .009, T)
                       for t, b in beta.items()}, index=idx[1:])
-    M = pd.DataFrame({'IUSQ.DE': g, 'EXS1.DE': loc}, index=idx[1:])
+    M = pd.DataFrame({'ACWI': g, 'EXS1.DE': loc}, index=idx[1:])
     prices = 100 * pd.concat([pd.DataFrame(0., index=idx[:1], columns=R.columns), R]).add(1).cumprod()
     iprices = 100 * pd.concat([pd.DataFrame(0., index=idx[:1], columns=M.columns), M]).add(1).cumprod()
     panel = fr.Panel(prices=prices, R=prices.pct_change().dropna(), base='EUR',
@@ -128,9 +128,9 @@ def test_global_index_model_is_benninga_sim(monkeypatch):
     import covariance as cv
     panel, iprices = _factor_panel()
     monkeypatch.setattr(fr, 'index_prices', lambda p, b, adj_only=True: iprices[b])
-    mapping = {t: 'IUSQ.DE' for t in panel.titles}
+    mapping = {t: 'ACWI' for t in panel.titles}
     est = fr.estimate_panel(panel, 'Daily', cv.INDEX_GLOBAL, mapping)
-    R, m = panel.R, iprices['IUSQ.DE'].pct_change().dropna()
+    R, m = panel.R, iprices['ACWI'].pct_change().dropna()
     b = np.array([np.cov(R[t], m)[0, 1] / m.var() for t in panel.titles])
     exp = np.outer(b, b) * m.var() * 252
     np.fill_diagonal(exp, R.var().to_numpy() * 252)
@@ -143,12 +143,12 @@ def test_local_index_model_links_markets_through_their_indices(monkeypatch):
     import covariance as cv
     panel, iprices = _factor_panel()
     monkeypatch.setattr(fr, 'index_prices', lambda p, b, adj_only=True: iprices[b])
-    mapping = {'SAP.DE': 'EXS1.DE', 'ALV.DE': 'EXS1.DE', 'ENI.MI': 'IUSQ.DE'}
+    mapping = {'SAP.DE': 'EXS1.DE', 'ALV.DE': 'EXS1.DE', 'ENI.MI': 'ACWI'}
     est = fr.estimate_panel(panel, 'Daily', cv.INDEX_LOCAL, mapping)
     M = iprices.pct_change().dropna()
     bs, be = est.betas['SAP.DE'], est.betas['ENI.MI']
     assert est.sigma.loc['SAP.DE', 'ENI.MI'] == pytest.approx(
-        bs * be * M.cov().loc['EXS1.DE', 'IUSQ.DE'] * 252, rel=1e-10)
+        bs * be * M.cov().loc['EXS1.DE', 'ACWI'] * 252, rel=1e-10)
     assert est.betas['ALV.DE'] == pytest.approx(1.1, abs=.1)
     assert np.linalg.eigvalsh(est.sigma.to_numpy()).min() > 0
     np.testing.assert_allclose(np.diag(est.sigma), panel.R.var() * 252, rtol=1e-10)
@@ -161,9 +161,9 @@ def test_index_model_needs_index_prices_on_the_title_dates(monkeypatch):
     sparse.iloc[::3] = np.nan                                 # a third of the dates missing
     monkeypatch.setattr(fr, 'index_prices', lambda p, b, adj_only=True: sparse[b])
     with pytest.raises(fr.DataError):
-        fr.estimate_panel(panel, 'Daily', cv.INDEX_GLOBAL, {t: 'IUSQ.DE' for t in panel.titles})
+        fr.estimate_panel(panel, 'Daily', cv.INDEX_GLOBAL, {t: 'ACWI' for t in panel.titles})
     with pytest.raises(ValueError):
-        fr.estimate_panel(panel, 'Daily', cv.INDEX_GLOBAL, {'SAP.DE': 'IUSQ.DE'})
+        fr.estimate_panel(panel, 'Daily', cv.INDEX_GLOBAL, {'SAP.DE': 'ACWI'})
 
 
 def test_index_map_global_and_local_fallback():

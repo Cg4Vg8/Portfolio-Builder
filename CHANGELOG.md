@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-13 (b) — Benchmark ETFs in local currency
+
+- Every default benchmark trades on the home market of its index, in local
+  currency, and closes with its stocks: ACWI (MSCI ACWI, USD, the index
+  currency; global), OEF (S&P 100 itself, USD; no longer an S&P 500 proxy),
+  EXS1.DE (DAX, EUR), MIBA.MI (FTSE MIB, EUR), CUKX.L (FTSE 100, GBp). All have
+  at least five years of history (5.7 to 26). seed/ and the catalog ship them;
+  IUSQ.DE, SXR8.DE and SXRW.DE are no longer shipped (usable as custom
+  benchmarks with *Fetch benchmark histories*). Fund sizes from Yahoo: no manual
+  values needed.
+- Saved settings and backups with the previous defaults load with the new
+  ones; a benchmark typed by the user is kept.
+- Markowitz: the Coverage filter starts with every title that has at least 5
+  years of history (5-10, 10-20 and 20+ years), so the benchmarks are listed.
+
 ## 2026-12-13 — Index-model covariance, one Ledoit–Wolf, clearer views, file names
 
 - **Index model** covariance (Sharpe; Benninga & Mofkadi, *Financial Modeling*,

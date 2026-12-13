@@ -49,7 +49,7 @@ uncorrelated across titles, so
 
 with β_i the OLS slope of the title on the index (the book's SIM_VarCov).
 
-* Global: every title on one index, MSCI ACWI (IUSQ.DE by default).
+* Global: every title on one index, MSCI ACWI (ACWI by default, USD).
 * Local: each title on the index of its own market — the benchmark of its
   index group, resolved exactly as the local CAPM does (S&P 500 proxy for the
   S&P 100, DAX, FTSE MIB, FTSE 100, or your groups' benchmarks). A title

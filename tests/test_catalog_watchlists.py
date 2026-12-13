@@ -217,7 +217,7 @@ def test_markowitz_universe_sources_and_save(app, yahoo, wdir):
     app.button(key="btn_mk_uni_clear").click().run()
     app.multiselect(key="mk_uni_f_Index").set_value(["S&P 100"]).run()   # filter only:
     assert app.session_state["mk_assets"] == []                          # nothing selected
-    assert app.multiselect(key="mk_uni_f_Coverage").value == ["5-10 years"]
+    assert app.multiselect(key="mk_uni_f_Coverage").value == ["5-10 years", "10-20 years", "20+ years"]
     app.multiselect(key="mk_uni_f_Coverage").set_value([]).run()
     app.button(key="btn_mk_uni_all").click().run()                       # explicit
     assert app.session_state["mk_assets"] == ["AAPL", "MSFT"]

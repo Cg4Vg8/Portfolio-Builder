@@ -1,0 +1,42 @@
+{
+ "info": {
+  "name": "iShares S&P 100 ETF",
+  "type": "ETF",
+  "currency": "USD",
+  "exchange": "PCX",
+  "country": "United States"
+ },
+ "cap_checked": "2026-12-13",
+ "fund_assets": {
+  "assets": 19360806912.0,
+  "currency": "USD",
+  "date": "2026-12-13",
+  "source": "Yahoo Finance total assets"
+ },
+ "schema": 3,
+ "last_checked": "2026-12-13 16:19:55",
+ "last_full_download": "2026-12-13 16:19:55",
+ "full_download_reason": "new ticker",
+ "rows": 6569,
+ "from": "2000-10-27",
+ "to": "2026-12-11",
+ "last_close": 344.4200134277344,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "5f97cb14344acc42",
+ "saved": "2026-12-13T15:19:55.658059Z",
+ "market_cap": {
+  "value": 19360806912.0,
+  "currency": "USD",
+  "date": "2026-12-11",
+  "basis": "Fund size 2026-12-13 (Yahoo Finance total assets)",
+  "v": 2
+ }
+}

@@ -27,12 +27,7 @@ MAX_AGE_DAYS = 7
 # Yahoo has no total assets for these share classes (nor for their other
 # listings): fund size of the whole fund from justETF (as-of date not shown;
 # retrieved on the date given). Used only while Yahoo has none.
-MANUAL = {
-    "IUSQ.DE": {"assets": 32_041e6, "currency": "EUR", "date": "2026-12-12",
-                "source": "justETF fund size, IE00B6R52259"},
-    "SXR8.DE": {"assets": 138_455e6, "currency": "EUR", "date": "2026-12-12",
-                "source": "justETF fund size, IE00B5BMR087"},
-}
+MANUAL = {}          # every shipped benchmark ETF has a Yahoo total assets
 
 
 def _section(name, recs) -> str:

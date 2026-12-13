@@ -21,11 +21,14 @@ CAPM=10.2%, hybrid=12.1%. Alpha endpoints recover the corresponding estimates.
 
 ## Benchmarks and estimation
 
-- Global (default): IUSQ.DE, accumulating iShares MSCI ACWI UCITS ETF, an investable proxy, not the
+- Global (default): ACWI, iShares MSCI ACWI ETF (Nasdaq, USD, the index currency), an investable proxy, not the
   official MSCI index level. Shared default with Black-Litterman. The ETF can
   have fees, tracking error and trading-hours differences; it remains an ETF
   and is not automatically included in any user portfolio.
-- Local: SXR8.DE (S&P 500 proxy for the S&P 100 group), EXS1.DE (DAX), MIBA.MI (FTSE MIB), SXRW.DE (FTSE 100).
+- Local, each on the home market of its index and in local currency: OEF (S&P 100, USD),
+  EXS1.DE (DAX, EUR), MIBA.MI (FTSE MIB, EUR), CUKX.L (FTSE 100, GBp). A benchmark that
+  closes with its stocks pairs synchronous daily returns. Saved settings with the
+  defaults of earlier versions (IUSQ.DE, SXR8.DE, SXRW.DE) load with these.
   Editable per market group (settings key `mk_capm_local_<id>`, stable ids
   `sp100`, `dax40`, `ftsemib`, `ftse100`; the positional keys of earlier versions
   are migrated in saved portfolios, backups and the session). One resolver

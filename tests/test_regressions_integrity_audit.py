@@ -155,19 +155,19 @@ def test_core_import_migration_moves_my_index_memberships_too():
 
     import index_groups as ig
     import workspace as ws
-    gid = ig.save_group("World ETFs", "IUSQ.DE")           # before the legacy file exists
+    gid = ig.save_group("World ETFs", "EXS1.DE")           # before the legacy file exists
     df = make_history("2020-01-01", "2024-12-31", base=77.0)
     cs.save_imported("LEGACY", df)
-    for src, dst in zip(cs._private_paths("LEGACY"), cs._private_paths("IUSQ.DE"),
+    for src, dst in zip(cs._private_paths("LEGACY"), cs._private_paths("EXS1.DE"),
                         strict=True):
         os.replace(src, dst)
     cs._LAYER_MEMO.clear()
-    ig.set_members("IUSQ.DE", [gid])
-    ws.set_labels("IUSQ.DE", {"name": "IUSQ.DE"})          # a label equal to the symbol
-    assert cs.migrate_core_imports() == {"IUSQ.DE": "IUSQ.DE-CSV"}
-    assert ws.load()["members"] == {"IUSQ.DE-CSV": [gid]}
-    assert ws.labels("IUSQ.DE-CSV") == {"name": "IUSQ.DE"}  # free text untouched
-    assert ig.custom_groups()[gid]["benchmark"] == "IUSQ.DE"   # the public core ETF
+    ig.set_members("EXS1.DE", [gid])
+    ws.set_labels("EXS1.DE", {"name": "EXS1.DE"})          # a label equal to the symbol
+    assert cs.migrate_core_imports() == {"EXS1.DE": "EXS1.DE-CSV"}
+    assert ws.load()["members"] == {"EXS1.DE-CSV": [gid]}
+    assert ws.labels("EXS1.DE-CSV") == {"name": "EXS1.DE"}  # free text untouched
+    assert ig.custom_groups()[gid]["benchmark"] == "EXS1.DE"   # the public core ETF
 
 
 # --- workspace ownership in worker threads ------------------------------------------------

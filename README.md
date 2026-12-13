@@ -20,8 +20,8 @@ Live app: https://portfolio-builder-v1-0-0.streamlit.app
   SONIA or custom); weight limits and short selling (Clarabel QP); VaR / CVaR;
   amounts and whole shares in the analysis currency (EUR, USD, GBP, …).
 - **Expected returns** — historical arithmetic mean (default), **CAPM**
-  (`r_f + β·ERP`, global IUSQ.DE or local ETF benchmarks on Adjusted Close: SXR8.DE, EXS1.DE, MIBA.MI,
-  SXRW.DE, all five shipped with the app; weekly beta and historical ERP by default)
+  (`r_f + β·ERP`, global ACWI or local ETF benchmarks in local currency on Adjusted Close: OEF, EXS1.DE, MIBA.MI,
+  CUKX.L, all five shipped with the app; weekly beta and historical ERP by default)
   or **Hybrid Historical–CAPM**; beta diagnostics, optional comparison. In
   Local mode a configured benchmark held as an asset (e.g. MIBA.MI) is its own
   benchmark (beta = 1), and a compact table shows every asset's benchmark and
@@ -44,7 +44,7 @@ Live app: https://portfolio-builder-v1-0-0.streamlit.app
 
 `seed/` ships 13 read-only core series: 5 exchange rates (EURUSD, GBPUSD,
 GBPEUR, GBPCHF, GBPJPY), 3 risk-free rates (€STR, ^IRX, SONIA) and five ETF benchmarks
-(IUSQ.DE, SXR8.DE, EXS1.DE, MIBA.MI and SXRW.DE). Everything else is downloaded when you ask for it.
+(ACWI, OEF, EXS1.DE, MIBA.MI and CUKX.L). Everything else is downloaded when you ask for it.
 
 ## Run locally
 
