@@ -1,39 +1,30 @@
 {
-  "started": "2026-12-08T18:29:51+01:00",
-  "finished": "2026-12-08T18:29:53+01:00",
-  "duration_s": 1.5,
+  "started": "2026-12-13T07:29:43+01:00",
+  "finished": "2026-12-13T07:29:46+01:00",
+  "duration_s": 2.9,
   "status": "ok",
   "updated": [
+    "EURUSD=X",
+    "GBPUSD=X",
+    "GBPEUR=X",
+    "GBPCHF=X",
+    "GBPJPY=X",
     "ESTR",
+    "^IRX",
+    "SONIA",
     "IUSQ.DE",
     "SXR8.DE",
     "EXS1.DE",
     "MIBA.MI",
     "SXRW.DE"
   ],
-  "up_to_date": [
-    "EURUSD=X",
-    "GBPUSD=X",
-    "GBPEUR=X",
-    "GBPCHF=X",
-    "GBPJPY=X",
-    "^IRX",
-    "SONIA"
-  ],
+  "up_to_date": [],
   "market_closed": [],
   "awaiting": [],
   "stale": [],
   "failed": {},
-  "unchanged": [
-    "EURUSD=X",
-    "GBPUSD=X",
-    "GBPEUR=X",
-    "GBPCHF=X",
-    "GBPJPY=X",
-    "^IRX",
-    "SONIA"
-  ],
-  "next_scheduled": "2026-12-08T22:45+01:00",
-  "last_success": "2026-12-08T18:29:53+01:00",
-  "last_attempt": "2026-12-08T18:29:53+01:00"
+  "unchanged": [],
+  "next_scheduled": "2026-12-13T18:15+01:00",
+  "last_success": "2026-12-13T07:29:46+01:00",
+  "last_attempt": "2026-12-13T07:29:46+01:00"
 }

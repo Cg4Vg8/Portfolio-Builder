@@ -7,13 +7,13 @@
   "country": "United Kingdom"
  },
  "schema": 3,
- "last_checked": "2026-12-08 17:29:53",
+ "last_checked": "2026-12-13 06:29:45",
  "last_full_download": "2026-12-07 21:22:41",
  "full_download_reason": "new ticker",
- "rows": 4079,
+ "rows": 4082,
  "from": "2010-03-16",
- "to": "2026-12-08",
- "last_close": 271.5,
+ "to": "2026-12-11",
+ "last_close": 268.1499938964844,
  "columns": [
   "Open",
   "High",
@@ -23,6 +23,13 @@
   "Volume",
   "Dividends"
  ],
- "digest": "21b69aa870815aa9",
- "saved": "2026-12-08T17:29:53.394448Z"
+ "digest": "d7e8ee51a32d0786",
+ "saved": "2026-12-13T06:29:45.790356Z",
+ "market_cap": {
+  "value": 3414920448.0,
+  "currency": "GBP",
+  "date": "2026-12-11",
+  "basis": "Fund size 2026-12-12 (Yahoo Finance total assets)",
+  "v": 2
+ }
 }
