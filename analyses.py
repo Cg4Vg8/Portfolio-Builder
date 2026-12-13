@@ -218,8 +218,8 @@ def validate(p) -> dict:
                                                  for t in assets)):
             raise ValueError(f"'{name}': invalid list of selected assets")
     if p.get("optimization_model") == "Black-Litterman" or p.get("kind") == "black_litterman":
-        import bl_settings
-        bl_settings.validate_settings(s, cs.is_valid_ticker)
+        import black_litterman_settings
+        black_litterman_settings.validate_settings(s, cs.is_valid_ticker)
         params = s.get("bl_objective_parameters")
         if params is not None and p.get("objective") != params["objective"]:
             raise ValueError("Black-Litterman: inconsistent saved objective.")

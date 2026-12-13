@@ -14,7 +14,7 @@ import numpy as np
 
 import black_litterman as bl
 import fx
-from capm_settings import COV_ESTIMATORS, COV_FREQUENCIES
+from capm_settings import COV_ESTIMATORS, COV_FREQUENCIES, LEGACY_COV
 
 METHODS = ['Textbook — Benninga–Mofkadi', 'Bayesian — individual confidence']
 BAYESIAN = 'Bayesian — view uncertainty'
@@ -132,7 +132,7 @@ def validate_settings(s, is_ticker):
              and len(set(assets)) == len(assets), 'selected assets')
     n = len(assets)
     choices = {'bl_model': MODEL_OPTIONS, 'bl_reference': REFS, 'bl_calibration': CAL,
-               'bl_base': fx.BASE_CURRENCIES}
+               'bl_base': fx.BASE_CURRENCIES, 'bl_covariance_estimator': COV_ESTIMATORS}
     for k, options in choices.items():
         if k in s:
             _choice(s[k], options, k)
@@ -251,6 +251,8 @@ def validate_settings(s, is_ticker):
                 _require(np.any(p) or views['confidence'][j]==0,'zero-exposure view')
     inputs = s.get('bl_inputs', {})
     _require(isinstance(inputs, dict), 'form inputs')
+    if inputs.get('bl_cov_estimator') in LEGACY_COV:       # Ledoit–Wolf targets no longer offered
+        inputs['bl_cov_estimator'] = LEGACY_COV[inputs['bl_cov_estimator']]
     options = {'bl_base': fx.BASE_CURRENCIES, 'bl_method': MODEL_OPTIONS, 'bl_ref': REFS,
                'bl_cal': CAL, 'bl_opinion_type': OPINION_TYPES, 'bl_cov': COVARIANCES,
                'bl_objective': OBJECTIVES, 'bl_cov_estimator': COV_ESTIMATORS,

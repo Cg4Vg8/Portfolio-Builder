@@ -2,7 +2,7 @@
 Portfolio Optimizer — Streamlit entry point.
 
 Only configuration, navigation and dispatch live here: each tab is a module
-(tab_download = Catalog, tab_cache, tab_watchlists, optimizer_tab, tab_saved,
+(tab_download = Catalog, tab_cache, tab_watchlists, tab_markowitz, tab_saved,
 tab_readme), imported and
 run only while its tab is open. Opening the app reads nothing from the
 network.
@@ -143,8 +143,8 @@ elif tabs[2].open:
         tab_watchlists.render(MARKOWITZ, BLACK_LITTERMAN)
 elif tabs[3].open:
     with tabs[3]:
-        import optimizer_tab
-        optimizer_tab.render()
+        import tab_markowitz
+        tab_markowitz.render()
 elif tabs[4].open:
     with tabs[4]:
         import tab_black_litterman

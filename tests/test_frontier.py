@@ -65,7 +65,7 @@ def test_acceptance_frontier_starts_at_gmv_and_ends_at_max_return():
 
 
 def test_chart_frames_of_the_acceptance_example():
-    import optimizer_tab as ot
+    import tab_markowitz as ot
     mu, sigma = two_titles()
     f = fr.compute_frontier(mu, sigma)
     titles, line, marks, cml = ot.chart_frames(f, 0, {"A": "Title A", "B": "Title B"})
@@ -200,7 +200,7 @@ def test_random_frontier_matches_independent_solves():
 
 
 def test_a_failed_point_is_reported_and_breaks_the_line(monkeypatch):
-    import optimizer_tab as ot
+    import tab_markowitz as ot
     mu, sigma = two_titles()
     real = fr.min_variance
     bad = np.linspace(0.06, 0.10, fr.N_POINTS)[20]
@@ -221,7 +221,7 @@ def test_a_failed_point_is_reported_and_breaks_the_line(monkeypatch):
 
 
 def test_the_tab_does_not_load_the_old_engine():
-    code = ("import sys, optimizer_tab, frontier, risk; "
+    code = ("import sys, tab_markowitz, frontier, risk; "
             "print(sorted(m for m in ('pipeline', 'backtest', 'replay', 'optimizer', "
             "'estimators', 'portfolio', 'scipy.stats') if m in sys.modules))")
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True,
@@ -231,7 +231,7 @@ def test_the_tab_does_not_load_the_old_engine():
 
 # --- risk-free rate and the optimal (max-Sharpe) portfolio -------------------------------------
 def test_acceptance_max_sharpe_two_titles():
-    import optimizer_tab as ot
+    import tab_markowitz as ot
     mu, sigma = two_titles()
     t = fr.max_sharpe(mu, sigma, 0.02)          # Σ⁻¹(μ − r_f) = [3, 2] -> 60 / 40
     assert t.ok and t.certified
@@ -284,9 +284,12 @@ def test_risk_free_rate_from_the_cache_or_custom(yahoo):
     __import__("cache_store").get_data("ESTR")                                              # ESTR in the cache
     end = yahoo.estr.index[-10]
     r, txt = fr.risk_free_of("ESTR", "EUR", end, 0.02)
-    expect = rates.effective_to_arithmetic(rates.to_effective(yahoo.estr.loc[end],
+    available = rates.publication_dates("ESTR", yahoo.estr.index)
+    last_observation = yahoo.estr.index[available <= end][-1]
+    expect = rates.effective_to_arithmetic(rates.to_effective(yahoo.estr.loc[last_observation],
                                                               "overnight_act360"))
-    assert r.source == "ESTR" and r.rate == pytest.approx(expect) and r.asof == end
+    assert r.source == "ESTR" and r.rate == pytest.approx(expect) and r.asof == last_observation
+    assert last_observation < end
     assert "latest value up to the end date" in txt
     r, txt = fr.risk_free_of("^IRX", "USD", end, 0.03)            # not in the cache: no fallback
     assert r is None and "Choose another rate" in txt
@@ -302,7 +305,7 @@ def test_rf_choices_are_local_causal_and_default_by_currency(yahoo):
     yahoo.calls.clear()
     end = yahoo.estr.index[-20]
     c = fr.rf_choices("EUR", end)
-    assert [x["key"] for x in c] == ["ESTR"] and c[0]["default"] and c[0]["asof"] == end
+    assert [x["key"] for x in c] == ["ESTR"] and c[0]["default"] and c[0]["asof"] < end
     assert not fr.rf_choices("USD", end)[0]["default"]
     assert not yahoo.calls                                          # local data only
 

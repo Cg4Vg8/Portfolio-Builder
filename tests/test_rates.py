@@ -93,3 +93,30 @@ def test_estr_expected_value_on_weekends():
                       ("2026-12-04 15:00", "2026-12-03"), ("2026-12-07 12:07", "2026-12-03"),
                       ("2026-12-07 15:30", "2026-12-04")]:
         assert cs.expected_last_session("ESTR", now) == pd.Timestamp(want), now
+
+
+def test_estr_release_follows_the_target_calendar():
+    observed = pd.to_datetime(["2026-04-01", "2026-04-02"])
+    released = pd.to_datetime(["2026-04-02", "2026-04-07"])
+    assert rates.publication_dates("ESTR", observed).equals(released)
+    quotes = pd.Series([1., 8.], index=observed)
+    before = rates.from_series("ESTR", quotes, end="2026-04-06", published=True)
+    after = rates.from_series("ESTR", quotes, end="2026-04-07", published=True)
+    assert before.asof == observed[0] and after.asof == observed[1]
+
+
+def test_sonia_database_availability_includes_its_extra_business_day():
+    observed = pd.to_datetime(["2018-04-20", "2018-04-23", "2022-09-16"])
+    released = pd.to_datetime(["2018-04-23", "2018-04-25", "2022-09-21"])
+    assert rates.publication_dates("SONIA", observed).equals(released)
+    assert rates.publication_dates("^IRX", observed).equals(observed)
+
+
+def test_capm_risk_free_history_is_indexed_by_availability(monkeypatch):
+    import frontier as fr
+    from types import SimpleNamespace
+
+    quotes = pd.Series([1., 8.], index=pd.to_datetime(["2026-04-01", "2026-04-02"]))
+    monkeypatch.setattr(cs, "load_column", lambda *args: quotes)
+    history = fr.rf_history(SimpleNamespace(source="ESTR"), end="2026-04-06")
+    assert list(history.index) == [pd.Timestamp("2026-04-02")]

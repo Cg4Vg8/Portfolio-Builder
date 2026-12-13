@@ -44,7 +44,9 @@ def test_beta_from_joint_price_endpoints(frequency):
     p=prices(); p.loc[p.index[::4],'A']=np.nan
     joint=p[['A','M']].dropna()
     if frequency!='Daily':
-        joint=joint.groupby(joint.index.to_period('W-FRI' if frequency=='Weekly' else 'M')).tail(1)
+        period = joint.index.to_period('W-FRI' if frequency == 'Weekly' else 'M')
+        joint = joint[period.end_time.normalize() <= joint.index[-1]].groupby(
+            period[period.end_time.normalize() <= joint.index[-1]]).tail(1)
     r=joint.pct_change(fill_method=None).dropna()
     actual=capm.pair_estimate(p,'A','M',frequency,.03,.06)
     assert actual['beta']==pytest.approx(r.A.cov(r.M)/r.M.var())

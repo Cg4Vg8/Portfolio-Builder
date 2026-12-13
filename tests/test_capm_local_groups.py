@@ -9,7 +9,7 @@ import zipfile
 import pandas as pd
 import pytest
 from conftest import make_history
-from test_optimizer_tab import app, calculate, ready  # noqa: F401  (fixture)
+from test_tab_markowitz import app, calculate, ready  # noqa: F401  (fixture)
 
 import cache_store as cs
 import capm

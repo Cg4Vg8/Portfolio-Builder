@@ -14,7 +14,14 @@ from capm_settings import (  # noqa: F401
     migrate_settings,
     validate_settings,
 )
-from shrinkage import adjusted_beta
+
+
+def adjusted_beta(beta, weight=1/3):
+    """Shrink raw beta toward one, with weight on the target (not raw beta)."""
+    if not np.isfinite(beta) or not np.isfinite(weight) or not 0 <= weight <= 1:
+        raise ValueError("Invalid beta or beta shrinkage weight.")
+    return float((1-weight)*beta + weight)
+
 
 SOURCES = {"override": "Manual", "self": "Itself (configured benchmark)",
            "index": "Index membership", "global": "Global benchmark"}
@@ -110,7 +117,7 @@ def benchmark_map(tickers, mode, global_ticker, local, overrides=None, groups_of
     return r.mapping
 
 
-def _returns_with_starts(p, frequency):
+def _returns_with_starts(p, frequency, end=None):
     """(returns, start date of each return): daily returns between
     consecutive dates, or between the last prices of consecutive weeks /
     months (a period without any price ends the chain: no stretched return)."""
@@ -120,7 +127,9 @@ def _returns_with_starts(p, frequency):
         keep = r.notna().all(axis=1) if isinstance(r, pd.DataFrame) else r.notna()
         return r[keep], pd.DatetimeIndex(starts[keep])
     freq = "W-FRI" if frequency == "Weekly" else "M"
-    p = p.groupby(p.index.to_period(freq)).tail(1)
+    from frontier import complete_period_prices
+
+    p = complete_period_prices(p, freq, end)
     if not len(p):
         return p, pd.DatetimeIndex([])
     periods = p.index.to_period(freq)
@@ -166,7 +175,7 @@ def historical_premium(prices, returns, frequency, rf, rf_period=None):
 
 
 def pair_estimate(prices, asset, benchmark, frequency, rf, premium=None, beta_shrinkage=0.,
-                  rf_history=None):
+                  rf_history=None, *, end=None):
     """Use synchronized price endpoints, not independently aligned return dates.
     Premium and rf are annual arithmetic decimals in the portfolio currency.
     Beta is the slope of the excess returns, cov(R_a - r_f, R_m - r_f) /
@@ -182,7 +191,7 @@ def pair_estimate(prices, asset, benchmark, frequency, rf, premium=None, beta_sh
     p = prices[[asset,benchmark]].dropna().sort_index() if asset != benchmark else prices[[asset]].dropna().sort_index()
     if not p.index.is_unique or not np.isfinite(p.to_numpy()).all() or (p<=0).any().any():
         raise ValueError('Invalid paired prices')
-    r, starts = _returns_with_starts(p, frequency)
+    r, starts = _returns_with_starts(p, frequency, end)
     rfp = rf_per_period(starts, frequency, rf, rf_history)
     have = rfp.notna().to_numpy()
     r, rfp = r[have], rfp[have]
@@ -197,7 +206,7 @@ def pair_estimate(prices, asset, benchmark, frequency, rf, premium=None, beta_sh
     mu = rf+beta_used*erp
     if not np.isfinite([beta,erp,mu]).all(): raise ValueError('Non-finite CAPM estimate')
     return {'beta':beta,'beta_used':beta_used,'beta_shrinkage':beta_shrinkage,'premium':erp,'expected_return':mu,'observations':len(r),
-            'start':str(sample.index[0].date()),'end':str(p.index[-1].date()),'benchmark':benchmark}
+            'start':str(sample.index[0].date()),'end':str(r.index[-1].date()),'benchmark':benchmark}
 
 
 def estimate_cached(tickers, end, base, rf, historical, settings, rf_history=None):
@@ -250,7 +259,7 @@ def estimate_cached(tickers, end, base, rf, historical, settings, rf_history=Non
             rows[t]=pair_estimate(conv,t,b,settings['mk_capm_frequency'],rf,premium,
                                   settings.get('mk_capm_beta_shrinkage', 100/3)/100
                                   if settings.get('mk_capm_beta_adjusted', False) else 0.,
-                                  rf_history=rf_history)
+                                  rf_history=rf_history, end=end)
         except (ValueError,KeyError) as e: raise fr.DataError('CAPM estimation failed:',{t:str(e)}) from e
     mu = pd.Series({t:r['expected_return'] for t,r in rows.items()}).reindex(historical.index)
     alpha = settings['mk_capm_alpha']/100 if settings['mk_estimator']=='Hybrid' else 1

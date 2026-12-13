@@ -17,7 +17,7 @@ The calculation requires one positive amount per asset and exchange rates for fo
 
 ## Model
 
-The covariance Σ is the annualized historical covariance of returns in the analysis currency. The frequency is selected automatically from the markets and the available sample. The equilibrium excess return vector is π = δΣw, with total returns μ₀ = r_f 1 + π.
+By default, the covariance Σ is the annualized Ledoit–Wolf estimate of historical returns in the analysis currency, with shrinkage toward a scaled identity. The app also supports sample and index-based covariance estimates. The default frequency is selected automatically from the markets and the available sample. Weekly estimates use completed weeks. Results show the number of observations and the shrinkage intensity. The equilibrium excess return vector is π = δΣw, with total returns μ₀ = r_f 1 + π.
 
 An absolute view puts +1 on one asset and specifies its annual total return. The model subtracts the risk-free rate to express the target in excess-return units. A relative view puts +1 on the first asset and −1 on the second and specifies the difference in annual returns.
 
@@ -29,6 +29,6 @@ where Q is expressed in excess-return units. With zero views, μ equals μ₀. T
 
 ## Saved analyses
 
-Saved portfolios retain their original results and assumptions. Opening one for recalculation uses the current market-cap workflow. The app flags older settings and views that need review.
+Saved portfolios record the price field used for every asset, the covariance estimator and its sample size. Opening a portfolio for recalculation uses the current market-cap workflow. The app flags older settings and views that need review.
 
 Reference: Fischer Black and Robert Litterman, [Global Portfolio Optimization](https://oldmoodle.novasbe.pt/pluginfile.php/664905/mod_folder/content/0/Articles/Black_Litterman_1992.pdf), Financial Analysts Journal, 1992.

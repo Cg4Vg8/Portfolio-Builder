@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 from conftest import make_history
 from streamlit.testing.v1 import AppTest
-from test_isolation import Users
+from test_workspace_isolation import Users
 
 import cache_store as cs
 
@@ -482,6 +482,12 @@ def test_use_adjusted_close_only_is_on_by_default_and_close_is_an_explicit_choic
     assert st_.at["MSFT", "Status"] == "Eligible" and "dividends not included" in st_.at["MSFT", "Reason"]
     panel = fr.build_panel(["AAPL", "MSFT"], start, end, "USD", adj_only=False)
     assert panel.diagnostics["close_used"] == ["MSFT"]               # AAPL keeps Adj Close
+    import tab_markowitz as opt
+    front = fr.compute_frontier(*fr.estimate(panel.R), rf=.02)
+    report = opt.saved_report({"panel": panel, "frontier": front, "rf_txt": "Custom", "inputs": {}},
+                              front.gmv, "Minimum variance", 1000., None)
+    assert report["price_column"] == "Mixed"
+    assert report["price_columns"] == {"AAPL": "Adj Close", "MSFT": "Close"}
     assert any(fr.CLOSE_NOTE in n and "MSFT" in n for n in panel.notes)
     close = cs.load_column("MSFT", "Close")
     assert np.isclose(panel.prices["MSFT"].iloc[-1], close.loc[panel.prices.index[-1]])
@@ -579,7 +585,7 @@ def test_single_ui_downloads_run_as_their_own_job(yahoo):
 
 def test_the_ui_wraps_its_single_downloads_in_a_job():
     import ast
-    for name in ("frontier.py", "optimizer_tab.py"):
+    for name in ("frontier.py", "tab_markowitz.py"):
         tree = ast.parse((Path(cs.__file__).parent / name).read_text(encoding="utf-8"))
         parents = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
         calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)

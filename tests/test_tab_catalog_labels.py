@@ -253,7 +253,7 @@ def test_my_labels_follow_search_filter_and_sort_with_autosave(app, scripted):
 
 
 def test_coverage_starts_at_5_10_years_and_is_independent_of_the_period(app):
-    from test_optimizer_tab import ready
+    from test_tab_markowitz import ready
     ready(app, titles=("AAPL", "MSFT"), fx=False)
     period = (app.session_state["mk_start"], app.session_state["mk_end"])
     cov = app.multiselect(key="mk_uni_f_Coverage")

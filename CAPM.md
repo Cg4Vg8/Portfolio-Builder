@@ -1,19 +1,19 @@
 # Expected returns in Markowitz
 
 The existing optimizer takes an annual expected return vector and historical
-sample covariance matrix by default. Optional Ledoit–Wolf covariance and adjusted beta are documented in SHRINKAGE.md. Historical arithmetic mean (252 times daily mean)
+sample covariance matrix by default. Optional Ledoit–Wolf covariance and adjusted beta are documented in COVARIANCE.md. Historical arithmetic mean (252 times daily mean)
 remains the default. CAPM and Hybrid Historical–CAPM are alternative inputs;
 they do not change the covariance estimator, return panel, constraints, solver,
 capital allocation or historical VaR/CVaR.
 
 ## Model
 
-For an asset i and benchmark m, beta = Cov(r_i,r_m) / Var(r_m).
+For an asset i and benchmark m, beta is the covariance of their excess returns divided by the variance of the benchmark excess returns.
 The CAPM total expected return is rf + beta * ERP_m, where ERP is the
 annual arithmetic expected excess return of the benchmark in the portfolio
 currency. The same annual arithmetic risk-free rate already used by the
 optimizer is used here. If the effective annual risk-free rate is 4.5%, its
-arithmetic scale is 252*((1.045)^(1/252)-1), about 4.4021%.
+arithmetic scale is 252*((1.045)^(1/252)-1), about 4.4021%. Historical rates are matched by the date the provider makes them available.
 
 Hybrid = (1-alpha)*historical_mean + alpha*CAPM, with alpha between 0 and 1.
 Example: rf=3%, ERP=6%, beta=1.2, historical mean=14%, alpha=0.5:
@@ -42,9 +42,9 @@ CAPM=10.2%, hybrid=12.1%. Alpha endpoints recover the corresponding estimates.
 - Beta window ends at the analysis end date, default five years. Daily,
   weekly (default) or monthly paired returns; match adjusted price endpoints first,
   after causal FX conversion to the analysis currency. Weekly/monthly use the
-  last jointly available price per calendar bucket and skip gaps in bucket
-  sequence. Boundary buckets may be partial; daily gaps can span multiple
-  trading sessions. Effective sample dates and observation count are shown.
+  last jointly available price in completed weeks or months and skip gaps in
+  the period sequence. Daily gaps can span multiple trading sessions.
+  Effective sample dates and observation count are shown.
   Minimum matched observations: 60 daily, 26 weekly, 12 monthly. No future
   prices or filled-forward asset prices. Missing data, invalid prices and
   degenerate benchmark variance are errors, never silent zero betas.

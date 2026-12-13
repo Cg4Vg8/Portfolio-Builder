@@ -7,9 +7,14 @@ from indices import LOCAL_BY_ID
 
 SAMPLE = "Historical sample"
 LEDOIT_WOLF = "Ledoit–Wolf"                       # target: scaled identity (2004)
-LW_CONSTANT_CORRELATION = "Ledoit–Wolf (constant correlation)"
-LW_SINGLE_INDEX = "Ledoit–Wolf (single index)"
-COV_ESTIMATORS = (SAMPLE, LEDOIT_WOLF, LW_CONSTANT_CORRELATION, LW_SINGLE_INDEX)
+INDEX_GLOBAL = "Index model (global)"             # single index: MSCI ACWI
+INDEX_LOCAL = "Index model (local)"               # each title on its market's index
+INDEX_MODELS = (INDEX_GLOBAL, INDEX_LOCAL)
+COV_ESTIMATORS = (SAMPLE, LEDOIT_WOLF, INDEX_GLOBAL, INDEX_LOCAL)
+# Earlier versions offered two more Ledoit–Wolf targets: they now load as the
+# scaled-identity Ledoit–Wolf, the one estimator of that family kept.
+LEGACY_COV = {"Ledoit–Wolf (constant correlation)": LEDOIT_WOLF,
+              "Ledoit–Wolf (single index)": LEDOIT_WOLF}
 # Return frequency of the covariance matrix. Automatic = weekly when the titles
 # trade in markets that close at different times (frontier.closing_region).
 COV_FREQUENCIES = ("Automatic", "Daily", "Weekly")
@@ -29,6 +34,9 @@ def migrate_settings(s):
     """Rename legacy positional CAPM keys in place (a new key already present
     wins); returns `s`. Used by saved portfolios, backups and the session."""
     if isinstance(s, dict):
+        for k in ('mk_cov_estimator', 'bl_cov_estimator'):
+            if s.get(k) in LEGACY_COV:
+                s[k] = LEGACY_COV[s[k]]
         for old, new in LEGACY_LOCAL_KEYS.items():
             if old in s:
                 v = s.pop(old)

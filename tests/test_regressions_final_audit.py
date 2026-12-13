@@ -10,13 +10,13 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
-from test_optimizer_tab import app, calculate, ready  # noqa: F401  (fixture and helpers)
+from test_tab_markowitz import app, calculate, ready  # noqa: F401  (fixture and helpers)
 
 import cache_store as cs
 import constraints as cn
 import frontier as fr
 import market_update as mu
-import optimizer_tab as ot
+import tab_markowitz as ot
 import rates
 
 

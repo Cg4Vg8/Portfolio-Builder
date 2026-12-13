@@ -1,8 +1,9 @@
-# Optional Markowitz shrinkage estimators
+# Covariance estimators and adjusted beta
 
 Historical sample covariance and raw CAPM beta remain defaults. The covariance
-options are available in Markowitz and Black–Litterman (Σ of the prior and of
-the posterior); adjusted beta only in Markowitz. None changes the common
+options (historical sample, Ledoit–Wolf, index model global or local) are
+available in Markowitz and Black–Litterman (Σ of the prior and of the
+posterior); adjusted beta only in Markowitz. Code: covariance.py. None changes the common
 adjusted-return panel or the constraints. Every estimator works on the returns
 chosen by *Covariance returns* (daily ×252 or weekly ×52, see frontier.py
 §2b: Automatic = weekly when the titles close at different times).
@@ -38,26 +39,37 @@ Settings are saved with portfolios and backups; older saved settings restore
 the original defaults. The historical comparison uses the same selected
 covariance as the CAPM result, isolating the expected-return estimator.
 
-## Ledoit–Wolf covariance (constant correlation, single index)
+## Index model (global, local)
 
-Same form k[(1−δ)S + δF] with S = Y'Y/T and δ = clip((π̂ − ρ̂)/γ̂/T, 0, 1),
-the optimal asymptotic intensity: π̂ is the sum of the asymptotic variances of
-the entries of S, ρ̂ their asymptotic covariances with F, γ̂ = ||S − F||²_F.
-Formulas as in the authors' code (covCor, covMarket).
+Sharpe's single-index model as in Benninga & Mofkadi, *Financial Modeling*
+(5th ed., MIT Press 2022), §12.5: r_i = α_i + β_i r_m + ε_i with residuals
+uncorrelated across titles, so
 
-* Constant correlation (Ledoit & Wolf 2004, "Honey, I shrunk the sample
-  covariance matrix", Journal of Portfolio Management 30(4)): F_ii = S_ii,
-  F_ij = r̄ sqrt(S_ii S_jj) with r̄ the average sample correlation.
-* Single index (Ledoit & Wolf 2003, "Improved estimation of the covariance
-  matrix of stock returns with an application to portfolio selection",
-  Journal of Empirical Finance 10): F_ij = cov(i,m) cov(j,m)/var(m), F_ii = S_ii,
-  with m the equally weighted average of the titles (no external index needed).
+    σ_ij = β_i β_j σ_m²   (i ≠ j),     σ_ii = s_i²  (the sample variance),
 
-These are the single-index and constant-correlation models of Benninga &
-Mofkadi (ch. 12, 12.5–12.7) used as shrinkage targets with an estimated rather
-than hand-picked weight.
+with β_i the OLS slope of the title on the index (the book's SIM_VarCov).
+
+* Global: every title on one index, MSCI ACWI (IUSQ.DE by default).
+* Local: each title on the index of its own market — the benchmark of its
+  index group, resolved exactly as the local CAPM does (S&P 500 proxy for the
+  S&P 100, DAX, FTSE MIB, FTSE 100, or your groups' benchmarks). A title
+  outside every group, or whose groups disagree, uses the global index (a
+  note says so). Off the diagonal σ_ij = β_i β_j cov(r_m(i), r_m(j)): two
+  titles of different markets covary through their indices (a multi-index
+  model; within one market it is the single-index model).
+
+The matrix is B C Bᵀ plus the residual variances s_i² − β_i² var(r_m(i)) ≥ 0,
+hence positive semidefinite. Index prices come from the cache (the default
+indices ship with the app), are converted to the analysis currency, and are
+paired with the titles on the same dates (a date without an index price is
+dropped; fewer than 90% of the dates: refused). The return frequency follows
+*Covariance returns* (Automatic also looks at where the indices close).
+
+Earlier versions offered Ledoit–Wolf targets with constant correlation and
+single index: saved settings that use them load as Ledoit–Wolf.
 
 References: Ledoit and Wolf (2004), *A well-conditioned estimator for
 large-dimensional covariance matrices*, Journal of Multivariate Analysis 88,
 365–411, doi:10.1016/S0047-259X(03)00096-4. Blume (1975), *Betas and their
-regression tendencies*, Journal of Finance 30, 785–795.
+regression tendencies*, Journal of Finance 30, 785–795. Sharpe (1963), *A
+simplified model for portfolio analysis*, Management Science 9, 277–293.

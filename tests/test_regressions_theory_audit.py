@@ -1,4 +1,4 @@
-"""Regressions of the theory/speed audit: shrinkage targets, weekly covariance for
+"""Regressions of the theory/speed audit: weekly covariance for
 asynchronous markets, CAPM excess returns and premium, the critical line algorithm,
 Clarabel duals and the out-of-sample check. Offline, synthetic data only."""
 import numpy as np
@@ -9,7 +9,7 @@ import capm
 import cla
 import constraints as cn
 import frontier as fr
-import shrinkage as sh
+import covariance as cv
 
 
 def factor_returns(n=12, T=750, seed=0):
@@ -19,90 +19,6 @@ def factor_returns(n=12, T=750, seed=0):
     X = np.outer(m, beta) + rng.normal(0, 0.012, (T, n)) + rng.normal(0.0002, 0.0002, n)
     return pd.DataFrame(X, columns=[f"T{i}" for i in range(n)],
                         index=pd.bdate_range("2020-01-01", periods=T))
-
-
-# --- shrinkage targets ---------------------------------------------------------------------------
-def _cov_cor_reference(x):
-    """Literal port of Ledoit & Wolf's covCor.m (MATLAB)."""
-    t, n = x.shape
-    x = x - x.mean(axis=0)
-    sample = x.T @ x / t
-    var = np.diag(sample)[:, None]
-    sqrtvar = np.sqrt(var)
-    rbar = (np.sum(sample / (sqrtvar @ sqrtvar.T)) - n) / (n * (n - 1))
-    prior = rbar * (sqrtvar @ sqrtvar.T)
-    prior[np.eye(n, dtype=bool)] = var[:, 0]
-    y = x ** 2
-    phi_mat = y.T @ y / t - 2 * (x.T @ x) * sample / t + sample ** 2
-    phi = phi_mat.sum()
-    term1 = (x ** 3).T @ x / t
-    help_ = x.T @ x / t
-    term2 = np.diag(help_)[:, None] * sample
-    term3 = help_ * var
-    term4 = var * sample
-    theta = term1 - term2 - term3 + term4
-    theta[np.eye(n, dtype=bool)] = 0
-    rho = np.trace(phi_mat) + rbar * np.sum(((1 / sqrtvar) @ sqrtvar.T) * theta)
-    gamma = np.linalg.norm(sample - prior, "fro") ** 2
-    d = max(0, min(1, (phi - rho) / gamma / t))
-    return d * prior + (1 - d) * sample, d
-
-
-def _cov_market_reference(x):
-    """Literal port of Ledoit & Wolf's covMarket.m (MATLAB)."""
-    t, n = x.shape
-    x = x - x.mean(axis=0)
-    xmkt = x.mean(axis=1)[:, None]
-    sample = np.cov(np.hstack([x, xmkt]), rowvar=False) * (t - 1) / t
-    covmkt = sample[:n, n][:, None]
-    varmkt = sample[n, n]
-    sample = sample[:n, :n]
-    prior = covmkt @ covmkt.T / varmkt
-    prior[np.eye(n, dtype=bool)] = np.diag(sample)
-    c = np.linalg.norm(sample - prior, "fro") ** 2
-    y = x ** 2
-    p = (y.T @ y).sum() / t - np.sum(sample ** 2)
-    rdiag = np.sum(y ** 2) / t - np.sum(np.diag(sample) ** 2)
-    z = x * xmkt
-    v1 = y.T @ z / t - covmkt * sample
-    roff1 = np.sum(v1 * covmkt.T) / varmkt - np.sum(np.diag(v1)[:, None] * covmkt) / varmkt
-    v3 = z.T @ z / t - varmkt * sample
-    roff3 = (np.sum(v3 * (covmkt @ covmkt.T)) / varmkt ** 2
-             - np.sum(np.diag(v3)[:, None] * covmkt ** 2) / varmkt ** 2)
-    r = rdiag + 2 * roff1 - roff3
-    d = max(0, min(1, (p - r) / c / t))
-    return d * prior + (1 - d) * sample, d
-
-
-@pytest.mark.parametrize("shape", [(60, 10), (250, 5), (40, 30)])
-@pytest.mark.parametrize("which", ["cc", "si"])
-def test_shrinkage_targets_match_the_authors_code(shape, which):
-    rng = np.random.default_rng(7)
-    x = rng.normal(size=shape) * np.linspace(.005, .03, shape[1]) + rng.normal(0, .01, (shape[0], 1))
-    R = pd.DataFrame(x)
-    f, ref = ((sh.ledoit_wolf_constant_correlation, _cov_cor_reference) if which == "cc"
-              else (sh.ledoit_wolf_single_index, _cov_market_reference))
-    cov, d = f(R, 1)
-    exp, d_ref = ref(x)
-    assert d == pytest.approx(d_ref, abs=1e-12)
-    np.testing.assert_allclose(cov.to_numpy(), exp, rtol=1e-10, atol=1e-16)
-    assert np.linalg.eigvalsh(cov.to_numpy()).min() > -1e-15
-    cov2, d2 = f(R * 7.0, 1)                         # the intensity is scale invariant
-    assert d2 == pytest.approx(d, abs=1e-12)
-
-
-def test_single_index_shrinkage_reduces_error_on_factor_data():
-    rng = np.random.default_rng(3)
-    n, T = 30, 120
-    beta, se = rng.uniform(.5, 1.5, n), rng.uniform(.01, .02, n)
-    true = np.outer(beta, beta) * 1e-4 + np.diag(se ** 2)
-    err_s, err_si = [], []
-    for _ in range(10):
-        X = rng.multivariate_normal(np.zeros(n), true, T)
-        err_s.append(np.linalg.norm(np.cov(X.T, bias=True) - true))
-        err_si.append(np.linalg.norm(sh.ledoit_wolf_single_index(pd.DataFrame(X), 1)[0].to_numpy()
-                                     - true))
-    assert np.mean(err_si) < 0.9 * np.mean(err_s)
 
 
 # --- weekly covariance ---------------------------------------------------------------------------
@@ -149,10 +65,27 @@ def test_weekly_returns_skip_weeks_without_prices():
     assert pd.Period("2024-02-16", "W-FRI") not in set(weeks)        # no 2-week return
 
 
+def test_incomplete_week_is_excluded_at_the_cutoff():
+    dates = pd.to_datetime(["2024-01-05", "2024-01-12", "2024-01-19", "2024-01-25"])
+    prices = pd.DataFrame({"A": [100., 110., 121., 200.]}, index=dates)
+    assert list(fr.period_returns(prices).index) == list(dates[1:3])
+    complete = fr.period_returns(prices, end="2024-01-26")
+    assert list(complete.index) == list(dates[1:])
+    assert complete.iloc[-1, 0] == pytest.approx(200 / 121 - 1)
+
+
+def test_incomplete_month_is_excluded_from_capm_beta():
+    dates = pd.to_datetime(["2024-01-31", "2024-02-29", "2024-03-28", "2024-04-15"])
+    prices = pd.DataFrame({"A": [100., 110., 121., 200.]}, index=dates)
+    returns, starts = capm._returns_with_starts(prices, "Monthly")
+    assert list(returns.index) == list(dates[1:3])
+    assert list(starts) == list(dates[:2])
+
+
 def test_weekly_estimators_and_shrinkage_annualise_by_52():
-    est = fr.estimate_panel(_panel(["AAPL", "ENI.MI", "MSFT"]), "Weekly", sh.LW_SINGLE_INDEX)
+    est = fr.estimate_panel(_panel(["AAPL", "ENI.MI", "MSFT"]), "Weekly", cv.LEDOIT_WOLF)
     W = fr.period_returns(_panel(["AAPL", "ENI.MI", "MSFT"]).prices)
-    exp, d = sh.ledoit_wolf_single_index(W, 52)
+    exp, d = cv.ledoit_wolf(W, 52)
     np.testing.assert_allclose(est.sigma, exp)
     assert est.intensity == pytest.approx(d)
 

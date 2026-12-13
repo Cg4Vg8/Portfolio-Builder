@@ -24,10 +24,10 @@ ohlcv_app ─┬─ (housekeeping) ────────── workspace, cac
            ├─ tab_download (Catalog) ── catalog, cache_store, csv_import, frontier, fx, indices, ui
            ├─ tab_cache ─────────────── cache_store, market_update, table_tools, analyses, watchlists,
            │                            indices, backup, ui
-           ├─ tab_watchlists ────────── watchlists, catalog, cache_store, market_update, optimizer_tab, ui
-           ├─ optimizer_tab ─────────── frontier, constraints, allocation, risk, charts, analyses, catalog,
+           ├─ tab_watchlists ────────── watchlists, catalog, cache_store, market_update, tab_markowitz, ui
+           ├─ tab_markowitz ─────────── frontier, constraints, allocation, risk, charts, analyses, catalog,
            │                            watchlists, indices, fx, cache_store, ui
-           ├─ tab_saved ─────────────── analyses, optimizer_tab, ui
+           ├─ tab_saved ─────────────── analyses, tab_markowitz, ui
            └─ tab_readme
 
 frontier ── constraints, allocation, fx, rates, cache_store        (quantitative engine)
@@ -49,7 +49,7 @@ Tabs are imported only while open (`ohlcv_app.py`); the engine (`frontier`,
 ohlcv_app.py            entry point: configuration, lazy tab dispatch
 tab_download.py         Catalog tab (catalog table, typed tickers, CSV list, CSV import)
 tab_cache.py            Cache tab        tab_watchlists.py   Watchlists tab
-optimizer_tab.py        Markowitz tab    tab_saved.py        Saved portfolios
+tab_markowitz.py        Markowitz tab    tab_saved.py        Saved portfolios
 tab_readme.py           README tab       ui.py               shared widgets (pick, tables)
 catalog.py              asset catalog    watchlists.py       watchlist storage
 workspace.py            user space resolution, private folders, atomic writes, locks
@@ -413,7 +413,7 @@ once per calculation (`cache_store.snapshot`).
 
 ### Extension points
 
-- A new expected-return or covariance estimator: `capm.py` / `shrinkage.py`
+- A new expected-return or covariance estimator: `capm.py` / `covariance.py`
   return μ or Σ; the solver (`frontier.compute_frontier`, or
   `constraints.compute` with weight limits) only needs (μ, Σ, r_f).
 - A new data source: `cache_store._get_data` (one ticker) behind

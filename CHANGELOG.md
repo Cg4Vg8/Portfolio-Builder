@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-12-13 — Index-model covariance, one Ledoit–Wolf, clearer views, file names
+
+- **Index model** covariance (Sharpe; Benninga & Mofkadi, *Financial Modeling*,
+  §12.5) in Markowitz and Black–Litterman: σᵢⱼ = βᵢβⱼ cov(index of i, index of
+  j), sample variances on the diagonal. *Global*: every title on MSCI ACWI
+  (IUSQ.DE). *Local*: each title on its market's index, resolved as in the local
+  CAPM (a title outside every group uses the global index, stated). Index prices
+  come from the cache, in the analysis currency, on the titles' dates; the
+  betas and the index of each title are shown.
+- **Ledoit–Wolf**: only the scaled-identity estimator (the most used) is kept;
+  saved settings with the constant-correlation or single-index targets load as
+  Ledoit–Wolf.
+- Black–Litterman offers the covariance estimator and return frequency again
+  (also used for Σ of the posterior).
+- Black–Litterman views in two tables: **absolute** (asset, expected return,
+  uncertainty: no comparison column) and **relative** (asset, versus,
+  outperformance, uncertainty).
+- Coherent file names: `tab_markowitz.py` (was optimizer_tab.py),
+  `black_litterman_settings.py` (bl_settings.py), `covariance.py`
+  (shrinkage.py; adjusted beta moved to capm.py), COVARIANCE.md (SHRINKAGE.md);
+  tests named after the tab or module they cover, audit regressions as
+  `test_regressions_*`. The entry point `ohlcv_app.py` keeps its name (the
+  Streamlit Cloud deployment points to it).
+- Data workflow: a late scheduled run after midnight serves yesterday's slot.
+
 ## 2026-12-12 (b) — Point-in-time fixes: fund sizes, risk-free rate, CSV imports
 
 - ETF and fund capitalizations move the fund size with the price **in the fund

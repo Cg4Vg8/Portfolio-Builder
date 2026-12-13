@@ -94,7 +94,7 @@ def typed(at, key, pct):
 
 def selected(at):
     """The selected portfolio as the page computes it."""
-    import optimizer_tab as ot
+    import tab_markowitz as ot
     f = at.session_state["mk_frontier"]["frontier"]
     return ot._point(f, ot._space(f), at.session_state["mk_sel"]["x"])
 
@@ -122,7 +122,7 @@ def test_before_calculation_only_inputs_assumptions_and_button(app):
     ready(app)
     assert app.selectbox(key="mk_base").value == "EUR"
     assert app.date_input(key="mk_end").value == dt.date.today()
-    import optimizer_tab as ot
+    import tab_markowitz as ot
     assert "USDEUR=X" not in ot.cached_titles()                       # not a title
     cap = " ".join(c.value for c in app.caption)
     assert "Long-only, fully invested" in cap and "converted to EUR" in cap
@@ -486,7 +486,7 @@ def test_selected_table_amounts_shares_csv_and_save(app, private_space):
 def test_var_and_cvar_of_the_selected_portfolio(app):
     import numpy as np
 
-    import optimizer_tab as ot
+    import tab_markowitz as ot
     import risk as pf_
     calculate(ready(app))
     res = app.session_state["mk_frontier"]
@@ -515,7 +515,7 @@ def test_out_of_sample_var_reestimates_on_the_first_part(app):
     import numpy as np
 
     import frontier as fr
-    import optimizer_tab as ot
+    import tab_markowitz as ot
     import risk as pf_
     calculate(ready(app))
     assert any("In-sample" in c.value for c in app.caption)
@@ -544,7 +544,7 @@ def test_out_of_sample_uses_the_risk_free_rate_known_at_the_split(app, monkeypat
 
     import cache_store as cs
     import frontier as fr
-    import optimizer_tab as ot
+    import tab_markowitz as ot
     calculate(ready(app))
     res = app.session_state["mk_frontier"]
     assert res["rf"].source == "ESTR"
@@ -579,8 +579,12 @@ def test_out_of_sample_uses_the_risk_free_rate_known_at_the_split(app, monkeypat
     cash = float(q_cml.cash)
     assert diff[0] == pytest.approx(0.0, abs=1e-12)              # known at the split: 1%
     hist = fr.rf_history(res["rf"])
-    step = (hist.iloc[-1] - hist[hist.index <= cut].iloc[-1]) * cash / 252
-    assert np.allclose(diff[1:], step)
+    starts = pd.DatetimeIndex([cut]).append(test.index[:-1])
+    before = hist.loc[:cut].iloc[-1]
+    expected = (hist.reindex(starts, method="ffill") - before).to_numpy() * cash / 252
+    assert np.allclose(diff, expected)
+    assert diff[1] == pytest.approx(0.0, abs=1e-12)
+    assert diff[-1] != pytest.approx(0.0)
     assert "Limitation" in d_a and "share α" in d_a
     # no usable value at the split date: explained
     monkeypatch.setattr(cs, "load_column", lambda t, c="Close", **k: (
@@ -591,7 +595,7 @@ def test_out_of_sample_uses_the_risk_free_rate_known_at_the_split(app, monkeypat
 
 def test_out_of_sample_keeps_a_custom_rate(app):
     import frontier as fr
-    import optimizer_tab as ot
+    import tab_markowitz as ot
     import rates
     calculate(ready(app))
     res = dict(app.session_state["mk_frontier"])

@@ -9,7 +9,7 @@ import re
 import streamlit as st
 
 import analyses
-import optimizer_tab
+import tab_markowitz
 from ui import flow_row, fmt_time, metric_row, show_df
 
 
@@ -43,9 +43,20 @@ def _show(stem: str, markowitz_label: str, bl_label=None):
         + (" · short selling" if s.get("mk_short") else "")
         + (f" · data fingerprint {data['data_fingerprint']}"
            if data.get("data_fingerprint") else ""))
-    table = optimizer_tab.saved_table(data)
+    columns = data.get("price_columns")
+    if isinstance(columns, dict):
+        close_only = [ticker for ticker, column in columns.items() if column == "Close"]
+        if close_only:
+            st.caption("Price-only Close used for " + ", ".join(close_only))
+    covariance = data.get("covariance_estimator")
+    if isinstance(covariance, str) and covariance:
+        frequency = data.get("covariance_frequency")
+        observations = data.get("covariance_observations")
+        detail = f" · {int(observations)} {frequency.lower()} returns" if isinstance(observations, int) and isinstance(frequency, str) else ""
+        st.caption(f"Covariance estimator {covariance}{detail}")
+    table = tab_markowitz.saved_table(data)
     show_df(table, hide_index=True, width="stretch",
-            column_config=optimizer_tab.table_config(table, data.get("whole_shares", True)))
+            column_config=tab_markowitz.table_config(table, data.get("whole_shares", True)))
     if data.get("constraints"):
         st.caption(" ".join(c.lstrip("- ") for c in data["constraints"]))
     if data.get("allocation"):

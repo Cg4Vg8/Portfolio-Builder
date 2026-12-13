@@ -446,13 +446,22 @@ def closing_region(ticker: str) -> str:
     return REGION_OF_SUFFIX.get(suffix, f".{suffix}")
 
 
-def period_returns(prices: pd.DataFrame, rule: str = "W-FRI") -> pd.DataFrame:
-    """Returns between the last common prices of consecutive periods (weeks
-    ending Friday by default); a return spanning a period without any price is
-    dropped, never stretched."""
+def complete_period_prices(prices: pd.Series | pd.DataFrame, rule: str, end=None):
+    """Last available price in each period that has ended by the cutoff."""
     p = prices.sort_index()
-    per = p.index.to_period(rule)
-    last = p.groupby(per).tail(1)
+    if p.empty:
+        return p
+    cutoff = pd.Timestamp(end).normalize() if end is not None else p.index[-1].normalize()
+    periods = p.index.to_period(rule)
+    p = p.loc[periods.end_time.normalize() <= cutoff]
+    return p.groupby(p.index.to_period(rule)).tail(1)
+
+
+def period_returns(prices: pd.DataFrame, rule: str = "W-FRI", *, end=None) -> pd.DataFrame:
+    """Returns between prices of consecutive complete calendar periods."""
+    last = complete_period_prices(prices, rule, end)
+    if last.empty:
+        return last
     k = last.index.to_period(rule).asi8
     R = last.pct_change(fill_method=None)
     keep = np.r_[False, np.diff(k) == 1]
@@ -471,6 +480,34 @@ class Estimates:
     regions: dict = field(default_factory=dict)      # region -> titles
     notes: list = field(default_factory=list)
     reason: str = ""              # why this frequency
+    index_map: dict = field(default_factory=dict)    # index model: title -> index
+    betas: dict = field(default_factory=dict)        # index model: title -> beta
+
+
+MIN_INDEX_COVER = 0.9     # share of the panel dates on which every index has a price
+
+
+def index_prices(panel: Panel, indices: list, adj_only: bool = True) -> pd.DataFrame:
+    """Adjusted prices of the index-model indices in the panel currency, on
+    the panel dates (NaN where an index has no price). An index that is also a
+    title is taken from the panel. Nothing is downloaded."""
+    import cache_store as cs
+    import fx
+    own = [b for b in indices if b in panel.prices.columns]
+    need = [b for b in indices if b not in own]
+    out = panel.prices[own].copy()
+    if need:
+        with cs.snapshot():
+            p, ccys, problems = load_adjusted(need, adj_only)
+        if problems:
+            raise DataError("Index history unavailable (add the index to the cache from the "
+                            "Catalog tab):", problems)
+        conv, info = fx.convert_prices(p, ccys, panel.base, cache_rate)
+        bad = fx.unconverted(info)
+        if bad:
+            raise DataError("Index prices cannot be converted:", bad)
+        out = out.join(conv[need].reindex(panel.prices.index))
+    return out[list(indices)]
 
 
 def cov_frequency(titles, choice: str = "Automatic", weekly_obs: int | None = None):
@@ -494,39 +531,64 @@ def cov_frequency(titles, choice: str = "Automatic", weekly_obs: int | None = No
 
 
 def estimate_panel(panel: Panel, frequency: str = "Automatic", method: str | None = None,
-                   ) -> Estimates:
-    """μ (daily mean x 252) and Σ (sample or Ledoit–Wolf, from daily returns x
-    252 or weekly returns x 52) of a return panel. `frequency`: Automatic
-    (weekly when the titles close at different times, see cov_frequency),
-    Daily or Weekly. Σ from weekly returns is annualised x52 (sample
-    covariance, T - 1)."""
-    from shrinkage import ESTIMATORS, SAMPLE
+                   index_map: dict | None = None, adj_only: bool = True) -> Estimates:
+    """μ (daily mean x 252) and Σ (sample, Ledoit–Wolf or index model, from
+    daily returns x 252 or weekly returns x 52) of a return panel.
+    `frequency`: Automatic (weekly when the titles close at different times,
+    see cov_frequency), Daily or Weekly. Σ from weekly returns is annualised
+    x52 (sample covariance, T - 1). Index model: `index_map` {title: index};
+    titles and indices use the same dates (those of the panel on which every
+    index has a price), so the betas pair synchronous returns."""
+    from covariance import ESTIMATORS, INDEX_MODELS, SAMPLE, index_model
     method = method or SAMPLE
-    if method != SAMPLE and method not in ESTIMATORS:
+    if method != SAMPLE and method not in ESTIMATORS and method not in INDEX_MODELS:
         raise ValueError("Unknown covariance estimator.")
     mu = panel.R.mean() * PPY
-    W = period_returns(panel.prices) if frequency != "Daily" else None
-    freq, regions, why = cov_frequency(panel.titles, frequency,
-                                       None if W is None else len(W))
-    notes = []
+    prices, indices, notes = panel.prices, [], []
+    if method in INDEX_MODELS:
+        if not index_map or set(index_map) != set(panel.titles):
+            raise ValueError("The index model needs one index per title.")
+        indices = list(dict.fromkeys(index_map[t] for t in panel.titles))
+        idx = index_prices(panel, indices, adj_only)
+        joint = pd.concat([panel.prices, idx.drop(columns=[b for b in indices
+                                                           if b in panel.prices.columns])],
+                          axis=1).dropna()
+        if len(joint) < MIN_INDEX_COVER * len(panel.prices):
+            short = [b for b in indices if idx[b].notna().mean() < MIN_INDEX_COVER]
+            raise DataError("The index model needs index prices on the dates of the titles:",
+                            {b: f"prices on {idx[b].notna().mean():.0%} of the sample dates"
+                             for b in short or indices})
+        prices = joint
+    W = period_returns(prices, end=panel.requested[1]) if frequency != "Daily" else None
+    freq, regions, why = cov_frequency(panel.titles + [b for b in indices
+                                                       if b not in panel.titles],
+                                       frequency, None if W is None else len(W))
     if freq == "Weekly":
         R, ppy = W, WEEKLY_PPY
         if len(R) < MIN_RETURNS:
             raise DataError(f"Only {len(R)} weekly returns are common to all titles in the "
                             f"period (at least {MIN_RETURNS} are needed for a weekly covariance): "
                             "choose a longer period or daily returns.")
-        if len(R) <= 2 * len(panel.titles):
+        if len(R) <= 2 * len(panel.titles) and method == SAMPLE:
             notes.append(f"Σ is estimated from {len(R)} weekly returns for {len(panel.titles)} "
                          "titles: few observations per title, so the sample covariance is "
-                         "noisy (singular below one per title) — a Ledoit–Wolf estimator is "
-                         "advisable.")
+                         "noisy (singular below one per title) — Ledoit–Wolf or an index "
+                         "model is advisable.")
     else:
-        R, ppy = panel.R, PPY
+        R, ppy = (panel.R if method not in INDEX_MODELS
+                  else prices.pct_change(fill_method=None).iloc[1:]), PPY
+        if len(R) < MIN_RETURNS:
+            raise DataError(f"Only {len(R)} daily returns of the titles and their indices are "
+                            "common to the period: choose a longer period.")
+    betas = {}
     if method == SAMPLE:
-        Y = R - R.mean()
+        Y = R[panel.titles] - R[panel.titles].mean()
         sigma, intensity = (Y.T @ Y) / (len(R) - 1) * ppy, None
+    elif method in INDEX_MODELS:
+        sigma, b = index_model(R[panel.titles], R[indices], index_map, ppy)
+        intensity, betas = None, {t: float(v) for t, v in b.items()}
     else:
-        sigma, intensity = ESTIMATORS[method](R, ppy)
+        sigma, intensity = ESTIMATORS[method](R[panel.titles], ppy)
     sigma = sigma.loc[panel.titles, panel.titles]
     if freq == "Daily" and len(regions) > 1 and frequency == "Daily":
         notes.append("The titles close at different times (" + ", ".join(regions)
@@ -534,7 +596,8 @@ def estimate_panel(panel: Panel, frequency: str = "Automatic", method: str | Non
                        "(non-synchronous closes); weekly returns avoid most of it.")
     if frequency == "Automatic" and freq == "Daily" and len(regions) > 1:
         notes.append("Covariance from " + why + ".")
-    return Estimates(mu, sigma, freq, len(R), method, intensity, regions, notes, why)
+    return Estimates(mu, sigma, freq, len(R), method, intensity, regions, notes, why,
+                     dict(index_map or {}) if method in INDEX_MODELS else {}, betas)
 
 
 NEAR_RISKLESS_VOL = 0.01      # estimated annual volatility below 1%: almost riskless
@@ -910,7 +973,7 @@ def rf_choices(base: str, end) -> list:
         r = None
         if q is not None and not q.dropna().empty:
             try:
-                r = rates.from_series(t, q, end=end, rule="latest", base=base)
+                r = rates.from_series(t, q, end=end, rule="latest", base=base, published=True)
             except ValueError:
                 r = None
         out.append({"key": t, "name": rs.name.split(" — ")[0], "currency": rs.currency,
@@ -936,7 +999,7 @@ def risk_free_of(key: str | None, base: str, end, manual_eff: float, download: b
         return None, (f"{name} is not available ({how}). Choose another rate or a custom "
                       "rate.")
     try:
-        r = rates.from_series(key, q, end=end, rule="latest", base=base)
+        r = rates.from_series(key, q, end=end, rule="latest", base=base, published=True)
     except ValueError as ex:
         return None, f"{ex} Choose another rate or a custom rate."
     txt = (f"r_f = {r.rate:.2%} p.a.: {name}, latest value up to the end date "
@@ -946,24 +1009,24 @@ def risk_free_of(key: str | None, base: str, end, manual_eff: float, download: b
 
 def rf_history(rf, end=None):
     """Annual arithmetic rates (the scale of mu) by date of the series behind
-    `rf` (a rates.RiskFree), from the cache, up to `end`; None for a custom
-    rate or a series not in the cache. Used where a historical average must be
-    taken over the same dates as the returns (CAPM premium and excess returns)."""
+    `rf` (a rates.RiskFree), indexed by provider availability. None stands for
+    a custom rate. An unavailable market history returns an empty series."""
     import cache_store as cs
     key = getattr(rf, "source", None)
     if key not in rates.RATE_SERIES:
         return None
     q = cs.load_column(key, "Close")
     if q is None or q.dropna().empty:
-        return None
+        return pd.Series(dtype=float, index=pd.DatetimeIndex([]), name=key)
     q = q.dropna().sort_index()
+    q.index = rates.publication_dates(key, q.index)
     if end is not None:
         q = q[q.index <= pd.Timestamp(end)]
     eff = np.asarray(rates.to_effective(q.to_numpy(float), rates.RATE_SERIES[key].convention),
                      float)
     ok = np.isfinite(eff) & (eff > -1.0)
     out = pd.Series(rates.effective_to_arithmetic(eff[ok]), index=q.index[ok], name=key)
-    return out[~out.index.duplicated(keep="last")] if len(out) else None
+    return out[~out.index.duplicated(keep="last")]
 
 
 def _check_inputs(mu: pd.Series, sigma: pd.DataFrame, rf):
@@ -1202,6 +1265,15 @@ def end_prices(tickers: list, end, base: str):
         if t not in close:
             out.missing[t] = "no Close in the cache"
     return out
+
+
+def price_provenance(panel: Panel) -> dict:
+    """Price fields actually used to build the return panel."""
+    close_used = set(panel.diagnostics.get("close_used", ()))
+    columns = {t: "Close" if t in close_used else "Adj Close" for t in panel.titles}
+    kinds = set(columns.values())
+    return {"price_column": next(iter(kinds)) if len(kinds) == 1 else "Mixed",
+            "price_columns": columns}
 
 
 def fingerprint(R: pd.DataFrame) -> str:

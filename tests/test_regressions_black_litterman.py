@@ -11,7 +11,7 @@ import pytest
 
 import analyses
 import backup
-import bl_settings as bs
+import black_litterman_settings as bs
 import cache_store as cs
 import watchlists as wl
 import workspace as ws

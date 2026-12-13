@@ -1,7 +1,7 @@
 """CAPM / Hybrid estimators in the Markowitz tab (AppTest, fake Yahoo: no network)."""
 import numpy as np
 import pytest
-from test_optimizer_tab import app, calculate, ready  # noqa: F401  (fixture)
+from test_tab_markowitz import app, calculate, ready  # noqa: F401  (fixture)
 
 import analyses
 
@@ -65,7 +65,7 @@ def test_hybrid_endpoints(app, yahoo, alpha):
 
 
 def test_optional_shrinkage_ui(app, yahoo):
-    from shrinkage import LEDOIT_WOLF, ledoit_wolf
+    from covariance import LEDOIT_WOLF, ledoit_wolf
     at = _capm(app, yahoo)
     at.selectbox(key='mk_cov_estimator').set_value(LEDOIT_WOLF).run()
     at.checkbox(key='mk_capm_beta_adjusted').check().run()
@@ -91,7 +91,7 @@ def test_optional_shrinkage_ui(app, yahoo):
 def test_historical_ledoit_wolf_save_invalidate_and_reopen(app, yahoo):
     from conftest import open_tab
 
-    from shrinkage import LEDOIT_WOLF, SAMPLE, ledoit_wolf
+    from covariance import LEDOIT_WOLF, SAMPLE, ledoit_wolf
     at = ready(app, TITLES)
     yahoo.calls.clear()
     at.selectbox(key="mk_cov_estimator").set_value(LEDOIT_WOLF).run()

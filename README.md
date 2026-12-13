@@ -85,4 +85,4 @@ Estimates are model assumptions, not forecasts or investment advice. Market
 data come from Yahoo Finance, the ECB and the Bank of England and may contain
 errors or gaps.
 
-Optional Markowitz [shrinkage estimators](SHRINKAGE.md): Ledoit–Wolf covariance and adjusted CAPM beta (both opt-in).
+Optional [covariance estimators](COVARIANCE.md) for Markowitz and Black–Litterman (Ledoit–Wolf, index model with global or local indices) and adjusted CAPM beta (all opt-in).

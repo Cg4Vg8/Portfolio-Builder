@@ -41,6 +41,9 @@ LIMIT_KEYS = ("mk_cons_on", "mk_short", "mk_lo", "mk_lo_s", "mk_hi", "mk_gross",
               "mk_limits_per")
 
 
+_CALC_VERSION = "frontier-2"
+
+
 def assumptions(base: str) -> str:
     return (f"Long-only, fully invested portfolio of the chosen titles (Σw = 1, w ≥ 0) · "
             f"Adjusted Close prices from the local cache, converted to {base} · expected "
@@ -295,7 +298,7 @@ def _data_block(titles: list):
         rf, rf_txt, sel, manual = _rf_block(base, end)
         capm_settings, capm_ready = _capm_block(selected, start, end)
         capm_settings["adj_only"] = st.session_state.get("mk_adj_only", True)
-        capm_settings.update(covariance_inputs("mk"))
+        capm_settings.update(covariance_inputs("mk", selected))
         limits = _limits_block(list(selected))
         st.caption(assumptions(base) if limits is None or limits.is_default
                    else assumptions(base).replace(
@@ -303,7 +306,7 @@ def _data_block(titles: list):
                        "Portfolio of the chosen titles with weight limits: "
                        + limits.describe()))
         sig = (tuple(sorted(selected)), str(start), str(end), base,
-               rf.source if rf else None, round(rf.rate, 12) if rf else None, limits, repr(capm_settings))
+               rf.source if rf else None, round(rf.rate, 12) if rf else None, limits, repr(capm_settings), _CALC_VERSION)
         # a result or an error of other inputs is discarded
         res = st.session_state.get("mk_frontier")
         changed = res is not None and res["sig"] != sig
@@ -337,7 +340,7 @@ def _data_block(titles: list):
             if sel != fr.CUSTOM_RF:           # explicit action: a stale rate series is updated
                 rf, rf_txt = fr.risk_free_of(sel, base, end, manual / 100.0, download=True)
                 sig = sig[:4] + (rf.source if rf else None,
-                                 round(rf.rate, 12) if rf else None, limits, repr(capm_settings))
+                                 round(rf.rate, 12) if rf else None, limits, repr(capm_settings), _CALC_VERSION)
             if rf is not None:
                 _calculate(list(selected), start, end, base, rf, rf_txt, sig, limits, capm_settings)
         elif auto is not None and not blocked:
@@ -364,9 +367,19 @@ def _data_block(titles: list):
 
 
 COV_LABELS = {"Historical sample": "Historical sample",
-              "Ledoit–Wolf": "Ledoit–Wolf (scaled identity)",
-              "Ledoit–Wolf (constant correlation)": "Ledoit–Wolf (constant correlation)",
-              "Ledoit–Wolf (single index)": "Ledoit–Wolf (single index)"}
+              "Ledoit–Wolf": "Ledoit–Wolf shrinkage",
+              "Index model (global)": "Index model · global index",
+              "Index model (local)": "Index model · local indices"}
+COV_HELP = ("**Historical sample**: covariances of the past returns, unchanged.  \n"
+            "**Ledoit–Wolf shrinkage**: the sample covariance pulled toward a scaled identity "
+            "with an intensity estimated from the data (Ledoit & Wolf, 2004); steadier "
+            "weights when the titles are many or the sample is short.  \n"
+            "**Index model** (Sharpe single-index model; Benninga & Mofkadi, *Financial "
+            "Modeling*, §12.5): each title is regressed on a market index, "
+            "σᵢⱼ = βᵢ βⱼ σ²ₘ, and keeps its own sample variance. *Global*: one index for every "
+            "title (MSCI ACWI). *Local*: each title on the index of its own market (S&P 500, "
+            "DAX, FTSE MIB, FTSE 100 or your groups); two titles of different markets are "
+            "linked through the covariance of their indices.")
 FREQ_HELP = ("Return frequency of the covariance matrix Σ (μ always uses daily returns). "
              "Markets close at different times (New York 22:00 CET, Europe 17:30 CET): daily "
              "returns of a US and a European title cover different windows, so their daily "
@@ -376,22 +389,33 @@ FREQ_HELP = ("Return frequency of the covariance matrix Σ (μ always uses daily
              "returns), daily otherwise.")
 
 
-def covariance_inputs(prefix: str) -> dict:
+def covariance_inputs(prefix: str, titles=(), *, default=None) -> dict:
     """Covariance estimator and return frequency widgets ({prefix}_cov_estimator,
-    {prefix}_cov_frequency), shared by the Markowitz and Black–Litterman tabs."""
-    from capm_settings import COV_ESTIMATORS, COV_FREQUENCIES
+    {prefix}_cov_frequency), shared by the Markowitz and Black–Litterman tabs.
+    With an index model also {prefix}_cov_index_map {title: index}, shown in a
+    compact table."""
+    from capm_settings import COV_ESTIMATORS, COV_FREQUENCIES, INDEX_MODELS
     c1, c2 = st.columns([1.4, 1])
-    est = c1.selectbox(
-        "Covariance estimation", list(COV_ESTIMATORS), key=f"{prefix}_cov_estimator",
-        format_func=lambda x: COV_LABELS.get(x, x),
-        help="Historical sample: the original estimator. Ledoit–Wolf shrinks the sample "
-             "covariance toward a structured target with an intensity estimated from the data: "
-             "a scaled identity (2004), the constant-correlation matrix (2004) or the "
-             "single-index matrix with the equally weighted market of the titles (2003) — the "
-             "alternatives of Benninga & Mofkadi, ch. 12.")
+    default_index = COV_ESTIMATORS.index(default) if default is not None else 0
+    est = c1.selectbox("Covariance estimation", list(COV_ESTIMATORS),
+                       index=default_index, key=f"{prefix}_cov_estimator",
+                       format_func=lambda x: COV_LABELS.get(x, x), help=COV_HELP)
     freq = c2.selectbox("Covariance returns", list(COV_FREQUENCIES),
                         key=f"{prefix}_cov_frequency", help=FREQ_HELP)
-    return {f"{prefix}_cov_estimator": est, f"{prefix}_cov_frequency": freq}
+    out = {f"{prefix}_cov_estimator": est, f"{prefix}_cov_frequency": freq}
+    if est in INDEX_MODELS and titles:
+        import covariance
+        mapping, notes = covariance.index_map(list(titles), est)
+        out[f"{prefix}_cov_index_map"] = mapping
+        with st.expander(f"Indices of the model ({len(set(mapping.values()))})"):
+            show_df(pd.DataFrame({"Title": list(mapping), "Index": list(mapping.values()),
+                                  "Index name": [label(b) for b in mapping.values()]}),
+                    hide_index=True, width="stretch")
+            for n in notes:
+                st.caption(n)
+            st.caption("Index prices come from the cache (the default indices ship with the "
+                       "app), converted to the analysis currency, on the dates of the titles.")
+    return out
 
 
 def _capm_block(selected, start, end):
@@ -676,11 +700,13 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
         with st.spinner("Estimating μ and Σ and computing the frontier..."):
             panel = fr.build_panel(tickers, start, end, base,
                                    (capm_settings or {}).get("adj_only", True))
-            from shrinkage import SAMPLE
+            from covariance import SAMPLE
             covariance_method = (capm_settings or {}).get("mk_cov_estimator", SAMPLE)
             est = fr.estimate_panel(panel, (capm_settings or {}).get("mk_cov_frequency",
                                                                      "Automatic"),
-                                    covariance_method)
+                                    covariance_method,
+                                    (capm_settings or {}).get("mk_cov_index_map"),
+                                    (capm_settings or {}).get("adj_only", True))
             mu, sigma, intensity = est.mu, est.sigma, est.intensity
             capm_rows, capm_ccys = {}, []
             historical_mu = mu.copy()
@@ -698,7 +724,10 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
                     comparison_error = str(e)
             prices = fr.end_prices(panel.titles, panel.prices.index[-1], base)
         import cache_store as cs
-        deps = data_inputs(panel.titles + list({r["benchmark"] for r in capm_rows.values()}), panel.fx["Currency"].tolist() + capm_ccys, base,
+        index_ccys = [cs.ticker_currency(b) for b in set(est.index_map.values())]
+        deps = data_inputs(panel.titles + list({r["benchmark"] for r in capm_rows.values()})
+                           + list(set(est.index_map.values())),
+                           panel.fx["Currency"].tolist() + capm_ccys + index_ccys, base,
                            st.session_state.get("mk_rf_sel"))
         st.session_state["mk_frontier"] = {
             "deps": deps, "fp": cs.fingerprint(deps),
@@ -983,7 +1012,7 @@ def saved_report(res: dict, p, sel_kind: str, capital: float, alloc,
     cash = float(getattr(p, "cash", 0.0) or 0.0)
     sr = p.sharpe(rf) if rf is not None else float("nan")
     rep = {
-        "kind": "frontier", "calc_version": "frontier-1",
+        "kind": "frontier", "calc_version": _CALC_VERSION,
         "alpha": float(p.alpha) if hasattr(p, "alpha") else None,
         "data_fingerprint": fr.fingerprint(panel.R),
         "objective": sel_kind,
@@ -994,7 +1023,7 @@ def saved_report(res: dict, p, sel_kind: str, capital: float, alloc,
         "expected_return": float(p.ret), "volatility": float(p.vol),
         "sharpe": float(sr) if np.isfinite(sr) else None,
         "risk_free_rate": rf, "risk_free": res["rf_txt"],
-        "price_column": "Adj Close", "base_currency": panel.base,
+        **fr.price_provenance(panel), "base_currency": panel.base,
         "effective_period": [str(panel.prices.index[0].date()),
                              str(panel.prices.index[-1].date())],
         "observations": panel.T,
@@ -1010,6 +1039,7 @@ def saved_report(res: dict, p, sel_kind: str, capital: float, alloc,
                           else "×252")),
         "covariance_frequency": getattr(res.get("estimates"), "frequency", "Daily"),
         "covariance_estimator": res.get("covariance_method", "Historical sample"),
+        "covariance_observations": getattr(res.get("estimates"), "observations", panel.T),
         "covariance_shrinkage": res.get("covariance_shrinkage"),
         "capm_diagnostics": res.get("capm_rows", {}),
         "asset_expected_returns": {k: float(v) for k, v in front.mu.items()},
@@ -1351,7 +1381,7 @@ def _rf_at_split(rf, cut, base):
     try:
         if q is None or q.dropna().empty:
             raise ValueError(f"{name} is not in the cache.")
-        return rates.from_series(key, q, end=cut, rule="latest", base=base)
+        return rates.from_series(key, q, end=cut, rule="latest", base=base, published=True)
     except ValueError as e:
         raise ValueError(f"Out-of-sample check unavailable: no usable {name} value at the split "
                          f"date {pd.Timestamp(cut).date()} ({e}). Choose a custom rate or a "
@@ -1386,7 +1416,8 @@ def oos_returns(res: dict, p, kind: str, on_cml: bool):
     inputs = res.get("inputs", {})
     train, test = fr.split_panel(panel)
     est = fr.estimate_panel(train, inputs.get("mk_cov_frequency", "Automatic"),
-                            res.get("covariance_method"))
+                            res.get("covariance_method"), inputs.get("mk_cov_index_map"),
+                            inputs.get("adj_only", True))
     mu = est.mu
     cut = train.prices.index[-1]
     rf = res["rf"]
@@ -1554,6 +1585,13 @@ def _method(res: dict):
                       if est is not None else ""))
         if res.get("covariance_shrinkage") is not None:
             st.caption(f"Ledoit–Wolf estimated shrinkage intensity: {res['covariance_shrinkage']:.2%}")
+        if est is not None and est.betas:
+            betas = pd.DataFrame({"Title": list(est.betas), "Index": [est.index_map[t] for t in est.betas],
+                                  "Beta": list(est.betas.values())})
+            st.caption("Index model betas (slope of each title's returns on its index, same "
+                       "returns as Σ):")
+            show_df(betas, hide_index=True, width="stretch",
+                    column_config={"Beta": st.column_config.NumberColumn(format="%.3f")})
         for n in (est.notes if est is not None else []):
             st.warning(n)
         show_df(front.sigma, width="stretch", column_config={

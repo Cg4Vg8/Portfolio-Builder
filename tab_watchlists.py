@@ -143,8 +143,8 @@ def render(markowitz_label: str, bl_label=None):
                    help="Sets the Investment Universe to these assets (missing ones are "
                         "listed there, to download or leave out). The watchlist is not "
                         "changed by edits made there."):
-        import optimizer_tab
-        optimizer_tab.set_universe(sel, source=f"watchlist '{name}'")
+        import tab_markowitz
+        tab_markowitz.set_universe(sel, source=f"watchlist '{name}'")
         st.session_state["_goto_tab"] = markowitz_label
         st.rerun()
     if bl_label and a.button(f"Open in Black-Litterman ({len(sel)})", key="btn_wl_to_bl",

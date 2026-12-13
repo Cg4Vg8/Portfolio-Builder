@@ -6,12 +6,12 @@ import numpy as np
 import pytest
 from conftest import open_tab
 from streamlit.testing.v1 import AppTest
-from test_optimizer_tab import APP, load
+from test_tab_markowitz import APP, load
 
 import analyses
 import backup
 import black_litterman as bl
-import bl_settings as bs
+import black_litterman_settings as bs
 import cache_store as cs
 
 TITLES = ["AAPL", "MSFT", "ENI.MI"]
@@ -68,6 +68,9 @@ def test_prior_portfolio_and_save(bl_app):
     data = analyses.load_allocation(stem)
     assert data["optimization_model"] == "Black-Litterman"
     assert data["settings"]["bl_model"] == bs.BAYESIAN
+    assert data["covariance_estimator"] == "Ledoit–Wolf"
+    assert data["covariance_observations"] == prior["estimates"].observations
+    assert data["price_columns"] == dict.fromkeys(TITLES, "Adj Close")
     json.dumps(data, allow_nan=False)
     # same name again: refused, the first one kept
     at.button(key="btn_bl_save").click().run()
@@ -247,7 +250,7 @@ def test_market_cap_reference_is_filled_from_cached_shares(bl_app):
 
 
 def test_legacy_record_opens_in_the_single_workflow(bl_app):
-    from test_bl_stability import _saved
+    from test_regressions_black_litterman import _saved
 
     record = _saved(bs.METHODS[1])
     record["settings"]["bl_start"] = "2021-01-01"
@@ -287,3 +290,22 @@ def test_dual_listing_uses_one_asset_through_calculation_and_save(bl_app):
     saved = analyses.load_allocation(analyses.find("One listing per issuer"))
     assert set(saved["assets"]) == {"MSFT", "ENI.MI"}
     assert [row["Ticker"] for row in saved["settings"]["bl_market_capitalizations"]] == saved["assets"]
+
+
+def test_index_model_covariance_and_view_tables(bl_app):
+    """The covariance estimator is offered in Black-Litterman too: the global
+    index model regresses every title on MSCI ACWI. Absolute views have no
+    comparison column."""
+    import covariance as cv
+    cs.get_data("IUSQ.DE", extras=True)
+    at = bl_app
+    at.selectbox(key="bl_cov_estimator").set_value(cv.INDEX_GLOBAL).run()
+    assert not at.exception, at.exception
+    _prior(at)
+    est = at.session_state["bl_prior"]["estimates"]
+    assert est.method == cv.INDEX_GLOBAL and set(est.betas) == set(TITLES)
+    assert set(est.index_map.values()) == {"IUSQ.DE"}
+    assert any("Index model betas" in c.value for c in at.caption)
+    text = [m.value for m in at.markdown]
+    assert any(t.startswith("**Absolute views**") for t in text)
+    assert any(t.startswith("**Relative views**") for t in text)

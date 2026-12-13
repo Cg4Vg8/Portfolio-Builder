@@ -438,12 +438,17 @@ data stay in one folder across sessions. No paid storage is used.
     )
     st.subheader("📊 Markowitz optimization — how it works", anchor="readme-markowitz")
     st.markdown("""**Expected returns estimation.** Historical arithmetic mean remains the default.
-CAPM and Hybrid Historical–CAPM change only the expected-return vector. Covariance estimation is independently selectable (historical sample or one of three Ledoit–Wolf estimators), and so is the return frequency of Σ (daily ×252 or weekly ×52; Automatic = weekly when the titles close at different times).
+CAPM and Hybrid Historical–CAPM change only the expected-return vector. Covariance estimation is independently selectable, in Markowitz and Black–Litterman (historical sample, Ledoit–Wolf shrinkage, or the index model with a global or local indices), and so is the return frequency of Σ (daily ×252 or weekly ×52; Automatic = weekly when the titles close at different times).
 Global benchmark (default IUSQ.DE, an ETF proxy for MSCI ACWI) or local benchmark proxies (SXR8.DE (S&P 500 proxy for the S&P 100 group), EXS1.DE, MIBA.MI, SXRW.DE) may be selected and customised. In Local mode each asset takes, in order: its manual override; itself if it is a configured benchmark (e.g. MIBA.MI: beta = 1); the benchmark of its index groups (shipped or yours; different benchmarks need a choice); otherwise a benchmark must be entered. A table shows each asset's benchmark and how it was assigned. CAPM betas use adjusted prices converted to the analysis currency before matching price endpoints; the beta period and frequency are independently configurable. Betas are slopes of excess returns over the risk-free rate of each period. A manual annual arithmetic market premium is an assumption; historical premiums are estimated per benchmark from its own daily sample as mean(R_m − r_f) ×252, with r_f the rate of the same dates (the chosen rate series), not today's rate; the CAPM line starts at today's r_f. Local premiums are in the same analysis currency and represent a multi-market heuristic. The hybrid combines the historical and CAPM estimates. No benchmark download is automatic; explicit fetch only. Model estimates are not guaranteed forecasts.""")
     st.latex(r"\beta_i=\frac{\operatorname{Cov}(r_i-r_f,\,r_m-r_f)}{\operatorname{Var}(r_m-r_f)},\quad ERP_m=252\,\overline{(r_{m,t}-r_{f,t})},\quad \mu_i^{CAPM}=r_f+\beta_i ERP_m")
     st.latex(r"\mu_i^{hybrid}=(1-\alpha)\mu_i^{hist}+\alpha\mu_i^{CAPM}")
-    st.markdown("**Optional shrinkage estimators.** Ledoit–Wolf estimates the covariance using denominator T, then shrinks it toward a structured target F with an intensity δ estimated from the data and annualises once: a scaled identity (2004), the constant-correlation matrix (2004) or the single-index matrix with the equally weighted market of the titles (2003) — the alternatives of Benninga & Mofkadi, ch. 12. Adjusted beta shrinks the raw beta toward one; the target weight defaults to one third when enabled. Both are off by default. See SHRINKAGE.md for assumptions and references.")
-    st.latex(r"S=Y^\top Y/T,\quad \Sigma_{LW}=k[(1-\delta)S+\delta F],\quad F\in\{\operatorname{tr}(S)I/n,\ \bar\rho\,\sigma_i\sigma_j,\ \beta_i\beta_j\sigma_m^2\},\ k=252\text{ or }52")
+    st.markdown("**Covariance estimators.** *Ledoit–Wolf* estimates the covariance with denominator T, then shrinks it toward a scaled identity with an intensity δ estimated from the data (Ledoit & Wolf, 2004). "
+                "The *index model* (Sharpe 1963; Benninga & Mofkadi, Financial Modeling, §12.5) regresses each title on a market index and keeps the sample variances: "
+                "*global* uses one index for every title (MSCI ACWI, IUSQ.DE), *local* the index of each title's market (the same benchmarks as the local CAPM; a title outside every group uses the global index), "
+                "so that two titles of different markets covary through their indices. Index prices are converted to the analysis currency and paired with the titles on the same dates. "
+                "Adjusted beta shrinks the raw CAPM beta toward one; the target weight defaults to one third when enabled. All are off by default. See COVARIANCE.md for assumptions and references.")
+    st.latex(r"S=Y^\top Y/T,\quad \Sigma_{LW}=k[(1-\delta)S+\delta\,\tfrac{\operatorname{tr}S}{n}I],\quad k=252\text{ or }52")
+    st.latex(r"\sigma_{ij}^{\text{index}}=\beta_i\beta_j\operatorname{Cov}(r_{m(i)},r_{m(j)})\ (i\ne j),\quad \sigma_{ii}^{\text{index}}=s_i^2,\quad \beta_i=\frac{\operatorname{Cov}(r_i,r_{m(i)})}{\operatorname{Var}(r_{m(i)})}")
     st.latex(r"\beta_{used}=(1-\gamma)\beta_{raw}+\gamma")
     st.caption("Example: arithmetic risk-free rate 3%, market premium 6%, beta 1.2 → CAPM 10.2%. With historical mean 14% and CAPM weight 50%, hybrid return 12.1%. See CAPM.md for details, assumptions and sources.")
     st.markdown(
@@ -604,7 +609,7 @@ Moving the target only picks a point already computed.
              r"\Sigma = 252\cdot\frac{Y^\top Y}{T-1}, \\ Y = R - 1_T\,\bar r^\top"
              r"\end{gathered}")
     st.markdown("With the default estimator, the expected return $\\mu_i$ is **estimated** from the historical mean of "
-                "daily returns — an estimate from the past, not a forecast. CAPM and Hybrid replace the expected-return vector. Optionally select Ledoit–Wolf covariance independently. For weights $w$:")
+                "daily returns — an estimate from the past, not a forecast. CAPM and Hybrid replace the expected-return vector. Optionally select Ledoit–Wolf or an index-model covariance independently. For weights $w$:")
     st.latex(r"\begin{gathered}\mu_p = w^\top\mu \quad\text{(estimated return)}, \\ "
              r"\sigma_p^2 = w^\top\Sigma w \quad\text{(variance)}, \\ "
              r"\sigma_p = \sqrt{w^\top\Sigma w} \quad\text{(volatility)}\end{gathered}")

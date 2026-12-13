@@ -26,9 +26,15 @@ from __future__ import annotations
 import io
 import urllib.request
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
 import pandas as pd
+from dateutil.relativedelta import MO
+from pandas.tseries.holiday import (
+    AbstractHolidayCalendar, EasterMonday, GoodFriday, Holiday, next_monday,
+    next_monday_or_tuesday,
+)
 
 PERIODS_PER_YEAR = 252
 ECB_ESTR_URL = ("https://data-api.ecb.europa.eu/service/data/EST/B.EU000A2X2A25.WT"
@@ -52,6 +58,67 @@ RATE_SERIES = {
     "SONIA": RateSeries("SONIA", "SONIA — sterling overnight index average", "GBP",
                         "overnight_act365", "Bank of England"),
 }
+class _TargetCalendar(AbstractHolidayCalendar):
+    rules = [
+        Holiday("New Year's Day", month=1, day=1),
+        GoodFriday,
+        EasterMonday,
+        Holiday("Labour Day", month=5, day=1),
+        Holiday("Christmas Day", month=12, day=25),
+        Holiday("Boxing Day", month=12, day=26),
+    ]
+
+
+class _LondonCalendar(AbstractHolidayCalendar):
+    rules = [
+        Holiday("New Year's Day", month=1, day=1, observance=next_monday),
+        GoodFriday,
+        EasterMonday,
+        Holiday("Early May bank holiday", month=5, day=1, offset=pd.DateOffset(weekday=MO(1))),
+        Holiday("Spring bank holiday", month=5, day=31, offset=pd.DateOffset(weekday=MO(-1))),
+        Holiday("Summer bank holiday", month=8, day=31, offset=pd.DateOffset(weekday=MO(-1))),
+        Holiday("Christmas Day", month=12, day=25, observance=next_monday),
+        Holiday("Boxing Day", month=12, day=26, observance=next_monday_or_tuesday),
+    ]
+
+
+@lru_cache(maxsize=32)
+def _publication_holidays(key: str, first_year: int, last_year: int) -> np.ndarray:
+    calendar = _TargetCalendar() if key == "ESTR" else _LondonCalendar()
+    holidays = calendar.holidays(f"{first_year}-01-01", f"{last_year + 1}-01-10")
+    if key == "SONIA":
+        replaced = pd.to_datetime(["2002-05-27", "2012-05-28", "2020-05-04", "2022-05-30"])
+        extra = pd.to_datetime([
+            "1999-12-31", "2002-06-03", "2002-06-04", "2011-04-29",
+            "2012-06-04", "2012-06-05", "2020-05-08", "2022-06-02",
+            "2022-06-03", "2022-09-19", "2023-05-08",
+        ])
+        holidays = holidays.difference(replaced).union(extra)
+    return holidays.to_numpy(dtype="datetime64[D]")
+
+
+def publication_dates(key: str, observation_dates: pd.DatetimeIndex) -> pd.DatetimeIndex:
+    """Daily availability of cached quotes on the calendar of their provider.
+
+    €STR is released on the next TARGET day. The free SONIA database used by
+    this app carries reformed SONIA one London business day after first
+    publication, two after observation. Before the reform, the same-day
+    18:00 release followed the European close, so use the next London day.
+    The Yahoo Treasury-bill quote is dated by its market session.
+    """
+    dates = pd.DatetimeIndex(observation_dates)
+    if not len(dates) or key not in {"ESTR", "SONIA"}:
+        return dates
+    values = dates.to_numpy(dtype="datetime64[D]")
+    if key == "ESTR":
+        lag = 1
+    else:
+        lag = np.where(values < np.datetime64("2018-04-23"), 1, 2)
+    holidays = _publication_holidays(key, int(dates.year.min()), int(dates.year.max()))
+    available = np.busday_offset(values, lag, roll="backward", holidays=holidays)
+    return pd.DatetimeIndex(available, name=dates.name)
+
+
 # --- conventions ---------------------------------------------------------------------
 def to_effective(quote_pct, convention: str):
     """Annual effective rate (fraction) from a quote in % p.a."""
@@ -132,13 +199,14 @@ def manual(rate_eff: float) -> RiskFree:
 
 def from_series(key: str, quotes: pd.Series, end, start=None, rule: str = "latest",
                 years: float = 1.0, base: str | None = None,
-                stale_days: int = 10) -> RiskFree:
-    """r_f from the quotes (% p.a.) of RATE_SERIES[key]. Only values on or before
-    `end` are used. Raises ValueError if there is no value in the window."""
+                stale_days: int = 10, *, published: bool = False) -> RiskFree:
+    """r_f from cached quotes (% p.a.). With published=True, filter by the
+    provider's availability date. The result retains the observation date."""
     rs = RATE_SERIES[key]
     q = quotes.dropna().sort_index()
     end = pd.Timestamp(end)
-    q = q[q.index <= end]
+    available = publication_dates(key, q.index) if published else q.index
+    q = q[available <= end]
     eff = pd.Series(to_effective(q.to_numpy(float), rs.convention), index=q.index)
     eff = eff[np.isfinite(eff.to_numpy(float)) & (eff.to_numpy(float) > -1.0)]
     if eff.empty:                  # only valid observations count (finite, above -100%)
