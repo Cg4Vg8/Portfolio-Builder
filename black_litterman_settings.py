@@ -89,23 +89,26 @@ def absolute_relative_views(assets, rows):
     _require(isinstance(rows, list) and len(rows) <= 2000, 'views')
     positions = {t: i for i, t in enumerate(assets)}
     P, Q, errors = [], [], []
+    row_numbers = dict.fromkeys(VIEW_TYPES, 0)
     for i, row in enumerate(rows, start=1):
         field = f'view {i}'
         _require(isinstance(row, dict), field)
         kind, asset, versus = (row.get(k) for k in ('Type', 'Asset', 'Versus'))
         _choice(kind, VIEW_TYPES, f'{field} type')
-        _require(isinstance(asset, str) and asset in positions, f'{field} asset')
+        row_numbers[kind] += 1
+        field = f'{kind} view {row_numbers[kind]}'
+        _require(isinstance(asset, str) and asset in positions, f'{field}: choose an asset')
         weights = [0.0] * len(assets)
         weights[positions[asset]] = 1.0
         if kind == 'Relative':
             _require(isinstance(versus, str) and versus in positions and versus != asset,
-                     f'{field} comparison asset (choose a different asset)')
+                     f'{field}: choose a different comparison asset')
             weights[positions[versus]] = -1.0
         else:
-            _require(versus in (None, ''), f'{field} comparison asset (clear it for an absolute view)')
+            _require(versus in (None, ''), f'{field}: clear the comparison asset')
         value, error = row.get(VIEW_VALUE), row.get(VIEW_ERROR)
-        _require(_number(value), f'{field} return or spread')
-        _require(_number(error, MIN_VIEW_ERROR), f'{field} uncertainty (enter a positive value)')
+        _require(_number(value), f'{field}: enter a numeric return or spread')
+        _require(_number(error, MIN_VIEW_ERROR), f'{field}: enter a positive uncertainty')
         P.append(weights)
         Q.append(value / 100)
         errors.append(error / 100)

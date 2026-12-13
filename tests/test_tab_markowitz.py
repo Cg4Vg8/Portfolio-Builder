@@ -654,3 +654,45 @@ def test_saved_limits_are_restored_and_kept_across_tabs(app, private_space):
     assert app.toggle(key="mk_cons_on").value is True and app.number_input(key="mk_hi").value == 45.0
     assert app.session_state["mk_limits_per"] == {"AAPL": (None, 30.0)}
     assert app.session_state["mk_frontier"]["limits"] == lim                 # same constraints
+
+
+@pytest.mark.parametrize(("method", "mapping"), [
+    ("Index model (global)", {"AAPL": "IUSQ.DE", "ENI.MI": "IUSQ.DE"}),
+    ("Index model (local)", {"AAPL": "SXR8.DE", "ENI.MI": "MIBA.MI"}),
+])
+def test_index_model_frontier_and_out_of_sample(app, yahoo, method, mapping):
+    import cache_store as cs
+
+    for benchmark, source in [("SXR8.DE", "ACWI"), ("MIBA.MI", "MSFT")]:
+        yahoo.data[benchmark] = yahoo.data[source].copy()
+    for benchmark in set(mapping.values()):
+        cs.get_data(benchmark, extras=True)
+    ready(app, tuple(mapping))
+    app.selectbox(key="mk_cov_estimator").set_value(method)
+    app.selectbox(key="mk_cov_frequency").set_value("Daily").run()
+    calculate(app)
+    assert not app.error
+    result = app.session_state["mk_frontier"]
+    assert result["frontier"].ok_points
+    est = result["estimates"]
+    assert est.method == method and est.index_map == mapping
+    prices = result["panel"].prices.copy()
+    for benchmark in set(mapping.values()):
+        prices[benchmark] = yahoo.data[benchmark]["Adj Close"]
+    returns = prices.dropna().pct_change().dropna()
+    expected = {asset: returns[asset].cov(returns[index]) / returns[index].var()
+                for asset, index in mapping.items()}
+    assert est.betas == pytest.approx(expected)
+
+    app.checkbox(key="mk_var_oos").check().run()
+    assert not app.exception and not app.error
+    assert metric(app, "Out-of-sample VaR (95%, 1-day)").endswith("%")
+
+
+def test_index_model_missing_benchmark_explained(app):
+    ready(app, ("AAPL", "ENI.MI"))
+    app.selectbox(key="mk_cov_estimator").set_value("Index model (global)").run()
+    calculate(app)
+    assert "mk_frontier" not in app.session_state
+    assert any("Index history unavailable" in e.value and "cache" in e.value for e in app.error)
+    assert any("IUSQ.DE" in m.value for m in app.markdown)

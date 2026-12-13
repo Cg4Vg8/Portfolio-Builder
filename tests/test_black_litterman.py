@@ -97,3 +97,18 @@ def test_reference_recovered_by_existing_solver():
         p=fr.max_sharpe(pd.Series(post,index=idx),cov,rf)
         assert p.ok and p.certified
         assert p.weights.to_numpy()==pytest.approx(w,abs=1e-7)
+
+
+@pytest.mark.parametrize(("kind", "invalid", "message"), [
+    ("Absolute", {"Asset": ""}, "Absolute view 2: choose an asset"),
+    ("Relative", {"Versus": "A"}, "Relative view 2: choose a different comparison asset"),
+])
+def test_view_errors_identify_table_and_row(kind, invalid, message):
+    import black_litterman_settings as settings
+
+    absolute = {"Type": "Absolute", "Asset": "A", settings.VIEW_VALUE: 4,
+                settings.VIEW_ERROR: 2}
+    relative = {**absolute, "Type": "Relative", "Versus": "B"}
+    row = absolute if kind == "Absolute" else relative
+    with pytest.raises(ValueError, match=message):
+        settings.absolute_relative_views(["A", "B"], [absolute, relative, {**row, **invalid}])
