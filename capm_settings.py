@@ -49,9 +49,17 @@ def migrate_settings(s):
             if old in s:
                 v = s.pop(old)
                 s.setdefault(new, v)
+        replaced = {}
         for k, (old, new) in LEGACY_BENCHMARKS.items():
             if s.get(k) == old:
-                s[k] = new
+                s[k], replaced[old] = new, new
+        premiums, mapping = s.get('mk_capm_premiums'), s.get('mk_capm_mapping')
+        if replaced and isinstance(premiums, dict):     # manual premiums follow their benchmark
+            for old, new in replaced.items():
+                if old in premiums and new not in premiums:
+                    premiums[new] = premiums.pop(old)
+        if replaced and isinstance(mapping, dict):
+            s['mk_capm_mapping'] = {t: replaced.get(b, b) for t, b in mapping.items()}
     return s
 
 

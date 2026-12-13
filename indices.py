@@ -98,7 +98,7 @@ class BenchmarkDef:
 # Every benchmark is a listing on the home market of its index, in the local
 # currency (USD, EUR, GBp): it closes with the stocks it stands for, so daily
 # betas pair synchronous returns. MSCI ACWI has no home market: its US listing
-# trades in the index currency (USD). All have at least ten years of history.
+# trades in the index currency (USD). All have at least five years of history.
 EXCHANGES = {"DE": "Xetra", "MI": "Borsa Italiana", "L": "London Stock Exchange"}
 
 

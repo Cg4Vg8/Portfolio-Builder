@@ -176,6 +176,10 @@ def test_saved_default_benchmarks_of_earlier_versions_load_as_local_currency_lis
     assert s['mk_capm_global'] == 'ACWI'
     assert s[cfg.local_key('sp100')] == 'OEF' and s[cfg.local_key('ftse100')] == 'CUKX.L'
     assert s[cfg.local_key('dax40')] == 'EXS1.DE'
+    s = {'mk_capm_global': 'IUSQ.DE', 'mk_capm_premiums': {'IUSQ.DE': 4.0},
+         'mk_capm_mapping': {'AAPL': 'IUSQ.DE'}}
+    cfg.validate_settings(s, lambda t: True)
+    assert s['mk_capm_premiums'] == {'ACWI': 4.0} and s['mk_capm_mapping'] == {'AAPL': 'ACWI'}
     typed = {'mk_capm_global': 'VWCE.DE'}                     # a user's own choice stays
     cfg.validate_settings(typed, lambda t: True)
     assert typed['mk_capm_global'] == 'VWCE.DE'
