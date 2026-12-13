@@ -1184,10 +1184,10 @@ def _results():
         b1, b2 = st.columns([4, 1.3], vertical_alignment="bottom")
         b1.slider("Target annual return (estimated, %)", float(fl(r0)), float(ce(r1)),
                   step=0.01, key="mk_ret_bar", on_change=_on_target, args=("mk_ret_bar",),
-                  help=f"The selected portfolio moves {where}. Moves the volatility too.")
+                  help=f"Choose a target expected return {where}. Volatility updates with the selected portfolio.")
         b2.number_input("Type it (%)", min_value=r0 * 100, max_value=r1 * 100, step=0.01,
                         format="%.4f", key="mk_ret_num", on_change=_on_target,
-                        args=("mk_ret_num",), help="Exact target annual return, in %.")
+                        args=("mk_ret_num",), help="Target expected annual return, in percent.")
         b3, b4 = st.columns([4, 1.3], vertical_alignment="bottom")
         b3.slider("Target annual volatility (estimated, %)", float(fl(v0)), float(ce(v1)),
                   step=0.01, key="mk_vol_bar", on_change=_on_target, args=("mk_vol_bar",),
@@ -1195,7 +1195,7 @@ def _results():
                        "Moves the return too.")
         b4.number_input("Type it (%) ", min_value=v0 * 100, max_value=v1 * 100, step=0.01,
                         format="%.4f", key="mk_vol_num", on_change=_on_target,
-                        args=("mk_vol_num",), help="Exact target annual volatility, in %.")
+                        args=("mk_vol_num",), help="Target annual volatility, in percent.")
         st.button("↺ Optimal portfolio (max Sharpe)" if front.tangency is not None
                   else "↺ Global minimum variance", key="btn_to_optimal", on_click=_to_optimal)
     else:
@@ -1249,7 +1249,7 @@ def _results():
             y=alt.Y("Return:Q", axis=alt.Axis(format=".1%")), color="Estimator:N",
             order="Target:Q", tooltip=["Estimator:N", alt.Tooltip("Return:Q",format=".2%"),
                                         alt.Tooltip("Volatility:Q",format=".2%")]), width="stretch")
-        st.caption("Same assets, covariance, constraints and risk-free rate. Different expected returns are model assumptions, not realized performance.")
+        st.caption("Both frontiers use the same assets, covariance, constraints and risk-free rate. The difference comes from how each model estimates expected return.")
         rows = []
         for name, f in models:
             if f.tangency is not None:
@@ -1618,9 +1618,9 @@ def cached_titles() -> list:
 
 def render():
     st.write(f"### 📊 {TAB_TITLE}")
-    st.caption("Which portfolio of these titles has the lowest estimated risk, how much more "
-               "risk buys a higher estimated return, and which one is optimal for the "
-               "risk-free rate (maximum Sharpe ratio)? Formulas in *Data and method* below "
+    st.caption("Compare portfolios by expected return and volatility. Find the portfolio with the lowest "
+               "volatility or the highest Sharpe ratio at your chosen risk-free rate. "
+               "See the formulas in *Data and method* below "
                "and in the README tab.")
     titles = cached_titles()
     if len(titles) < 2 and not st.session_state.get("mk_missing"):

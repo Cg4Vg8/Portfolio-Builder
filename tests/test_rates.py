@@ -7,6 +7,27 @@ import cache_store as cs
 import rates
 
 
+@pytest.mark.parametrize(("observed", "estr", "sonia"), [
+    # Easter: both calendars close on Good Friday and Easter Monday.
+    ("2024-03-28", "2024-04-02", "2024-04-03"),
+    # May 1 is a TARGET holiday. London observes the first Monday of May.
+    ("2024-04-30", "2024-05-02", "2024-05-02"),
+    ("2024-05-03", "2024-05-06", "2024-05-08"),
+    # Christmas and Boxing Day on weekdays, then on Saturday/Sunday and Sunday/Monday.
+    ("2024-12-24", "2024-12-27", "2024-12-30"),
+    ("2021-12-24", "2021-12-27", "2021-12-30"),
+    ("2022-12-23", "2022-12-27", "2022-12-29"),
+    # UK Platinum Jubilee, state funeral and coronation bank holidays.
+    ("2022-06-01", "2022-06-02", "2022-06-07"),
+    ("2022-09-16", "2022-09-19", "2022-09-21"),
+    ("2023-05-05", "2023-05-08", "2023-05-10"),
+])
+def test_publication_dates_across_market_holidays(observed, estr, sonia):
+    observations = pd.DatetimeIndex([observed])
+    assert rates.publication_dates("ESTR", observations).equals(pd.DatetimeIndex([estr]))
+    assert rates.publication_dates("SONIA", observations).equals(pd.DatetimeIndex([sonia]))
+
+
 def test_conventions_to_effective():
     # overnight act/360 compounded daily over 365 days
     assert rates.to_effective(3.6, "overnight_act360") == pytest.approx((1 + 0.036 / 360) ** 365 - 1)

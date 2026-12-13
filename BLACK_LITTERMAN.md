@@ -17,7 +17,7 @@ The calculation requires one positive amount per asset and exchange rates for fo
 
 ## Model
 
-By default, the covariance Σ is the annualized Ledoit–Wolf estimate of historical returns in the analysis currency, with shrinkage toward a scaled identity. The app also supports sample and index-based covariance estimates. The default frequency is selected automatically from the markets and the available sample. Weekly estimates use completed weeks. Results show the number of observations and the shrinkage intensity. The equilibrium excess return vector is π = δΣw, with total returns μ₀ = r_f 1 + π.
+The Black–Litterman tab opens with Ledoit–Wolf selected for annualized covariance Σ in the analysis currency. It shrinks the sample covariance toward a scaled identity matrix. Historical sample is the initial selection in the Markowitz tab. Both tabs also offer a global index model (one benchmark for all assets) and a local index model (each asset uses its market benchmark). See [Covariance estimation](COVARIANCE.md). The default frequency is selected automatically from the markets and the available sample. Weekly estimates use completed weeks. Results show the number of observations and, for Ledoit–Wolf, the shrinkage intensity. The equilibrium excess return vector is π = δΣw, with total returns μ₀ = r_f 1 + π.
 
 An absolute view puts +1 on one asset and specifies its annual total return. The model subtracts the risk-free rate to express the target in excess-return units. A relative view puts +1 on the first asset and −1 on the second and specifies the difference in annual returns.
 

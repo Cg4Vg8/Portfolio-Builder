@@ -381,9 +381,9 @@ def _view_editor(kind, titles, seed_rows, columns, config, tag):
 
 
 def _uncertainty_rows(titles):
-    st.caption('Leave both tables empty to keep the market-implied returns. Each view has an '
-               'uncertainty: one standard error, in percentage points; the smaller it is, the '
-               'more the view moves the returns.')
+    st.caption('Leave both tables empty to use market-implied returns. '
+               'A view with lower uncertainty has more influence on '
+               'expected returns.')
     seed = [dict(r) for r in st.session_state.get('bl_seed_rows') or []]
     for r in seed:                                   # saved rows use the generic value column
         if r.get('Type') == 'Absolute':
@@ -392,28 +392,28 @@ def _uncertainty_rows(titles):
             r[REL_SPREAD] = r.get(VIEW_VALUE)
     error = st.column_config.NumberColumn(
         VIEW_ERROR, min_value=MIN_VIEW_ERROR, default=DEFAULT_VIEW_ERROR, step=0.1, required=True,
-        help='One standard error of the view, in percentage points. Example: 3 means the '
-             'return is expected within ±3 pp about two times out of three.')
+        help='Enter one standard error in percentage points. For a view of 8%, an uncertainty of 3 '
+             'places 5% and 11% one standard error from the estimate.')
     c1, c2 = st.columns(2)
     with c1:
         st.markdown('**Absolute views** · the expected annual return of one asset')
         absolute = _view_editor('Absolute', titles, seed, ['Asset', ABS_RETURN, VIEW_ERROR], {
             'Asset': st.column_config.SelectboxColumn(options=titles, required=True),
             ABS_RETURN: st.column_config.NumberColumn(
-                step=0.1, required=True, help='Total annual return, e.g. 8 for 8%.'),
+                step=0.1, required=True, help='Enter the expected annual total return as a percentage, for example 8 for 8%.'),
             VIEW_ERROR: error}, 'abs')
     with c2:
         st.markdown('**Relative views** · one asset against another')
         relative = _view_editor('Relative', titles, seed,
                                 ['Asset', 'Versus', REL_SPREAD, VIEW_ERROR], {
             'Asset': st.column_config.SelectboxColumn(
-                options=titles, required=True, help='The asset expected to do better (or worse).'),
+                options=titles, required=True, help='Choose the asset whose expected return you want to compare.'),
             'Versus': st.column_config.SelectboxColumn(
-                'Versus', options=titles, required=True, help='The asset it is compared with.'),
+                'Versus', options=titles, required=True, help='Choose the comparison asset.'),
             REL_SPREAD: st.column_config.NumberColumn(
                 step=0.1, required=True,
-                help='Annual return of Asset minus that of Versus, in percentage points; '
-                     'negative for underperformance.'),
+                help='Expected annual return of the first asset minus that of the comparison asset, in percentage points. '
+                     'Enter a negative value if you expect the first asset to underperform.'),
             VIEW_ERROR: error}, 'rel')
     tau = st.number_input(
         'Prior uncertainty (τ)', min_value=.000001, value=.05, step=.01, format='%.6f', key='bl_tau',
@@ -505,7 +505,7 @@ def render():
     if previous_rf and rf_key!=previous_rf:
         st.warning('The previous risk-free series is unavailable. Review the current selection before calculating.')
     st.markdown('### 2. Market equilibrium')
-    st.caption('Market weights use capitalizations on the analysis date. For ETFs and funds, the reference uses fund size.')
+    st.caption('Market weights reflect each stock’s market capitalization or each fund’s size on the analysis date.')
     if len(selected)<2 or missing or start>=end or rf is None:
         st.info('Choose at least two eligible assets, resolve missing assets and choose a valid period and risk-free rate.'); return
     stat=fr.universe_status(selected,start,end,base,adj_only); bad=stat[stat['Status']=='Excluded']
@@ -527,7 +527,7 @@ def render():
             return
     delta = st.number_input(
         'Market risk aversion (δ)', min_value=.000001, value=2.5, step=.1, key='bl_lambda',
-        help='Scales the equilibrium excess returns implied by the market weights.',
+        help='Higher risk aversion increases the market risk premium implied by the same portfolio weights and covariance.',
     )
     cov = mk.covariance_inputs('bl', selected, default=LEDOIT_WOLF)
     index_map = cov.get('bl_cov_index_map') or {}
