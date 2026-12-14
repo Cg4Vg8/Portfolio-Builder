@@ -188,6 +188,10 @@ ADJ_ONLY_HELP = ("On (default): only Adjusted Close (dividends and splits includ
                  "used wherever it exists, and the titles on Close are listed.")
 
 
+# Eligibility depends on stored histories and analysis inputs, independently of CAPM controls.
+_universe_status = cs.cached_table(fr.universe_status)
+
+
 def _universe_block(titles: list, start, end, base: str) -> list:
     """Investment Universe: the source, the selectable table (filters keep the
     selection), and the eligibility of the selected titles. Returns the
@@ -226,7 +230,7 @@ def _universe_block(titles: list, start, end, base: str) -> list:
     if start >= end:
         st.error("The start date must be before the end date.")
         return []
-    stat = fr.universe_status(selected, start, end, base, ss.get("mk_adj_only", True))
+    stat = _universe_status(selected, start, end, base, ss.get("mk_adj_only", True))
     ok = stat.loc[stat["Status"] == "Eligible", "Ticker"].tolist()
     bad = stat[stat["Status"] == "Excluded"]
     st.caption(f"Available: **{len(titles)}** · Selected: **{len(selected)}** · "
@@ -411,14 +415,16 @@ def covariance_inputs(prefix: str, titles=(), *, default=None) -> dict:
         import covariance
         mapping, notes = covariance.index_map(list(titles), est)
         out[f"{prefix}_cov_index_map"] = mapping
-        with st.expander(f"Indices of the model ({len(set(mapping.values()))})"):
-            show_df(pd.DataFrame({"Title": list(mapping), "Index": list(mapping.values()),
-                                  "Index name": [label(b) for b in mapping.values()]}),
-                    hide_index=True, width="stretch")
-            for n in notes:
-                st.caption(n)
-            st.caption("Index prices come from the cache (the default indices ship with the "
-                       "app), converted to the analysis currency, on the dates of the titles.")
+        with st.expander(f"Indices of the model ({len(set(mapping.values()))})",
+                         key=f"{prefix}_indices_open", on_change="rerun") as section:
+            if section.open:
+                show_df(pd.DataFrame({"Title": list(mapping), "Index": list(mapping.values()),
+                                      "Index name": [label(b) for b in mapping.values()]}),
+                        hide_index=True, width="stretch")
+                for n in notes:
+                    st.caption(n)
+                st.caption("Index prices come from the cache (the default indices ship with the "
+                           "app), converted to the analysis currency, on the dates of the titles.")
     return out
 
 
@@ -496,11 +502,13 @@ def _local_benchmarks(selected, local):
     import capm
     import index_groups
     import indices
+    import workspace
     ss = st.session_state
     st.caption("Each asset uses the benchmark of its index group; an asset that is "
                "itself a configured benchmark uses itself (beta = 1). Benchmarks trade on "
                "the home market of their index, in local currency (S&P 100: OEF).")
-    groups = {t: [gid for gid, _ in index_groups.groups_of(t)] for t in selected}
+    data = workspace.load()
+    groups = {t: [gid for gid, _ in index_groups.groups_of(t, data)] for t in selected}
     used = {gid for ids in groups.values() for gid in ids}
     shipped = [d for d in indices.REGISTRY.values() if d.id in used]
     if shipped:
@@ -512,39 +520,69 @@ def _local_benchmarks(selected, local):
                      + indices.describe_listing(d.benchmark, d.benchmark_name,
                                                 d.benchmark_currency, d.exposure)
                      + ")").strip().upper()
-    custom = {gid: v.get("benchmark", "") for gid, v in index_groups.custom_groups().items()}
+    custom = {gid: v.get("benchmark", "") for gid, v in index_groups.custom_groups(data).items()}
 
     def resolve(ovr):
         return capm.resolve_benchmarks(selected, "Local", capm.GLOBAL, local, ovr,
                                        groups_of=groups.get, custom=custom)
 
-    def current():
-        return {t: str(ss.get(f"mk_capm_override_{t}") or "").strip().upper()
-                for t in selected if str(ss.get(f"mk_capm_override_{t}") or "").strip()}
-
-    first = resolve(current())
-    with st.expander("Override benchmarks (optional)", expanded=not first.ok):
-        st.caption("Leave empty to use the assignment shown in the table.")
-        auto = resolve({})
-        for t in selected:
-            key = f"mk_capm_override_{t}"
-            if t in auto.candidates:
-                opts = ["", *auto.candidates[t]]
-                if ss.get(key) not in opts:
-                    ss.pop(key, None)
-                st.selectbox(f"Benchmark for {t}", opts, key=key,
-                             format_func=lambda x: x or "— choose —")
-            else:
-                st.text_input(f"Benchmark for {t}", key=key,
-                              placeholder=auto.mapping.get(t, "required"))
-    overrides = current()
-    r = resolve(overrides)
+    overrides = {}
+    for ticker in selected:
+        value = str(ss.get(f"mk_capm_override_{ticker}") or "").strip().upper()
+        if value:
+            overrides[ticker] = value
+    resolution = resolve(overrides)
+    editing = None
+    # opens by itself when an asset is left without a benchmark (not each run:
+    # the user can still close it)
+    if not resolution.ok and ss.get("_mk_overrides_ok", True):
+        ss["mk_overrides_open"] = True
+    ss["_mk_overrides_ok"] = resolution.ok
+    with st.expander("Override benchmarks (optional)", key="mk_overrides_open",
+                     on_change="rerun") as section:
+        if section.open and selected:
+            auto = resolve({}) if overrides else resolution
+            # Group settings can change while a different asset is being edited.
+            invalid = [t for t, options in auto.candidates.items()
+                       if t in overrides and overrides[t] not in options]
+            for t in invalid:
+                overrides.pop(t)
+                ss.pop(f"mk_capm_override_{t}", None)
+            if invalid:
+                resolution = resolve(overrides)
+            default = next(iter(resolution.unresolved), selected[0])
+            editing = st.selectbox("Asset to edit", selected, index=list(selected).index(default),
+                                   key="mk_benchmark_asset")
+            if editing is not None:
+                key = f"mk_capm_override_{editing}"
+                if editing in auto.candidates:
+                    options = ["", *auto.candidates[editing]]
+                    if ss.get(key) not in options:
+                        ss.pop(key, None)
+                    value = st.selectbox(f"Benchmark for {editing}", options, key=key,
+                                         format_func=lambda x: x or "Choose a benchmark")
+                else:
+                    value = st.text_input(f"Benchmark for {editing}", key=key,
+                                          placeholder=auto.mapping.get(editing, "required"),
+                                          help="Clear the field to use the automatic assignment.")
+                value = (value or "").strip().upper()
+                if value != overrides.get(editing, ""):
+                    if value:
+                        overrides[editing] = value
+                    else:
+                        overrides.pop(editing, None)
+                    resolution = resolve(overrides)
+    # Streamlit discards a hidden widget's value unless it is retained explicitly.
+    for ticker, value in overrides.items():
+        if ticker != editing:
+            ss[f"mk_capm_override_{ticker}"] = value
+    r = resolution
     rows = []
     for t in selected:
         if t in r.mapping:
             how = capm.SOURCES[r.source[t]]
             if r.source[t] == "index":
-                how += f" ({', '.join(index_groups.name_of(gid) for gid in r.groups[t])})"
+                how += f" ({', '.join(index_groups.name_of(gid, data) for gid in r.groups[t])})"
             rows.append({"Asset": t, "Benchmark": r.mapping[t], "Assignment": how})
         else:
             rows.append({"Asset": t, "Benchmark": "—",

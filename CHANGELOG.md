@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-14 (c) — Load details when opened
+
+- Collapsed sections are no longer built on every run: the Cache column filters
+  (active filters keep filtering the rows while the section is closed), the Cache
+  and Catalog label editors, the indices of the index model, and the
+  Black–Litterman diagnostics, model matrices and frontier chart are built only
+  when opened. Cache tab with ~300 titles: open 1.5 s → 1.0 s, rerun 0.55 s → 0.4 s.
+- *Override benchmarks* (local CAPM) edits one asset at a time (*Asset to edit*)
+  instead of one field per selected asset; overrides of the other assets are kept.
+  It opens by itself on the asset to fix when an asset is left without a benchmark.
+- The Markowitz eligibility table is remembered until its inputs or the stored
+  data change.
+
 ## 2026-12-14 (b) — Faster pages
 
 - Stored dates are parsed by a remembered ISO parser (`cache_store.as_date`):

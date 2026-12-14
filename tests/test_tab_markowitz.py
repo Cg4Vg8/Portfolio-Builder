@@ -696,3 +696,29 @@ def test_index_model_missing_benchmark_explained(app):
     assert "mk_frontier" not in app.session_state
     assert any("Index history unavailable" in e.value and "cache" in e.value for e in app.error)
     assert any("ACWI" in m.value for m in app.markdown)
+
+
+def test_eligibility_reused_until_inputs_or_stored_data_change(yahoo, monkeypatch):
+    from unittest.mock import Mock
+
+    import cache_store as cs
+    import tab_markowitz as tab
+
+    # Keep the minute boundary out of this check, retaining the actual storage revisions.
+    stamp = cs.storage_stamp
+    monkeypatch.setattr(cs, "storage_stamp", lambda: stamp()[:2] + stamp()[3:])
+    cs.get_data("AAPL", extras=True)
+    build = Mock(wraps=fr._universe_status)
+    monkeypatch.setattr(fr, "_universe_status", build)
+    start, end = "2021-01-01", "2024-01-01"
+
+    def status(base):
+        return tab._universe_status(["AAPL"], start, end, base, True).iloc[0]["Status"]
+
+    assert status("EUR") == status("EUR") == "Excluded"
+    assert build.call_count == 1
+    assert status("USD") == "Eligible"
+    assert build.call_count == 2
+    cs.get_data("USDEUR=X", extras=True)
+    assert status("EUR") == "Eligible"
+    assert build.call_count == 3

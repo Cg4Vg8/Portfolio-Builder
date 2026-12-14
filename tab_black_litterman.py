@@ -639,31 +639,34 @@ def render():
     ui.show_df(allocation, hide_index=True, column_config={
         column: ui.pct_col() for column in allocation.columns if column != 'Ticker'
     })
-    with st.expander("Expected returns and view diagnostics"):
-        ret=pd.DataFrame({'Ticker':selected,'Historical':hist.to_numpy(),'Prior':prior,'Adjusted':front.mu.to_numpy(),'Difference vs prior':front.mu.to_numpy()-prior})
-        ui.show_df(ret,hide_index=True,column_config={c:ui.pct_col() for c in ret.columns if c!='Ticker'})
-        if len(out['result'].P):
-            result = out['result']
-            view_returns = pd.DataFrame({
-                'View': range(1, len(result.P) + 1),
-                'Equilibrium': result.P @ prior,
-                'View target': result.Q + rf.rate * result.P.sum(axis=1),
-                'Posterior': result.P @ front.mu.to_numpy(),
-                'View uncertainty': np.sqrt(np.diag(result.omega)),
-            })
-            ui.show_df(view_returns, hide_index=True, column_config={
-                column: ui.pct_col() for column in view_returns.columns if column != 'View'
-            })
-            with st.expander('Model matrices'):
-                st.write('View exposures (P)')
-                ui.show_df(pd.DataFrame(result.P, columns=selected))
-                st.write('View targets in excess-return units (Q)')
-                ui.show_df(pd.DataFrame({'Q': result.Q}))
-                st.write('View error covariance (Ω)')
-                ui.show_df(pd.DataFrame(result.omega))
-        st.download_button('Export expected returns CSV',ret.to_csv(index=False),'bl_returns.csv',key='dl_bl_returns')
-    with st.expander("Efficient frontier"):
-        st.altair_chart(mk.frontier_chart(front,0,names),width='stretch',theme=None)
+    with st.expander("Expected returns and view diagnostics", key="bl_diagnostics_open", on_change="rerun") as section:
+        if section.open:
+            ret=pd.DataFrame({'Ticker':selected,'Historical':hist.to_numpy(),'Prior':prior,'Adjusted':front.mu.to_numpy(),'Difference vs prior':front.mu.to_numpy()-prior})
+            ui.show_df(ret,hide_index=True,column_config={c:ui.pct_col() for c in ret.columns if c!='Ticker'})
+            if len(out['result'].P):
+                result = out['result']
+                view_returns = pd.DataFrame({
+                    'View': range(1, len(result.P) + 1),
+                    'Equilibrium': result.P @ prior,
+                    'View target': result.Q + rf.rate * result.P.sum(axis=1),
+                    'Posterior': result.P @ front.mu.to_numpy(),
+                    'View uncertainty': np.sqrt(np.diag(result.omega)),
+                })
+                ui.show_df(view_returns, hide_index=True, column_config={
+                    column: ui.pct_col() for column in view_returns.columns if column != 'View'
+                })
+                with st.expander('Model matrices', key='bl_matrices_open', on_change="rerun") as section:
+                    if section.open:
+                        st.write('View exposures (P)')
+                        ui.show_df(pd.DataFrame(result.P, columns=selected))
+                        st.write('View targets in excess-return units (Q)')
+                        ui.show_df(pd.DataFrame({'Q': result.Q}))
+                        st.write('View error covariance (Ω)')
+                        ui.show_df(pd.DataFrame(result.omega))
+            st.download_button('Export expected returns CSV',ret.to_csv(index=False),'bl_returns.csv',key='dl_bl_returns')
+    with st.expander("Efficient frontier", key="bl_chart_open", on_change="rerun") as section:
+        if section.open:
+            st.altair_chart(mk.frontier_chart(front,0,names),width='stretch',theme=None)
 
     cap=st.number_input(f'Capital ({base})',min_value=1.,value=10000.,key='bl_capital')
     table,alloc,note=mk.weights_table(p,names,cap,fr.end_prices(selected,panel.prices.index[-1],base),base=base)

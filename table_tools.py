@@ -78,6 +78,8 @@ def _version(prefix: str) -> int:
 
 def reset_filters(prefix: str):
     """Callback: every column filter of the table back to 'no filter'."""
+    for key in st.session_state.pop(f"{prefix}_defaults", {}):
+        st.session_state.pop(key, None)
     st.session_state[f"{prefix}_ver"] = _version(prefix) + 1
 
 
@@ -99,19 +101,38 @@ def column_filters(df: pd.DataFrame, prefix: str, columns: list | None = None,
                    n_cols: int = 3) -> tuple:
     """Render one filter per column (in the current container) and return
     (filtered df, list of active filters as text)."""
+    return _filter_columns(df, prefix, columns, st.columns(n_cols))
+
+
+def active_column_filters(df: pd.DataFrame, prefix: str, columns: list) -> tuple:
+    """Apply saved filter values without creating widgets."""
+    return _filter_columns(df, prefix, columns, None)
+
+
+def _filter_columns(df, prefix, columns, grid):
     ver = _version(prefix)
     cols = [c for c in (columns or list(df.columns)) if c in df.columns]
-    grid = st.columns(n_cols)
+    ss = st.session_state
+    previous = ss.get(f"{prefix}_defaults", {})
+    if grid is None:
+        # Keep active widget values across Streamlit's hidden-widget cleanup.
+        active_keys = {k for k, default in previous.items() if _is_active(k, default)}
+        for k in active_keys:
+            ss[k] = ss[k]
+        if not active_keys:
+            return df, []
     mask = pd.Series(True, index=df.index)
     active, defaults = [], {}
     for i, c in enumerate(cols):
         s = df[c]
-        box = grid[i % n_cols]
+        box = grid[i % len(grid)] if grid is not None else None
         kind = _kind(s)
         key = f"{prefix}_f{ver}_{c}"
+        if grid is None and not any(k == key or k.startswith(key + "_") for k in active_keys):
+            continue
         if kind == "bool":
             defaults[key] = None
-            v = box.segmented_control(c, ["Yes", "No"], key=key)
+            v = box.segmented_control(c, ["Yes", "No"], key=key) if box is not None else ss.get(key)
             if v:
                 mask &= s.fillna(False).astype(bool) == (v == "Yes")
                 active.append(f"{c}: {v}")
@@ -122,9 +143,11 @@ def column_filters(df: pd.DataFrame, prefix: str, columns: list | None = None,
             lo, hi = d.min().date(), d.max().date()
             if hi <= lo:
                 continue
-            defaults[f"{key}_{lo}_{hi}"] = (lo, hi)
-            rng = box.slider(c, min_value=lo, max_value=hi, value=(lo, hi),
-                             key=f"{key}_{lo}_{hi}", format="YYYY-MM-DD")
+            range_key = f"{key}_{lo}_{hi}"
+            defaults[range_key] = (lo, hi)
+            rng = (box.slider(c, min_value=lo, max_value=hi, value=(lo, hi),
+                             key=range_key, format="YYYY-MM-DD")
+                   if box is not None else ss.get(range_key, (lo, hi)))
             if tuple(rng) != (lo, hi):
                 a, b = pd.Timestamp(rng[0]), pd.Timestamp(rng[1]) + pd.Timedelta(days=1)
                 mask &= s.notna() & (s >= a) & (s < b)
@@ -138,9 +161,11 @@ def column_filters(df: pd.DataFrame, prefix: str, columns: list | None = None,
             if hi <= lo:
                 continue
             step = 1 if is_int else max((hi - lo) / 200.0, 1e-6)
-            defaults[f"{key}_{lo}_{hi}"] = (lo, hi)
-            rng = box.slider(c, min_value=lo, max_value=hi, value=(lo, hi), step=step,
-                             key=f"{key}_{lo}_{hi}")
+            range_key = f"{key}_{lo}_{hi}"
+            defaults[range_key] = (lo, hi)
+            rng = (box.slider(c, min_value=lo, max_value=hi, value=(lo, hi), step=step,
+                             key=range_key)
+                   if box is not None else ss.get(range_key, (lo, hi)))
             if tuple(rng) != (lo, hi):
                 mask &= s.notna() & (s >= rng[0]) & (s <= rng[1])
                 active.append(f"{c}: {rng[0]:g} → {rng[1]:g}")
@@ -148,38 +173,47 @@ def column_filters(df: pd.DataFrame, prefix: str, columns: list | None = None,
             import catalog
             import indices
             opts = catalog.group_options(s)
-            counts = {g: int(catalog.in_groups(s, [g]).sum()) for g in opts}
+            if box is not None:
+                counts = {g: int(catalog.in_groups(s, [g]).sum()) for g in opts}
             defaults[key] = []
             if key in st.session_state:       # earlier group names read as the new ones
                 st.session_state[key] = list(dict.fromkeys(
                     g for g in map(indices.group_name, st.session_state[key]) if g in opts))
-            chosen = box.multiselect(catalog.GROUP_LABEL, opts, key=key,
+            chosen = (box.multiselect(catalog.GROUP_LABEL, opts, key=key,
                                      placeholder="All", help=catalog.GROUP_HELP,
                                      format_func=lambda x, counts=counts: f"{x} · {counts[x]}")
+                      if box is not None else ss.get(key, []))
             if chosen:
                 mask &= catalog.in_groups(s, chosen)
                 active.append(f"{catalog.GROUP_LABEL}: " + ", ".join(chosen))
         else:
             vals = _text_values(s)
             counts = vals.value_counts()
-            opts = sorted(counts.index, key=lambda x: (x == BLANK, str(x).upper()))
+            if box is not None:
+                opts = sorted(counts.index, key=lambda x: (x == BLANK, str(x).upper()))
             defaults[key] = []
             if key in st.session_state:          # values that no longer exist (deleted,
                 st.session_state[key] = [v for v in st.session_state[key] if v in counts.index]
-            chosen = box.multiselect(c, opts, key=key, placeholder="All",
+            chosen = (box.multiselect(c, opts, key=key, placeholder="All",
                                      format_func=lambda x, counts=counts: f"{x} · {counts[x]}")
+                      if box is not None else ss.get(key, []))
             if chosen:
                 mask &= vals.isin(chosen)
                 active.append(f"{c}: " + ", ".join(chosen[:3])
                               + (f" +{len(chosen) - 3}" if len(chosen) > 3 else ""))
-    st.session_state[f"{prefix}_defaults"] = defaults
+    if grid is not None:
+        ss[f"{prefix}_defaults"] = defaults
     return df[mask], active
+
+
+def _is_active(key, default):
+    value = st.session_state.get(key)
+    return value not in (default, None, [], ()) and not (
+        isinstance(default, tuple) and tuple(value) == default)
 
 
 def n_active(prefix: str) -> int:
     """Number of column filters currently set, read from the widget state before
     the widgets are drawn (so a label above them is never one click behind)."""
     defaults = st.session_state.get(f"{prefix}_defaults", {})
-    return sum(1 for k, d in defaults.items()
-               if k in st.session_state and st.session_state[k] not in (d, None, [], ())
-               and not (isinstance(d, tuple) and tuple(st.session_state[k]) == d))
+    return sum(_is_active(k, d) for k, d in defaults.items())

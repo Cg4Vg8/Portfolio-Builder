@@ -284,6 +284,8 @@ def test_ticker_column_is_locked_in_info_editor():
 def test_info_editor_autosave_off_by_default(app):
     load(app, "AAPL")
     open_tab(app, "Cache")
+    app.session_state["cache_labels_open"] = True
+    app.run()
     boxes = [c for c in app.checkbox if c.key and c.key.startswith("info_autosave_")]
     assert boxes and all(c.value is False for c in boxes)
     assert any(b.key == "btn_save_info_cache" for b in app.button)
@@ -343,6 +345,8 @@ def test_cache_toolbar_filters_and_sort(app, yahoo):
     app.text_input(key="cache_search").set_value("msft").run()
     assert list(_cache_table(app)["Ticker"]) == ["MSFT"]
     app.text_input(key="cache_search").set_value("").run()
+    app.session_state["cache_filters_open"] = True
+    app.run()
     # type pills
     app.session_state["cache_f0_Type"] = ["Index"]             # Excel-style column filter
     app.run()
@@ -518,3 +522,68 @@ def test_download_with_details_builds_charts_only_when_opened(app, monkeypatch):
     app.run()
     assert calls["chart"] >= 1 and not app.exception                    # built when opened
     assert reads == ["AAPL"]                                            # only the one opened
+
+
+def test_cache_sections_only_build_open_content(app, monkeypatch):
+    from unittest.mock import Mock
+
+    import table_tools as tt
+    import ui
+
+    load(app, "AAPL, MSFT, ENI.MI")
+    editor = Mock(wraps=ui.info_editor)
+    filters = Mock(wraps=tt.column_filters)
+    monkeypatch.setattr(ui, "info_editor", editor)
+    monkeypatch.setattr(tt, "column_filters", filters)
+    open_tab(app, "Cache")
+    editor.assert_not_called()
+    filters.assert_not_called()
+    app.session_state["cache_filters_open"] = True
+    app.run()
+    filters.assert_called()
+    editor.assert_not_called()
+    app.multiselect(key="cache_f0_Currency").set_value(["EUR"]).run()
+    expected = list(_cache_table(app)["Ticker"])
+    assert "ENI.MI" in expected and "AAPL" not in expected
+    filters.reset_mock()
+    app.session_state["cache_filters_open"] = False
+    app.session_state["cache_labels_open"] = True
+    app.run()
+    editor.assert_called()
+    assert app.button(key="btn_save_info_cache")
+    app.run()
+    filters.assert_not_called()
+    assert list(_cache_table(app)["Ticker"]) == expected
+    app.session_state["cache_filters_open"] = True
+    app.run()
+    assert app.multiselect(key="cache_f0_Currency").value == ["EUR"]
+    app.session_state["cache_filters_open"] = False
+    app.run()
+    app.button(key="btn_cache_reset").click().run()
+    assert "AAPL" in set(_cache_table(app)["Ticker"])
+
+
+def test_range_filter_keeps_filtering_while_its_section_is_closed(app):
+    """A range filter (slider) set, then its section closed: the rows stay
+    filtered, and reopening shows the same range without a Streamlit warning."""
+    import pytest
+
+    load(app, "AAPL, MSFT, ENI.MI")
+    open_tab(app, "Cache")
+    app.session_state["cache_filters_open"] = True
+    app.run()
+    rows = [s for s in app.slider if s.key and s.key.startswith("cache_f0_Market cap")]
+    assert rows, [s.key for s in app.slider]
+    s = rows[0]
+    lo, hi = s.value
+    mid = lo + (hi - lo) / 2
+    s.set_value((lo, mid)).run()
+    shown = list(_cache_table(app)["Ticker"])
+    app.session_state["cache_filters_open"] = False
+    app.run(); app.run()
+    assert list(_cache_table(app)["Ticker"]) == shown
+    app.session_state["cache_filters_open"] = True
+    app.run()
+    assert not app.exception and not app.warning
+    assert [x for x in app.slider if x.key == s.key][0].value[1] == pytest.approx(mid, rel=0.02)
+    assert list(_cache_table(app)["Ticker"]) == shown

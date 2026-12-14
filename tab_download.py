@@ -252,12 +252,14 @@ def _labels_after_load(tickers: list):
     if not tickers:
         return
     with st.expander("✏️ My labels of the loaded instruments: name, type, currency, "
-                     "country, sector, industry (optional)"):
-        st.caption("By default they come from Yahoo Finance. Values you set here are "
-                   "private to you, checked against Yahoo Finance, override Yahoo's and "
-                   "are never overwritten by updates (also editable later in the Cache "
-                   "tab).")
-        info_editor(tickers, "dl")
+                     "country, sector, industry (optional)", key="dl_labels_open",
+                     on_change="rerun") as section:
+        if section.open:
+            st.caption("By default they come from Yahoo Finance. Values you set here are "
+                       "private to you, checked against Yahoo Finance, override Yahoo's and "
+                       "are never overwritten by updates (also editable later in the Cache "
+                       "tab).")
+            info_editor(tickers, "dl")
 
 
 def _compact_summary(results: list, failed: list, seconds):

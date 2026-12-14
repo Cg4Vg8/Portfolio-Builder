@@ -95,6 +95,8 @@ def test_cache_column_filter_uses_the_same_groups(app, yahoo):
     app.button(key="btn_single").click().run()
     assert not app.exception
     open_tab(app, "Cache")
+    app.session_state["cache_filters_open"] = True
+    app.run()
     key = "cache_f0_Index"
     box = app.multiselect(key=key)
     assert box.label == catalog.GROUP_LABEL

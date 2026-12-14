@@ -123,6 +123,7 @@ def test_typed_tickers_labels_after_loading(app, scripted, monkeypatch, details)
     assert not app.exception and not app.error, [e.value for e in app.error]
     assert {"AAPL", "MSFT"} <= set(ws.assets())
     assert ws.labels("AAPL") == {}                        # nothing set before loading
+    app.session_state["dl_labels_open"] = True
     scripted["edits"]["info_editor_dl"] = {"AAPL": LABELS}
     app.run()
     shown = scripted["seen"]["info_editor_dl"][-1]
@@ -142,6 +143,7 @@ def test_invalid_label_after_loading_is_not_saved(app, scripted):
     app.text_area(key="multi_text").set_value("AAPL").run()
     app.button(key="btn_single").click().run()
     assert "AAPL" in ws.assets()                          # the history is loaded anyway
+    app.session_state["dl_labels_open"] = True
     scripted["edits"]["info_editor_dl"] = {"AAPL": {"Sector": "Not a sector"}}
     app.run()
     _save(app, "dl")
@@ -157,6 +159,7 @@ def test_catalog_selection_labels_after_loading(app, scripted, monkeypatch):
     app.button(key="btn_cat_dl").click().run()
     assert not app.exception and not app.error, [e.value for e in app.error]
     assert {"AAPL", "MSFT"} <= set(ws.assets())
+    app.session_state["dl_labels_open"] = True
     scripted["edits"]["info_editor_dl"] = {"MSFT": {"Country": "Ireland",
                                                     "Industry": "Cloud"}}
     app.run()
@@ -176,6 +179,7 @@ def test_csv_ticker_list_labels_after_loading(app, scripted):
     app.button(key="btn_single").click().run()
     assert not app.exception and not app.error, [e.value for e in app.error]
     assert {"MSFT", "ENI.MI"} <= set(ws.assets())
+    app.session_state["dl_labels_open"] = True
     scripted["edits"]["info_editor_dl"] = {"ENI.MI": {"Country": "Europe",
                                                       "Name": "Eni (mine)"}}
     app.run()
@@ -218,6 +222,9 @@ def test_my_labels_follow_search_filter_and_sort_with_autosave(app, scripted):
     app.text_area(key="multi_text").set_value("AAPL MSFT ENI.MI").run()
     app.button(key="btn_single").click().run()
     open_tab(app, "Cache")
+    app.session_state["cache_labels_open"] = True
+    app.session_state["cache_filters_open"] = True
+    app.run()
     app.checkbox(key="info_autosave_cache").check().run()
     seen = scripted["seen"]
     # search above: only MSFT; the first row of the editor is MSFT

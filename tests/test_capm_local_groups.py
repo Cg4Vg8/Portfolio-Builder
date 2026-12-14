@@ -217,6 +217,24 @@ def test_local_capm_with_the_mib_benchmark_as_an_asset(app, yahoo):  # noqa: F81
     assert rows.loc["MIBA.MI", "Benchmark"] == "MIBA.MI"
     assert rows.loc["MIBA.MI", "Assignment"].startswith("Itself")
     assert rows.loc["ENI.MI", "Benchmark"] == "MIBA.MI"
+    app.session_state["mk_overrides_open"] = True
+    app.run()
+    picker = app.selectbox(key="mk_benchmark_asset")
+    picker.set_value("ENI.MI").run()
+    app.text_input(key="mk_capm_override_ENI.MI").set_value("ACWI").run()
+    app.selectbox(key="mk_benchmark_asset").set_value("MIBA.MI").run()
+    app.text_input(key="mk_capm_override_MIBA.MI").set_value("MIBA.MI").run()
+    app.session_state["mk_overrides_open"] = False
+    app.run()
+    assert app.session_state["mk_capm_override_ENI.MI"] == "ACWI"
+    assert app.session_state["mk_capm_override_MIBA.MI"] == "MIBA.MI"
+    app.session_state["mk_overrides_open"] = True
+    app.run()
+    app.selectbox(key="mk_benchmark_asset").set_value("ENI.MI").run()
+    assert app.text_input(key="mk_capm_override_ENI.MI").value == "ACWI"
+    app.text_input(key="mk_capm_override_ENI.MI").set_value("").run()
+    app.selectbox(key="mk_benchmark_asset").set_value("MIBA.MI").run()
+    app.text_input(key="mk_capm_override_MIBA.MI").set_value("").run()
     assert app.text_input(key="mk_capm_override_MIBA.MI").value in ("", None)   # optional
     app.button(key="btn_mk_capm_fetch").click().run()
     assert not app.exception and not app.error, [e.value for e in app.error]
@@ -329,3 +347,24 @@ def test_cache_tab_export_buttons_and_repair(yahoo):
     at.button(key="btn_cache_dl_adj").click().run()
     assert not [w for w in at.warning if "Left out" in w.value]
     assert at.session_state["_cache_export"][2]["included"] == ["AAPL", "MSFT"]
+
+
+def test_override_section_opens_by_itself_when_an_asset_has_no_benchmark(app, yahoo):  # noqa: F811
+    """An asset with no index (so no local benchmark) opens *Override
+    benchmarks* on that asset, without a Streamlit warning; once it is fixed,
+    the user can close the section and it stays closed."""
+    yahoo.data["ZZZ"] = make_history("2010-01-04", cs.expected_last_session("ZZZ"))
+    ready(app, ("AAPL", "ZZZ"))
+    app.selectbox(key="mk_estimator").set_value("CAPM").run()
+    app.radio(key="mk_capm_mode").set_value("Local").run()
+    assert not app.exception
+    assert [w.value for w in app.warning] == [
+        "ZZZ: not in any index group — assign a local benchmark explicitly."]
+    assert app.session_state["mk_overrides_open"] is True
+    assert app.selectbox(key="mk_benchmark_asset").value == "ZZZ"
+    app.text_input(key="mk_capm_override_ZZZ").set_value("OEF").run()
+    app.session_state["mk_overrides_open"] = False
+    app.run()
+    assert not app.exception and not app.warning, [w.value for w in app.warning]
+    assert app.session_state["mk_overrides_open"] is False       # stays closed
+    assert app.session_state["mk_capm_override_ZZZ"] == "OEF"

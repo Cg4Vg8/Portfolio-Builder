@@ -13,7 +13,7 @@ import streamlit as st
 import cache_store as cs
 import table_tools as tt
 import ui
-from ui import euro_note_text, info_editor, show_euro_note
+from ui import euro_note_text, show_euro_note
 
 CACHE_SORT_FIELDS = ["Ticker", "Category", "Name", "Type", "Sector", "Index", "Currency",
                      "Source", "From", "To", "Rows", "Coverage (years)", "Size (KB)",
@@ -446,14 +446,17 @@ def render():
                  help="Stale: not up to date with the last completed session of its "
                       "exchange (or the last update failed).")
         n_cf = tt.n_active("cache")
+        filt_cols = CACHE_FILTER_COLUMNS + (["Error"] if (overview["Error"] != "").any() else [])
         with st.expander("🔽 Filter by column (as in Excel)"
-                         + (f" — {n_cf} active" if n_cf else ""), expanded=bool(n_cf)):
-            st.caption("One filter per column, combined (AND): choose values for text "
-                       "columns (any of them), a range for numbers and dates, Yes / No "
-                       "for the ticks. Empty = no filter.")
-            filt_cols = CACHE_FILTER_COLUMNS + (
-                ["Error"] if (overview["Error"] != "").any() else [])
-            by_col, col_active = tt.column_filters(overview, "cache", filt_cols)
+                         + (f" — {n_cf} active" if n_cf else ""),
+                         key="cache_filters_open", on_change="rerun") as section:
+            if section.open:
+                st.caption("One filter per column, combined (AND): choose values for text "
+                           "columns (any of them), a range for numbers and dates, Yes / No "
+                           "for the ticks. Empty = no filter.")
+                by_col, col_active = tt.column_filters(overview, "cache", filt_cols)
+            else:
+                by_col, col_active = tt.active_column_filters(overview, "cache", filt_cols)
     view = overview[cache_base_mask(overview) & overview.index.isin(by_col.index)]
     view = tt.apply_sort(view, levels)
     cols = [c for c in CACHE_COLUMNS if c in view.columns
@@ -505,16 +508,18 @@ def render():
         "Market cap date": st.column_config.DateColumn(help="Date of the last Close used"),
         "Rows": st.column_config.NumberColumn(format="%d")})
 
-    with st.expander("✏️ My labels: name, type, currency, country, sector and industry"):
-        st.caption("Your values override Yahoo's for you only (other users keep Yahoo's) and "
-                   "are **never overwritten by updates**. Clear a cell to go back to Yahoo's "
-                   "value. Types, currencies and sectors are checked against Yahoo Finance. "
-                   "The rows follow the filters above.")
-        import catalog
-        query = st.text_input("Search within filtered labels", key="cache_label_search")
-        label_view = catalog.filter_frame(view, query)
-        st.caption(f"{len(label_view)} instruments in the label editor")
-        info_editor(label_view["Ticker"].tolist(), "cache")
+    with st.expander("✏️ My labels: name, type, currency, country, sector and industry",
+                     key="cache_labels_open", on_change="rerun") as section:
+        if section.open:
+            st.caption("Your values override Yahoo's for you only (other users keep Yahoo's) and "
+                       "are **never overwritten by updates**. Clear a cell to go back to Yahoo's "
+                       "value. Types, currencies and sectors are checked against Yahoo Finance. "
+                       "The rows follow the filters above.")
+            import catalog
+            query = st.text_input("Search within filtered labels", key="cache_label_search")
+            label_view = catalog.filter_frame(view, query)
+            st.caption(f"{len(label_view)} instruments in the label editor")
+            ui.info_editor(label_view["Ticker"].tolist(), "cache")
     show_euro_note(list(view["Ticker"]), compact=True)
     _actions(selected, overview)
     if cache_msg:
