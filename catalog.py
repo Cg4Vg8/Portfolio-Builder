@@ -16,6 +16,7 @@ from pathlib import Path
 import pandas as pd
 
 import indices
+import cache_store as cs
 import workspace as ws
 
 CATALOG = Path(__file__).parent / "catalog" / "assets.csv"
@@ -67,7 +68,6 @@ def status_of(ticker: str, mine: set, shared: set, core: set, start=None, end=No
     Coverage follows what was REQUESTED (cache_store.covers): a recent IPO
     downloaded with Full history covers any longer request, so it is never
     asked again; days without trading (holidays) do not matter."""
-    import cache_store as cs
     if ticker in core and ticker in mine:
         return "Core"
     if ticker in mine:
@@ -83,14 +83,13 @@ def status_of(ticker: str, mine: set, shared: set, core: set, start=None, end=No
     return "Not downloaded"
 
 
-@ws.consistent_read
+@cs.cached_table
 def with_status(df: pd.DataFrame | None = None, start=None, end=None) -> pd.DataFrame:
     """The catalog plus the instruments only in my cache (added by me), with a
     Cache column (Core · In my cache · More history needed · Stale · Update
     failed · Imported (private) · Available (shared) · Partially available · Not
     downloaded). Only file names and metadata are read: no
     history."""
-    import cache_store as cs
     cat = load() if df is None else df
     cached = set(cs.cached_tickers())
     extra = sorted(cached - set(cat["Ticker"]))
@@ -124,7 +123,6 @@ def with_status(df: pd.DataFrame | None = None, start=None, end=None) -> pd.Data
 def needs_download(ticker: str, status: str) -> bool:
     """A network request is needed to add the instrument to my cache (or bring
     it up to date): not on the server, shorter than requested, or stale."""
-    import cache_store as cs
     if status in ("Not downloaded", "Partially available", "More history needed", "Stale",
                   "Update failed"):
         return True

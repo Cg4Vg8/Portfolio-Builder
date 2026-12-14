@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-import analyses
+import saved_portfolios
 import backup
 import black_litterman_settings as bs
 import cache_store as cs
@@ -43,9 +43,9 @@ def _saved(method=bs.METHODS[0]):
 @pytest.mark.parametrize('method', bs.METHODS)
 def test_valid_bl_file_and_legacy_roundtrip(method):
     p = _saved(method)
-    assert analyses.parse_import(json.dumps(p).encode()) == [p]
+    assert saved_portfolios.parse_import(json.dumps(p).encode()) == [p]
     del p['settings']['bl_objective_parameters']
-    assert analyses.parse_import(json.dumps(p).encode()) == [p]
+    assert saved_portfolios.parse_import(json.dumps(p).encode()) == [p]
 
 
 @pytest.mark.parametrize('key,value', [
@@ -67,8 +67,8 @@ def test_invalid_bl_import_rejected_before_writing(key,value):
     p = _saved()
     p['settings'][key] = value
     with pytest.raises(ValueError):
-        analyses.parse_import(json.dumps(p).encode())
-    assert analyses.list_allocations() == []
+        saved_portfolios.parse_import(json.dumps(p).encode())
+    assert saved_portfolios.list_allocations() == []
 
 
 @pytest.mark.parametrize('key,value', [('tau',0),('confidence',[1.1]),
@@ -79,7 +79,7 @@ def test_bayesian_view_payload_validation(key,value):
     p = _saved(bs.METHODS[1])
     p['settings']['bl_views'][key] = value
     with pytest.raises(ValueError):
-        analyses.validate(p)
+        saved_portfolios.validate(p)
 
 
 @pytest.mark.parametrize('obj,value', [(bs.OBJECTIVES[2],.09),
@@ -88,15 +88,15 @@ def test_objective_saved_and_restored_exactly(obj,value):
     p = _saved()
     p['objective']=p['settings']['bl_inputs']['bl_objective']=obj
     p['settings']['bl_objective_parameters']={'objective':obj,'value':value}
-    analyses.import_portfolios(analyses.parse_import(json.dumps(p).encode()))
-    saved = analyses.load_allocation(analyses.find(p['name']))
+    saved_portfolios.import_portfolios(saved_portfolios.parse_import(json.dumps(p).encode()))
+    saved = saved_portfolios.load_allocation(saved_portfolios.find(p['name']))
     params = saved['settings']['bl_objective_parameters']
     assert bs.objective_seed(params,obj,0.,100.) == (value*100,False)
     assert bs.objective_seed(params,obj,0.,value*50) == (None,True)
     # The workspace backup must preserve the target, not infer it from output.
     raw=backup.export_json({})
     report=backup.restore(*backup.parse(raw,'backup.json'))
-    other=analyses.load_allocation(analyses.find(report['portfolios'][0]))
+    other=saved_portfolios.load_allocation(saved_portfolios.find(report['portfolios'][0]))
     assert other['settings']['bl_objective_parameters']==params
 
 
@@ -111,7 +111,7 @@ def test_backup_invalid_bl_is_rejected_before_any_mutation():
     p=_saved();p['settings']['bl_reference_weights']=[-1.,2.]
     cfg['portfolios']=[p];cfg['watchlists']=[{'name':'Do not write','tickers':['MSFT']}]
     with pytest.raises(ValueError): backup.restore(cfg,{})
-    assert wl.names()==['Keep'] and analyses.list_allocations()==[]
+    assert wl.names()==['Keep'] and saved_portfolios.list_allocations()==[]
 
 
 def test_capitalization_currency_inputs_are_independent_of_quote_currency():
@@ -179,13 +179,13 @@ def test_reader_waits_until_restore_commits_or_rolls_back(monkeypatch,rollback):
     cfg.update(watchlists=[{'name':'New','tickers':['MSFT']}],assets={'MSFT':{}})
     changed=threading.Event(); release=threading.Event(); reading=threading.Event()
     read_done=threading.Event(); seen=[]; errors=[]
-    real=analyses.import_portfolios
+    real=saved_portfolios.import_portfolios
     def pause(items,replace=False):
         changed.set()
         if not release.wait(5): raise RuntimeError('test reader failed to start')
         if rollback: raise OSError('simulated restore failure')
         return real(items,replace=replace)
-    monkeypatch.setattr(analyses,'import_portfolios',pause)
+    monkeypatch.setattr(saved_portfolios,'import_portfolios',pause)
     def restore():
         try: backup.restore(cfg,{})
         except BaseException as e: errors.append(e)

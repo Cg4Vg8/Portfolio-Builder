@@ -112,7 +112,7 @@ def test_capm_defaults_use_stable_ids():
 
 
 def test_legacy_positional_keys_are_migrated_everywhere():
-    import analyses
+    import saved_portfolios
     import backup
     old = {"mk_estimator": "CAPM", "mk_capm_mode": "Local", "mk_capm_local_2": "FTSEMIB.MI",
            "mk_capm_local_0": "CSPX.L"}
@@ -127,7 +127,7 @@ def test_legacy_positional_keys_are_migrated_everywhere():
     assert state["mk_capm_local_ftsemib"] == "FTSEMIB.MI" and "mk_capm_local_2" not in state
     pf = {"name": "legacy", "kind": "frontier", "weights": {"ENI.MI": 1.0},
           "settings": {**old, "mk_assets": ["ENI.MI"]}}
-    parsed = analyses.parse_import(json.dumps(pf).encode())[0]       # saved portfolio file
+    parsed = saved_portfolios.parse_import(json.dumps(pf).encode())[0]       # saved portfolio file
     assert parsed["settings"]["mk_capm_local_ftsemib"] == "FTSEMIB.MI"
 
 

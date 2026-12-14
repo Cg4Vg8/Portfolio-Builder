@@ -270,7 +270,7 @@ def usage(tickers) -> dict:
     used in one of MY watchlists or saved portfolios (removing their history
     keeps them there: they are downloaded again when needed)."""
     import watchlists as wl
-    from analyses import list_allocations, load_allocation
+    from saved_portfolios import list_allocations, load_allocation
     out = {t: [f"watchlist '{n}'" for n in ns] for t, ns in wl.using(tickers).items()}
     want = set(tickers)
     for stem in list_allocations():

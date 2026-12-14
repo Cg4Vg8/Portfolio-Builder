@@ -35,6 +35,7 @@ import datetime as dt
 import errno
 import functools
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -134,8 +135,25 @@ def folder(*parts: str, create: bool = False) -> Path:
 
 
 # --- files ------------------------------------------------------------------------------
+_WRITES = itertools.count(1)
+_write_count = 0
+
+
+def note_write():
+    """Count a write to stored data (see write_count)."""
+    global _write_count
+    _write_count = next(_WRITES)
+
+
+def write_count() -> int:
+    """Writes to stored data made by this process so far: part of the key of
+    remembered tables (cache_store.cached_table)."""
+    return _write_count
+
+
 def atomic_write(path: Path, data: bytes | str):
     """Temporary file + rename: readers never see a partial file."""
+    note_write()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     try:
@@ -274,14 +292,16 @@ def user_lock(timeout: float = 10.0, *, recover: bool = True):
     before reading/writing private files. Nested steps of a live restore must
     never try to recover their own transaction.
     """
-    home = folder()
-    key = str(home)
     active = getattr(_HELD, "users", None)
     if active is None:
         active = _HELD.users = set()
+    # nested calls (every guarded read inside a composite one) only need the key:
+    # the users folder and the space, without building paths
+    key = (str(root()), space())
     if key in active:
         yield
         return
+    home = folder()
     with locked(home / ".user", timeout):
         active.add(key)
         try:

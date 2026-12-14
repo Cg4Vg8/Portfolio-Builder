@@ -670,7 +670,7 @@ class Frontier:
     tangency: Point | None = None      # max-Sharpe portfolio (also among the points)
     tangency_note: str | None = None   # why there is none
     limits: object = None              # constraints.Limits (None: long-only engine)
-    path: object = None                # cla.Path: exact frontier (None: point-by-point solvers)
+    path: object = None                # critical_line.Path: exact frontier (None: point-by-point solvers)
 
     @property
     def gmv(self) -> Point:
@@ -1090,13 +1090,13 @@ CLA_METHOD = "critical line algorithm (exact corner portfolios)"
 
 
 def _cla_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int, rf, limits):
-    """The frontier from the critical line (cla.py): the GMV from the
+    """The frontier from the critical line (critical_line.py): the GMV from the
     existing certified solver, then the whole efficient branch exactly; grid
     points, the tangency portfolio and later targets are interpolations of
     corner portfolios. None when the path cannot be certified (singular Σ on
     the titles held, a single-point frontier, numerical trouble): the caller
     then uses the point-by-point solvers."""
-    import cla
+    import critical_line
     if list(sigma.index) != list(mu.index) or list(sigma.columns) != list(mu.index):
         raise FrontierError("μ and Σ are not aligned on the same titles.")
     names = list(mu.index)
@@ -1117,8 +1117,8 @@ def _cla_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int, rf, limits)
     if not gmv.ok or gmv.weights is None:
         return None
     try:
-        P = cla.path(m, S, lo, hi, gmv.weights.to_numpy(float))
-    except (cla.CLAError, np.linalg.LinAlgError, FloatingPointError):
+        P = critical_line.path(m, S, lo, hi, gmv.weights.to_numpy(float))
+    except (critical_line.CLAError, np.linalg.LinAlgError, FloatingPointError):
         return None
     if P.ret[-1] - P.ret[0] <= RET_TOL or len(P.ret) < 2:
         return None
@@ -1143,7 +1143,7 @@ def _cla_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int, rf, limits)
             import constraints
             chk = constraints.check(w, lim, m, target)
             ok = chk["ok"]
-        stat, signs = cla.kkt_residual(w, m, S, lo, hi)
+        stat, signs = critical_line.kkt_residual(w, m, S, lo, hi)
         chk["stationarity"], chk["multiplier signs"] = stat, signs
         if not ok or not signs or stat > 1e-6:
             raise FrontierError("verification failed")
@@ -1252,7 +1252,7 @@ def end_prices(tickers: list, end, base: str):
     """Close (not Adj Close) of each title on its last date on or before `end`,
     converted to `base` with the cached FX rate as of that date
     (allocation.end_prices). Nothing is downloaded."""
-    import allocation as al
+    import allocation as alloc
     import cache_store as cs
     close = {}
     for t in tickers:
@@ -1260,7 +1260,7 @@ def end_prices(tickers: list, end, base: str):
         if c is not None and not c.empty:
             close[t] = c
     cur = {t: cs.ticker_currency(t) for t in tickers}
-    out = al.end_prices(pd.DataFrame(close), end, cur, base, cache_rate)
+    out = alloc.end_prices(pd.DataFrame(close), end, cur, base, cache_rate)
     for t in tickers:
         if t not in close:
             out.missing[t] = "no Close in the cache"
@@ -1371,9 +1371,9 @@ def _path_point(front: Frontier, w: np.ndarray, target: float | None = None) -> 
     else:
         import constraints
         chk = constraints.check(w, front.limits, m, target)
-    import cla
+    import critical_line
     P = front.path
-    stat, signs = cla.kkt_residual(w, m, S, P.lo, P.hi)
+    stat, signs = critical_line.kkt_residual(w, m, S, P.lo, P.hi)
     chk["stationarity"], chk["multiplier signs"] = stat, signs
     ret, vol = float(m @ w), float(np.sqrt(max(w @ S @ w, 0.0)))
     if not chk["ok"] or not signs or stat > 1e-6:

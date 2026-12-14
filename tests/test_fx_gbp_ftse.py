@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 from conftest import make_history
 
-import allocation as al
+import allocation as alloc
 import cache_store as cs
 import frontier as fr
 import fx
@@ -53,7 +53,7 @@ def test_gbp_pence_are_divided_by_100_once():
     r = conv["VOD.L"].pct_change().iloc[-1]
     assert r == pytest.approx(p["VOD.L"].pct_change().iloc[-1])
     # shares bought with 1,000 GBP at 70 GBP (7000 GBp): 14, not 0.14 or 1400
-    ep = al.end_prices(p, IDX[1], {"VOD.L": "GBp"}, "GBP", load)
+    ep = alloc.end_prices(p, IDX[1], {"VOD.L": "GBp"}, "GBP", load)
     assert float(ep.table["Price"].iloc[0]) == pytest.approx(70.7)
 
 

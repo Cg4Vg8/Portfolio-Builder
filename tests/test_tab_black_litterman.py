@@ -8,7 +8,7 @@ from conftest import open_tab
 from streamlit.testing.v1 import AppTest
 from test_tab_markowitz import APP, load
 
-import analyses
+import saved_portfolios
 import backup
 import black_litterman as bl
 import black_litterman_settings as bs
@@ -64,8 +64,8 @@ def test_prior_portfolio_and_save(bl_app):
     at.text_input(key="bl_save_name").set_value("BL one").run()
     at.button(key="btn_bl_save").click().run()
     assert not at.exception and not at.error, [e.value for e in at.error]
-    stem = analyses.find("BL one")
-    data = analyses.load_allocation(stem)
+    stem = saved_portfolios.find("BL one")
+    data = saved_portfolios.load_allocation(stem)
     assert data["optimization_model"] == "Black-Litterman"
     assert data["settings"]["bl_model"] == bs.BAYESIAN
     assert data["covariance_estimator"] == "Ledoit–Wolf"
@@ -74,8 +74,8 @@ def test_prior_portfolio_and_save(bl_app):
     json.dumps(data, allow_nan=False)
     # same name again: refused, the first one kept
     at.button(key="btn_bl_save").click().run()
-    assert at.error and len([s for s in analyses.list_allocations()
-                             if analyses.summary(s)["name"] == "BL one"]) == 1
+    assert at.error and len([s for s in saved_portfolios.list_allocations()
+                             if saved_portfolios.summary(s)["name"] == "BL one"]) == 1
 
 
 def test_saved_result_reopens_with_its_settings(bl_app):
@@ -84,8 +84,8 @@ def test_saved_result_reopens_with_its_settings(bl_app):
     at.button(key="btn_bl_calc").click().run()
     at.text_input(key="bl_save_name").set_value("BL keep").run()
     at.button(key="btn_bl_save").click().run()
-    stem = analyses.find("BL keep")
-    saved = analyses.load_allocation(stem)["settings"]
+    stem = saved_portfolios.find("BL keep")
+    saved = saved_portfolios.load_allocation(stem)["settings"]
     assert saved["bl_inputs"]["bl_tau"] == pytest.approx(0.1)
     # change the form, then reopen the saved portfolio
     at.number_input(key="bl_lambda").set_value(4.).run()
@@ -110,10 +110,10 @@ def test_saved_bl_portfolio_survives_backup_and_restore(bl_app):
     at.text_input(key="bl_save_name").set_value("BL backup").run()
     at.button(key="btn_bl_save").click().run()
     raw = backup.export_zip({})
-    before = analyses.load_allocation(analyses.find("BL backup"))
+    before = saved_portfolios.load_allocation(saved_portfolios.find("BL backup"))
     rep = backup.restore(*backup.parse(raw, "w.zip"))
     assert rep["portfolios"] == ["BL backup (2)"]
-    after = analyses.load_allocation(analyses.find("BL backup (2)"))
+    after = saved_portfolios.load_allocation(saved_portfolios.find("BL backup (2)"))
     assert after["settings"] == before["settings"] and after["weights"] == before["weights"]
 
 
@@ -144,7 +144,7 @@ def test_requested_objective_restored_in_the_widget(bl_app,objective,prefix):
     at.text_input(key="bl_save_name").set_value("Target BL").run()
     at.button(key="btn_bl_save").click().run()
     assert not at.exception and not at.error
-    saved=analyses.load_allocation(analyses.find("Target BL"))["settings"]
+    saved=saved_portfolios.load_allocation(saved_portfolios.find("Target BL"))["settings"]
     assert saved["bl_objective_parameters"]["value"]==pytest.approx(target/100)
     at.session_state["_bl_load_settings"]=saved
     at.run()
@@ -239,8 +239,8 @@ def test_market_cap_reference_is_filled_from_cached_shares(bl_app):
     at.text_input(key="bl_save_name").set_value("Market outlook").run()
     at.button(key="btn_bl_save").click().run()
     assert not at.exception and not at.error, [e.value for e in at.error]
-    saved = analyses.load_allocation(analyses.find("Market outlook"))
-    restored = analyses.parse_import(json.dumps(saved).encode())[0]
+    saved = saved_portfolios.load_allocation(saved_portfolios.find("Market outlook"))
+    restored = saved_portfolios.parse_import(json.dumps(saved).encode())[0]
     at.session_state["_bl_load_settings"] = restored["settings"]
     at.run()
     at.button(key="btn_bl_prior").click().run()
@@ -287,7 +287,7 @@ def test_dual_listing_uses_one_asset_through_calculation_and_save(bl_app):
     at.text_input(key="bl_save_name").set_value("One listing per issuer").run()
     at.button(key="btn_bl_save").click().run()
     assert not at.exception and not at.error, [error.value for error in at.error]
-    saved = analyses.load_allocation(analyses.find("One listing per issuer"))
+    saved = saved_portfolios.load_allocation(saved_portfolios.find("One listing per issuer"))
     assert set(saved["assets"]) == {"MSFT", "ENI.MI"}
     assert [row["Ticker"] for row in saved["settings"]["bl_market_capitalizations"]] == saved["assets"]
 

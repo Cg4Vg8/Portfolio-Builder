@@ -260,7 +260,7 @@ def test_the_first_slot_follows_the_european_close_and_preflight_is_dependency_f
     import sys
 
     import market_update as mu
-    import run_slots as rs
+    import update_schedule as rs
     root = Path(__file__).resolve().parents[1]
     # At the first slot today's European session is already expected ...
     for t in ("MIBA.MI", "SXR8.DE", "^FTSE"):

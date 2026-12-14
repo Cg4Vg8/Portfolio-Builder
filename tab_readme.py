@@ -640,7 +640,7 @@ titles share the highest return, the point is their minimum-variance combination
 
 **The critical line.** Without a gross limit or a borrow cost (long-only, or
 any per-title limits lo ≤ w ≤ hi, short positions included) the whole frontier
-is computed exactly by Markowitz's critical line algorithm (cla.py): from the
+is computed exactly by Markowitz's critical line algorithm (critical_line.py): from the
 GMV the solution of min ½wᵀΣw − λμᵀw is followed as λ grows; between two
 "corner portfolios" the weights are linear in the target return, so every grid
 point, every typed target return or volatility (a quadratic) and the max-Sharpe

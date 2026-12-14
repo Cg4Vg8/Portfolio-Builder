@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 from test_tab_markowitz import app, calculate, ready  # noqa: F401  (fixture)
 
-import analyses
+import saved_portfolios
 
 TITLES = ("AAPL", "MSFT", "ENI.MI")
 
@@ -48,7 +48,7 @@ def test_capm_expected_returns_and_frontier(app, yahoo):
     at.text_input(key="mk_save_name").set_value("capm run").run()
     at.button(key="btn_save_portfolio").click().run()
     assert not at.exception and not at.error, [e.value for e in at.error]
-    saved = analyses.load_allocation(analyses.find("capm run"))
+    saved = saved_portfolios.load_allocation(saved_portfolios.find("capm run"))
     assert saved["settings"]["mk_estimator"] == "CAPM"
     assert saved["settings"]["mk_capm_frequency"] == "Weekly"
     assert saved["settings"]["mk_capm_mapping"] == {t: "ACWI" for t in TITLES}
@@ -81,7 +81,7 @@ def test_optional_shrinkage_ui(app, yahoo):
     at.text_input(key='mk_save_name').set_value('shrinkage run').run()
     at.button(key='btn_save_portfolio').click().run()
     assert not at.exception and not at.error
-    saved = analyses.load_allocation(analyses.find('shrinkage run'))
+    saved = saved_portfolios.load_allocation(saved_portfolios.find('shrinkage run'))
     assert saved['settings']['mk_cov_estimator'] == LEDOIT_WOLF
     assert saved['settings']['mk_capm_beta_shrinkage'] == 25.
     at.checkbox(key='mk_capm_beta_adjusted').uncheck().run()
@@ -105,8 +105,8 @@ def test_historical_ledoit_wolf_save_invalidate_and_reopen(app, yahoo):
     at.text_input(key="mk_save_name").set_value("lw run").run()
     at.button(key="btn_save_portfolio").click().run()
     assert not at.exception and not at.error
-    stem = analyses.find("lw run")
-    assert analyses.load_allocation(stem)["settings"]["mk_cov_estimator"] == LEDOIT_WOLF
+    stem = saved_portfolios.find("lw run")
+    assert saved_portfolios.load_allocation(stem)["settings"]["mk_cov_estimator"] == LEDOIT_WOLF
     at.selectbox(key="mk_cov_estimator").set_value(SAMPLE).run()       # other input: discarded
     assert "mk_frontier" not in at.session_state
     open_tab(at, "Saved")
@@ -135,8 +135,8 @@ def test_saved_beta_frequency_is_restored(app, yahoo, frequency):
     assert res["inputs"]["mk_capm_frequency"] == frequency
     at.text_input(key="mk_save_name").set_value(f"freq {frequency}").run()
     at.button(key="btn_save_portfolio").click().run()
-    stem = analyses.find(f"freq {frequency}")
-    assert analyses.load_allocation(stem)["settings"]["mk_capm_frequency"] == frequency
+    stem = saved_portfolios.find(f"freq {frequency}")
+    assert saved_portfolios.load_allocation(stem)["settings"]["mk_capm_frequency"] == frequency
     other = "Monthly" if frequency != "Monthly" else "Daily"
     at.selectbox(key="mk_capm_frequency").set_value(other).run()
     open_tab(at, "Saved")

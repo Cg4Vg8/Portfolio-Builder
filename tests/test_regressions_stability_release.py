@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import analyses
+import saved_portfolios
 import backup
 import cache_store as cs
 import catalog
@@ -29,33 +29,33 @@ def _pf(name, w=None):
 
 # --- P0-1 saved portfolios: a user name never becomes a file name ---------------------------
 def test_a_portfolio_named_index_does_not_destroy_the_others():
-    analyses.save_allocation("Alpha", _pf("Alpha"))
-    analyses.save_allocation("index", _pf("index", {"SAP.DE": 1.0}))
-    names = sorted(analyses.summary(s)["name"] for s in analyses.list_allocations())
+    saved_portfolios.save_allocation("Alpha", _pf("Alpha"))
+    saved_portfolios.save_allocation("index", _pf("index", {"SAP.DE": 1.0}))
+    names = sorted(saved_portfolios.summary(s)["name"] for s in saved_portfolios.list_allocations())
     assert names == ["Alpha", "index"]
-    for s in analyses.list_allocations():
-        assert analyses.load_allocation(s)["name"] in ("Alpha", "index")
+    for s in saved_portfolios.list_allocations():
+        assert saved_portfolios.load_allocation(s)["name"] in ("Alpha", "index")
 
 
 @pytest.mark.parametrize("name", ["Index", "INDEX.json", "../../etc/passwd", "con", "nul",
                                   "Portafoglio è €uro 🚀", "x" * 120, "a/b\\c", " spaced "])
 def test_any_name_is_saved_listed_and_loaded(name):
-    stem = analyses.save_allocation(name, _pf(name))
-    assert analyses.load_allocation(stem)["name"] == name
-    assert analyses.summary(stem)["name"] == name
-    d = analyses.portfolios_dir()
+    stem = saved_portfolios.save_allocation(name, _pf(name))
+    assert saved_portfolios.load_allocation(stem)["name"] == name
+    assert saved_portfolios.summary(stem)["name"] == name
+    d = saved_portfolios.portfolios_dir()
     assert sorted(p.name for p in d.iterdir() if p.suffix == ".json") == sorted(
-        [f"{stem}.json", analyses.INDEX])                                # inside the folder
-    analyses.delete_allocation(stem)
-    assert analyses.list_allocations() == []
+        [f"{stem}.json", saved_portfolios.INDEX])                                # inside the folder
+    saved_portfolios.delete_allocation(stem)
+    assert saved_portfolios.list_allocations() == []
 
 
 def test_same_name_replaces_and_different_case_is_another_portfolio():
-    a = analyses.save_allocation("Tech", _pf("Tech"))
-    b = analyses.save_allocation("Tech", _pf("Tech", {"MSFT": 1.0}))
-    assert a == b and analyses.load_allocation(a)["weights"] == {"MSFT": 1.0}
-    c = analyses.save_allocation("tech", _pf("tech"))
-    assert c != a and len(analyses.list_allocations()) == 2
+    a = saved_portfolios.save_allocation("Tech", _pf("Tech"))
+    b = saved_portfolios.save_allocation("Tech", _pf("Tech", {"MSFT": 1.0}))
+    assert a == b and saved_portfolios.load_allocation(a)["weights"] == {"MSFT": 1.0}
+    c = saved_portfolios.save_allocation("tech", _pf("tech"))
+    assert c != a and len(saved_portfolios.list_allocations()) == 2
 
 
 def test_portfolios_of_earlier_versions_are_kept(private_space):
@@ -64,18 +64,18 @@ def test_portfolios_of_earlier_versions_are_kept(private_space):
     (d / "Old_one.json").write_text(json.dumps(_pf("Old one")))          # slug stem
     # the collision of earlier versions: a portfolio stored as index.json
     (d / "index.json").write_text(json.dumps(_pf("index", {"SAP.DE": 1.0})))
-    stems = analyses.list_allocations()
-    names = sorted(analyses.summary(s)["name"] for s in stems)
+    stems = saved_portfolios.list_allocations()
+    names = sorted(saved_portfolios.summary(s)["name"] for s in stems)
     assert names == ["Old one", "index"]                                  # nothing lost
-    assert analyses.load_allocation("Old_one")["name"] == "Old one"
-    analyses.list_allocations()                                           # idempotent
-    assert sorted(analyses.summary(s)["name"] for s in analyses.list_allocations()) == names
+    assert saved_portfolios.load_allocation("Old_one")["name"] == "Old one"
+    saved_portfolios.list_allocations()                                           # idempotent
+    assert sorted(saved_portfolios.summary(s)["name"] for s in saved_portfolios.list_allocations()) == names
 
 
 def test_invalid_portfolio_ids_are_refused():
     for bad in ("../x", "index", "a.b", "", "x" * 200):
         with pytest.raises(ValueError):
-            analyses.load_allocation(bad)
+            saved_portfolios.load_allocation(bad)
 
 
 # --- P0-2 restore never overwrites with Replace off ---------------------------------------
@@ -103,16 +103,16 @@ def test_restore_gives_unique_names_and_overwrites_nothing():
 
 
 def test_restore_keeps_portfolios_preferences_and_imports():
-    analyses.save_allocation("Mine", _pf("Mine"))
-    analyses.save_allocation("Mine (2)", _pf("Mine (2)", {"MSFT": 1.0}))
+    saved_portfolios.save_allocation("Mine", _pf("Mine"))
+    saved_portfolios.save_allocation("Mine (2)", _pf("Mine (2)", {"MSFT": 1.0}))
     ws.add_assets(["AAPL"], auto_update=False, coverage="20 years")
     cfg, files = backup.parse(_backup(
         portfolios=[_pf("mine", {"SAP.DE": 1.0})],
         assets={"AAPL": {"auto_update": True, "coverage": "1 year"}, "MSFT": {}}))
     rep = backup.restore(cfg, files, replace=False)
-    by_name = {analyses.summary(s)["name"]: s for s in analyses.list_allocations()}
-    assert analyses.load_allocation(by_name["Mine"])["weights"] == {"AAPL": 0.6, "MSFT": 0.4}
-    assert analyses.load_allocation(by_name["Mine (2)"])["weights"] == {"MSFT": 1.0}
+    by_name = {saved_portfolios.summary(s)["name"]: s for s in saved_portfolios.list_allocations()}
+    assert saved_portfolios.load_allocation(by_name["Mine"])["weights"] == {"AAPL": 0.6, "MSFT": 0.4}
+    assert saved_portfolios.load_allocation(by_name["Mine (2)"])["weights"] == {"MSFT": 1.0}
     assert rep["portfolios"] == ["mine (3)"]
     assert ws.assets()["AAPL"]["auto_update"] is False                    # kept
     assert ws.assets()["AAPL"]["coverage"] == "20 years"
@@ -291,8 +291,8 @@ def test_concurrent_creation_of_one_name_makes_one_watchlist():
 
 
 def test_concurrent_portfolio_saves_lose_nothing():
-    _parallel(lambda i: analyses.save_allocation(f"P{i}", _pf(f"P{i}")))
-    assert sorted(analyses.summary(s)["name"] for s in analyses.list_allocations()) == \
+    _parallel(lambda i: saved_portfolios.save_allocation(f"P{i}", _pf(f"P{i}")))
+    assert sorted(saved_portfolios.summary(s)["name"] for s in saved_portfolios.list_allocations()) == \
         sorted(f"P{i}" for i in range(12))
 
 
@@ -379,14 +379,14 @@ def test_imported_history_with_bad_values_is_refused():
 
 def test_an_error_during_restore_rolls_everything_back(monkeypatch):
     wl.save("Tech", ["AAPL"])
-    analyses.save_allocation("Mine", _pf("Mine"))
+    saved_portfolios.save_allocation("Mine", _pf("Mine"))
     ws.add_assets(["AAPL"], auto_update=False)
     before = sorted((p.relative_to(ws.folder()).as_posix(), p.read_bytes())
                     for p in ws.folder().rglob("*") if p.is_file())
 
     def boom(*a, **k):
         raise OSError("disk full")
-    monkeypatch.setattr(analyses, "import_portfolios", boom)             # after watchlists
+    monkeypatch.setattr(saved_portfolios, "import_portfolios", boom)             # after watchlists
     cfg, files = backup.parse(_backup(
         watchlists=[{"name": "New", "tickers": ["MSFT"]}], portfolios=[_pf("Other")],
         assets={"MSFT": {}}))
@@ -440,7 +440,7 @@ def _proc_add(users_dir, i, q):
     _os.environ["OHLCV_USERS_DIR"] = users_dir
     _os.environ["OHLCV_USER_SPACE"] = "test"
     try:
-        import analyses as an
+        import saved_portfolios as an
         import watchlists as w
         w.add("Shared", [f"P{i:02d}"])
         an.save_allocation(f"Proc {i}", {"weights": {"AAPL": 1.0}})
@@ -466,7 +466,7 @@ def test_processes_of_one_user_lose_no_update(private_space, monkeypatch):
         p.join(60)
     assert errs == [None] * 6
     assert sorted(wl.load("Shared")["tickers"]) == [f"P{i:02d}" for i in range(6)]
-    assert sorted(analyses.summary(s)["name"] for s in analyses.list_allocations()) == \
+    assert sorted(saved_portfolios.summary(s)["name"] for s in saved_portfolios.list_allocations()) == \
         [f"Proc {i}" for i in range(6)]
 
 

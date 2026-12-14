@@ -88,7 +88,7 @@ def test_invalid_settings(key,value):
 def test_persistence():
     import json
 
-    import analyses
+    import saved_portfolios
     import backup
     s = {'mk_cov_estimator':LEDOIT_WOLF,'mk_capm_beta_adjusted':True,'mk_capm_beta_shrinkage':25.}
     assert cfg.DEFAULTS['mk_cov_estimator'] == SAMPLE
@@ -99,7 +99,7 @@ def test_persistence():
     backup.apply_pending(state)
     assert all(state[k] == v for k,v in s.items())
     pf = {'name':'Shrinkage','kind':'frontier','weights':{'A':.5,'B':.5},'settings':s}
-    assert analyses.parse_import(json.dumps(pf).encode())[0]['settings'] == s
+    assert saved_portfolios.parse_import(json.dumps(pf).encode())[0]['settings'] == s
     state[backup.PENDING] = {'mk_base':'USD'}
     backup.apply_pending(state)
     assert not any(k in state for k in s)

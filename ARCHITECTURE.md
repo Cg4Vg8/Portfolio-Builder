@@ -6,7 +6,7 @@
 |---|---|---|---|
 | **Asset catalog** | every known instrument, metadata only (ticker, name, type, index, sector, industry, country, exchange, currency, first date) — 298 rows; market groups S&P 100, DAX 40, FTSE MIB, FTSE 100 (one multiple-choice filter everywhere: union, empty = all, `catalog.in_groups`) | `catalog/assets.csv`, `catalog.py` | Catalog tab, Watchlists, Investment Universe (metadata only) |
 | **Shared public histories** | core data shipped read-only, plus every public history downloaded by any user — one physical copy each | `seed/` (core, read-only) + `cache/` (shared) — `cache_store.py` | on demand, column-projected Parquet reads |
-| **Personal workspace** | which shared histories are in *my* cache, my labels, auto-update preferences, my CSV imports, watchlists, saved portfolios, the status of my Update runs | `users/<space>/` — `workspace.py` (resolution, atomic writes, locks), `watchlists.py`, `analyses.py`, `backup.py` | per user, never shared |
+| **Personal workspace** | which shared histories are in *my* cache, my labels, auto-update preferences, my CSV imports, watchlists, saved portfolios, the status of my Update runs | `users/<space>/` — `workspace.py` (resolution, atomic writes, locks), `watchlists.py`, `saved_portfolios.py`, `backup.py` | per user, never shared |
 | **Investment universe** | the titles chosen for one optimisation (empty by default) | `st.session_state["mk_assets"]`; reusable as **watchlists** | Markowitz tab |
 
 The three are independent: deleting a history keeps the instrument in the catalog
@@ -14,7 +14,7 @@ and in watchlists; a watchlist may list instruments that are not cached; the
 optimiser uses only the selected titles that are eligible for the period.
 
 Results are separate again: **saved portfolios** (`users/<space>/portfolios/`,
-`analyses.py`) store weights, parameters and the original results of an
+`saved_portfolios.py`) store weights, parameters and the original results of an
 optimisation; they are never rewritten by later data updates.
 
 ## 2. Module dependency graph (direct imports)
@@ -54,14 +54,14 @@ tab_readme.py           README tab       ui.py               shared widgets (pic
 catalog.py              asset catalog    watchlists.py       watchlist storage
 workspace.py            user space resolution, private folders, atomic writes, locks
 backup.py               Workspace Backup & Restore (versioned JSON / ZIP, validation)
-analyses.py             saved portfolios (index, versioned JSON exchange format)
+saved_portfolios.py             saved portfolios (index, versioned JSON exchange format)
 cache_store.py          storage, downloads, metadata, fingerprints, freshness
 shares.py               market capitalizations of stocks (shares outstanding × Close) and
                         ETFs/funds (fund size moved with the price): shipped catalog/shares.json,
                         or fetched once into the cache metadata; every save of prices stores the
                         market cap at the last Close (market_cap)
 market_update.py        the single update/download path (scheduled job and buttons)
-frontier.py cla.py constraints.py allocation.py risk.py fx.py rates.py   quantitative engine
+frontier.py critical_line.py constraints.py allocation.py risk.py fx.py rates.py   quantitative engine
 indices.py              index lists and core tickers
 capm.py                 CAPM/hybrid expected-return estimation (lazy)
 capm_settings.py        benchmark defaults and saved-settings validation
@@ -70,7 +70,7 @@ catalog/shares.json     shares outstanding and splits of the catalog stocks, fun
                         catalog ETFs, weekly
 seed/                   core data (public), 13 series: EURUSD, GBPUSD, GBPEUR, GBPCHF,
                         GBPJPY, ESTR, ^IRX, SONIA and five benchmark ETFs; status file, extra_tickers.txt
-run_slots.py            schedule of the data update (standard library only)
+update_schedule.py            schedule of the data update (standard library only)
 tools/                  update_seed.py and due.py (GitHub Actions), update_cache.py (local),
                         build_seed.py, build_catalog.py, build_shares.py (weekly, GitHub Actions)
 cache/                  shared public histories (ignored by git)
@@ -237,7 +237,7 @@ Streamlit secrets — not introduced without authorisation.
   `seed/extra_tickers.txt` (empty by default). GitHub Actions
   (`.github/workflows/update-data.yml`), every day at
   18:15 and 22:45 Europe/Rome — after the European (18:00 Rome) and the New York
-  close (cron at :23 and :53, 16–22 UTC; `run_slots.is_due` runs the first trigger
+  close (cron at :23 and :53, 16–22 UTC; `update_schedule.is_due` runs the first trigger
   at or after each slot, CET or CEST, decided by the dependency-free preflight
   `tools/due.py` before anything is installed; a failed run is retried at the next
   trigger; concurrency group against overlapping runs; an OS file lock, released

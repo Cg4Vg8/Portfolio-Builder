@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-import analyses
+import saved_portfolios
 import black_litterman as bl
 import cache_store as cs
 import constraints as cn
@@ -483,10 +483,10 @@ def render():
     source=st.radio('Asset selection',['Manual selection','Saved watchlist','Saved portfolio'],key='bl_source',horizontal=True)
     if source!='Manual selection':
         import watchlists
-        opts=watchlists.names() if source=='Saved watchlist' else analyses.list_allocations()
-        selected_source=st.selectbox('Source',opts,index=None,key='bl_source_id_'+source,format_func=(lambda x:analyses.summary(x)['name']) if source=='Saved portfolio' else str)
+        opts=watchlists.names() if source=='Saved watchlist' else saved_portfolios.list_allocations()
+        selected_source=st.selectbox('Source',opts,index=None,key='bl_source_id_'+source,format_func=(lambda x:saved_portfolios.summary(x)['name']) if source=='Saved portfolio' else str)
         if st.button('Use selected source',disabled=selected_source is None,key='btn_bl_source'):
-            data=watchlists.load(selected_source) if source=='Saved watchlist' else analyses.load_allocation(selected_source)
+            data=watchlists.load(selected_source) if source=='Saved watchlist' else saved_portfolios.load_allocation(selected_source)
             ss['_bl_load_assets']=data.get('tickers',data.get('assets',list(data.get('weights',{}))))
             st.rerun()
     missing=ss.get('bl_missing',[])
@@ -728,9 +728,9 @@ def render():
         try:
             json.dumps(rep,allow_nan=False)
             with workspace.user_lock():
-                if any(analyses.summary(i)['name'].casefold()==name.strip().casefold() for i in analyses.list_allocations()):
+                if any(saved_portfolios.summary(i)['name'].casefold()==name.strip().casefold() for i in saved_portfolios.list_allocations()):
                     raise ValueError('Choose a new name (existing portfolio preserved).')
-                analyses.validate(dict(rep,name=name.strip()))
-                analyses.save_allocation(name.strip(),rep)
+                saved_portfolios.validate(dict(rep,name=name.strip()))
+                saved_portfolios.save_allocation(name.strip(),rep)
             st.success('Saved.')
         except (ValueError,TypeError,TimeoutError) as e: st.error(str(e))

@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 import capm
-import cla
+import critical_line
 import constraints as cn
 import frontier as fr
 import covariance as cv
@@ -209,11 +209,11 @@ def test_cla_falls_back_when_sigma_is_singular():
 def test_cla_start_is_settled_exactly_from_any_guess():
     mu, S = _problem(6, seed=7)
     m, s = mu.to_numpy(), S.to_numpy()
-    exact = cla.path(m, s, np.zeros(6), np.ones(6), fr.min_variance(mu, S).weights.to_numpy())
-    rough = cla.path(m, s, np.zeros(6), np.ones(6), np.full(6, 1 / 6))
+    exact = critical_line.path(m, s, np.zeros(6), np.ones(6), fr.min_variance(mu, S).weights.to_numpy())
+    rough = critical_line.path(m, s, np.zeros(6), np.ones(6), np.full(6, 1 / 6))
     np.testing.assert_allclose(rough.W, exact.W, atol=1e-12)
     for w in rough.W:
-        stat, signs = cla.kkt_residual(w, m, s, np.zeros(6), np.ones(6))
+        stat, signs = critical_line.kkt_residual(w, m, s, np.zeros(6), np.ones(6))
         assert signs and stat < 1e-10
 
 

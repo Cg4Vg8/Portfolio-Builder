@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-14 — Speed and coherent module names
+
+- Metadata tables (Catalog status, Cache overview, the Markowitz and
+  Black-Litterman universe) are built under one storage snapshot and one hold
+  of the user lock, and remembered until the stored data change
+  (`cache_store.cached_table`, keyed on the writes of this process, the cache,
+  seed and workspace folders and the minute). With about 300 cached titles:
+  Cache tab rerun 4.1 s → 1.3 s, Markowitz rerun 0.9 s → 0.3 s,
+  Black-Litterman rerun 0.9 s → 0.3 s, frontier 3.9 s → 2.5 s.
+- The expected last session is computed once per exchange and minute, not
+  once per title; nested user-lock checks no longer build paths.
+- A legacy cache converted while a table is read is seen at once (a write
+  clears the current snapshot).
+- Module names: cla.py → critical_line.py, analyses.py → saved_portfolios.py,
+  run_slots.py → update_schedule.py; `allocation` is no longer imported as
+  `al`, the alias of app_logging.
+
 ## 2026-12-13 (b) — Benchmark ETFs in local currency
 
 - Every default benchmark trades on the home market of its index, in local

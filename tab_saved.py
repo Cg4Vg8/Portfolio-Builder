@@ -8,7 +8,7 @@ import re
 
 import streamlit as st
 
-import analyses
+import saved_portfolios
 import tab_markowitz
 from ui import flow_row, fmt_time, metric_row, show_df
 
@@ -20,7 +20,7 @@ def _num(data, key, fmt):              # files from older versions may lack a fi
 
 def _show(stem: str, markowitz_label: str, bl_label=None):
     try:
-        data = analyses.load_allocation(stem)
+        data = saved_portfolios.load_allocation(stem)
     except Exception as e:                                           # noqa: BLE001
         st.error(f"Unreadable file: {e}")
         return
@@ -78,7 +78,7 @@ def _show(stem: str, markowitz_label: str, bl_label=None):
     c.download_button("⬇️ Table (CSV)", data=table.to_csv(index=False).encode("utf-8"),
                          file_name=f"{fname}.csv", mime="text/csv", key=f"dl_{stem}",
                          width="content")
-    c.download_button("⬇️ Portfolio (JSON)", data=analyses.export_json([stem]),
+    c.download_button("⬇️ Portfolio (JSON)", data=saved_portfolios.export_json([stem]),
                          file_name=f"{fname}.json", mime="application/json",
                          key=f"dl_json_{stem}", width="content")
     if c.button("Open in Black-Litterman" if is_bl else "🔁 Recalculate using current data", key=f"btn_load_{stem}",
@@ -100,7 +100,7 @@ def _show(stem: str, markowitz_label: str, bl_label=None):
     with c.popover("🗑️ Delete", width="content"):
         st.write(f"Delete '{title}'?")
         if st.button("Delete", key=f"btn_del_{stem}", type="primary"):
-            analyses.delete_allocation(stem)
+            saved_portfolios.delete_allocation(stem)
             st.rerun()
 
 
@@ -108,7 +108,7 @@ def _import_export(stems: list):
     with st.expander("⇅ Import / export portfolios (JSON)"):
         ss = st.session_state
         if stems and st.button(f"Prepare export of all ({len(stems)})", key="btn_pf_all"):
-            ss["_pf_all"] = analyses.export_json(stems)
+            ss["_pf_all"] = saved_portfolios.export_json(stems)
         if ss.get("_pf_all"):
             st.download_button("⬇️ All portfolios (JSON)", ss["_pf_all"], "portfolios.json",
                                "application/json", key="dl_pf_all")
@@ -119,7 +119,7 @@ def _import_export(stems: list):
             done, errors = [], []
             for f in ups:
                 try:
-                    done += analyses.import_portfolios(analyses.parse_import(f.getvalue()),
+                    done += saved_portfolios.import_portfolios(saved_portfolios.parse_import(f.getvalue()),
                                                        replace=replace)
                 except (ValueError, TimeoutError) as e:
                     errors.append(f"{f.name}: {e}")
@@ -135,7 +135,7 @@ def _import_export(stems: list):
 
 def render(markowitz_label: str, bl_label=None):
     st.write("### Saved portfolios")
-    stems = analyses.list_allocations()
+    stems = saved_portfolios.list_allocations()
     if not stems:
         st.info("No saved portfolio: save one at the end of an optimization tab, "
                 "or import a JSON file below.")
@@ -144,7 +144,7 @@ def render(markowitz_label: str, bl_label=None):
                    "export them (JSON here, or the whole workspace in the Cache tab) to keep "
                    "them after a restart.")
     for stem in stems:
-        s = analyses.summary(stem)
+        s = saved_portfolios.summary(stem)
         # the date first: a long name wraps after it, never inside it
         exp = st.expander(f"💼 {fmt_time(s.get('saved_at'))} · {s['name']} — "
                           f"{s.get('objective') or '-'}", key=f"pf_open_{stem}",

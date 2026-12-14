@@ -5,7 +5,7 @@ import os
 import pandas as pd
 from conftest import make_history
 
-import analyses
+import saved_portfolios
 import backup
 import cache_store as cs
 import watchlists as wl
@@ -21,7 +21,7 @@ def _legacy_acwi():
     cs._LAYER_MEMO.clear()
     ws.set_labels("EXS1.DE", {"name": "My EXS1.DE file"})
     wl.save("Mine", ["EXS1.DE", "AAPL"])
-    analyses.save_allocation("Uses EXS1.DE", {"weights": {"EXS1.DE": 0.4, "AAPL": 0.6},
+    saved_portfolios.save_allocation("Uses EXS1.DE", {"weights": {"EXS1.DE": 0.4, "AAPL": 0.6},
                                            "settings": {"mk_assets": ["EXS1.DE", "AAPL"]}})
     return df
 
@@ -35,7 +35,7 @@ def test_legacy_import_is_renamed_with_its_references():
     pd.testing.assert_series_equal(got["Close"], df["Close"], check_names=False, check_freq=False)
     assert ws.labels("EXS1.DE-CSV") == {"name": "My EXS1.DE file"} and not ws.labels("EXS1.DE")
     assert wl.load("Mine")["tickers"] == ["EXS1.DE-CSV", "AAPL"]
-    saved = analyses.load_allocation(analyses.find("Uses EXS1.DE"))
+    saved = saved_portfolios.load_allocation(saved_portfolios.find("Uses EXS1.DE"))
     assert saved["weights"] == {"EXS1.DE-CSV": 0.4, "AAPL": 0.6}
     assert saved["settings"]["mk_assets"] == ["EXS1.DE-CSV", "AAPL"]
     assert cs.migrate_core_imports() == {}                      # idempotent
@@ -71,5 +71,5 @@ def test_backup_with_legacy_import_restores_it_under_the_alias(monkeypatch):
     got = cs.load_cache("EXS1.DE-CSV")[0]
     pd.testing.assert_series_equal(got["Close"], df["Close"], check_names=False, check_freq=False)
     assert wl.load("Mine")["tickers"] == ["EXS1.DE-CSV", "AAPL"]
-    saved = analyses.load_allocation(analyses.find("Uses EXS1.DE"))
+    saved = saved_portfolios.load_allocation(saved_portfolios.find("Uses EXS1.DE"))
     assert saved["weights"] == {"EXS1.DE-CSV": 0.4, "AAPL": 0.6}

@@ -19,7 +19,7 @@ import pytest
 from conftest import make_history, open_tab
 from streamlit.testing.v1 import AppTest
 
-import analyses
+import saved_portfolios
 import backup
 import cache_store as cs
 import market_update as mu
@@ -69,12 +69,12 @@ def test_two_anonymous_sessions_get_distinct_private_spaces(users, yahoo):
 
 def test_two_signed_in_users_are_isolated_and_email_is_not_stored(users, yahoo):
     a = users.signed_in("alice@example.com")
-    analyses.save_allocation("Alice pf", {"weights": {"AAPL": 1.0}})
+    saved_portfolios.save_allocation("Alice pf", {"weights": {"AAPL": 1.0}})
     b = users.signed_in("bob@example.com")
     assert a != b and a.startswith("u_") and len(a) == 18
-    assert analyses.list_allocations() == []
+    assert saved_portfolios.list_allocations() == []
     assert users.signed_in("alice@example.com") == a                   # same user, same space
-    assert [analyses.summary(s)["name"] for s in analyses.list_allocations()] == ["Alice pf"]
+    assert [saved_portfolios.summary(s)["name"] for s in saved_portfolios.list_allocations()] == ["Alice pf"]
     stored = " ".join(p.name + p.read_text(errors="ignore")
                       for p in ws.root().rglob("*") if p.is_file())
     assert "alice" not in stored and "example.com" not in stored
@@ -90,7 +90,7 @@ def test_invalid_fixed_space_is_refused(monkeypatch):
 
 def test_reading_never_creates_folders(users):
     users.anon("A")
-    wl.names(), analyses.list_allocations(), ws.assets(), cs.private_tickers()
+    wl.names(), saved_portfolios.list_allocations(), ws.assets(), cs.private_tickers()
     # Lock sidecars are synchronization metadata, not private workspace data.
     assert not ws.folder().exists()
     assert not ws.root().exists() or all(p.name == ".locks" for p in ws.root().iterdir())
@@ -148,21 +148,21 @@ def test_labels_and_auto_update_are_per_user(users, yahoo):
 
 def test_unauthorized_access_by_id_or_path(users):
     users.anon("A")
-    analyses.save_allocation("Secret", {"weights": {"AAPL": 1.0}})
+    saved_portfolios.save_allocation("Secret", {"weights": {"AAPL": 1.0}})
     w = wl.save("Private list", ["AAPL"])
     users.anon("B")
     assert wl.load("Private list") is None
-    secret = analyses.list_allocations()[0] if analyses.list_allocations() else None
-    assert secret is None and analyses.find("Secret") is None          # B does not see it
+    secret = saved_portfolios.list_allocations()[0] if saved_portfolios.list_allocations() else None
+    assert secret is None and saved_portfolios.find("Secret") is None          # B does not see it
     for stem in ("../s_x/portfolios/Secret", "..\\Secret", "a/b", "", "x" * 81):
         with pytest.raises(ValueError):
-            analyses.load_allocation(stem)
-    analyses.delete_allocation("../../" + w["id"])                       # ignored
+            saved_portfolios.load_allocation(stem)
+    saved_portfolios.delete_allocation("../../" + w["id"])                       # ignored
     assert not wl.delete("Private list")
     users.anon("A")
-    assert wl.load("Private list") and analyses.find("Secret") in analyses.list_allocations()
+    assert wl.load("Private list") and saved_portfolios.find("Secret") in saved_portfolios.list_allocations()
     with pytest.raises(ValueError):                                     # ids only, no paths
-        analyses.load_allocation("../" + analyses.find("Secret"))
+        saved_portfolios.load_allocation("../" + saved_portfolios.find("Secret"))
 
 
 def test_concurrent_writes_of_one_workspace_lose_nothing(monkeypatch):
@@ -223,7 +223,7 @@ def _fill_workspace(yahoo):
     cs.set_user_info("AAPL", name="My Apple")
     cs.save_imported("MYFUND", make_history("2020-01-01", "2024-01-01"))
     wl.save("Core", ["AAPL", "MSFT", "MYFUND"])
-    analyses.save_allocation("Mix", {"weights": {"AAPL": 0.6, "MSFT": 0.4},
+    saved_portfolios.save_allocation("Mix", {"weights": {"AAPL": 0.6, "MSFT": 0.4},
                                      "expected_return": 0.07, "volatility": 0.15})
 
 
@@ -242,7 +242,7 @@ def test_backup_round_trip_restores_everything_into_another_user(users, yahoo):
     assert rep["imported"] == ["MYFUND"] and rep["available"] == ["AAPL"]
     assert rep["missing"] == [] and "unrelated" not in rep["settings"]
     assert cs.asset_info("AAPL")["name"] == "My Apple" and cs.is_private("MYFUND")
-    assert analyses.load_allocation(analyses.find("Mix"))["weights"] == {"AAPL": 0.6, "MSFT": 0.4}
+    assert saved_portfolios.load_allocation(saved_portfolios.find("Mix"))["weights"] == {"AAPL": 0.6, "MSFT": 0.4}
     rep2 = backup.restore(*backup.parse(zipped, "backup.zip"))          # again: no overwrite
     assert rep2["watchlists"] == ["Core (restored)"] and rep2["portfolios"] == ["Mix (2)"]
     assert rep2["skipped"]
@@ -327,29 +327,29 @@ def test_portfolio_json_round_trip_and_validation(users):
             "volatility": 0.2, "sharpe": 0.3, "objective": "Max Sharpe",
             "settings": {"mk_assets": ["AAPL", "MSFT"], "mk_base": "USD"},
             "base_currency": "USD", "effective_period": ["2020-01-02", "2024-01-02"]}
-    stem = analyses.save_allocation("Test pf", data)
-    raw = analyses.export_json([stem])
+    stem = saved_portfolios.save_allocation("Test pf", data)
+    raw = saved_portfolios.export_json([stem])
     users.anon("B")
-    assert analyses.import_portfolios(analyses.parse_import(raw)) == ["Test pf"]
-    back = analyses.load_allocation(analyses.list_allocations()[0])
+    assert saved_portfolios.import_portfolios(saved_portfolios.parse_import(raw)) == ["Test pf"]
+    back = saved_portfolios.load_allocation(saved_portfolios.list_allocations()[0])
     for k, v in data.items():
         assert back[k] == v
-    assert back["schema_version"] == analyses.VERSION
-    for bad in ({"schema": analyses.SCHEMA, "version": 1, "portfolios": [
+    assert back["schema_version"] == saved_portfolios.VERSION
+    for bad in ({"schema": saved_portfolios.SCHEMA, "version": 1, "portfolios": [
                     {"name": "x", "weights": {"AAPL": float("nan")}}]},
-                {"schema": analyses.SCHEMA, "version": 1, "portfolios": [
+                {"schema": saved_portfolios.SCHEMA, "version": 1, "portfolios": [
                     {"name": "x", "weights": {"../a": 1.0}}]},
-                {"schema": analyses.SCHEMA, "version": 9, "portfolios": []},
+                {"schema": saved_portfolios.SCHEMA, "version": 9, "portfolios": []},
                 [1, 2, 3]):
         with pytest.raises(ValueError):
-            analyses.parse_import(json.dumps(bad).encode())
+            saved_portfolios.parse_import(json.dumps(bad).encode())
 
 
 def test_saved_results_are_never_changed_by_data_updates(yahoo):
     cs.get_data("AAPL")
-    stem = analyses.save_allocation("Frozen", {"weights": {"AAPL": 1.0},
+    stem = saved_portfolios.save_allocation("Frozen", {"weights": {"AAPL": 1.0},
                                                "expected_return": 0.1})
-    f = analyses.portfolios_dir() / f"{stem}.json"
+    f = saved_portfolios.portfolios_dir() / f"{stem}.json"
     before = f.read_bytes()
     yahoo.data["AAPL"] = yahoo.data["AAPL"] * 2                      # prices corrected
     cs.get_data("AAPL", force=True)
@@ -557,9 +557,9 @@ def test_single_user_install_keeps_its_old_cache_watchlists_and_portfolios(yahoo
     assert "AAPL" not in ws.assets()
     assert cs.adopt_legacy_cache(old) == 1
     assert "AAPL" in ws.assets() and wl.load("Banks")["tickers"] == ["ISP.MI", "UCG.MI"]
-    assert [analyses.summary(s)["name"] for s in analyses.list_allocations()] == ["try 1"]
+    assert [saved_portfolios.summary(s)["name"] for s in saved_portfolios.list_allocations()] == ["try 1"]
     assert cs.adopt_legacy_cache(old) == 0                        # once only
-    assert len(wl.names()) == 1 and len(analyses.list_allocations()) == 1
+    assert len(wl.names()) == 1 and len(saved_portfolios.list_allocations()) == 1
 
 
 def test_corrupt_workspace_is_kept_aside_not_lost():

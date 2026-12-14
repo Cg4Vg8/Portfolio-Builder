@@ -22,6 +22,7 @@ import pandas as pd
 import streamlit as st
 
 import frontier as fr
+import cache_store as cs
 import workspace as ws
 from cache_store import cached_tickers, display_name
 from fx import BASE_CURRENCIES
@@ -126,10 +127,10 @@ def set_universe(tickers: list, source: str | None = None, titles=None):
 MIN_5Y = ("5-10 years", "10-20 years", "20+ years")
 
 
-@ws.consistent_read
+@cs.cached_table
 def _universe_table(titles: list) -> pd.DataFrame:
-    """The cached titles with their catalog metadata and coverage (metadata only)."""
-    import cache_store as cs
+    """The cached titles with their catalog metadata and coverage (metadata
+    only), remembered until the stored data change."""
     import catalog
     df = catalog.with_status()
     df = df[df["Ticker"].isin(titles)].copy()
@@ -152,7 +153,7 @@ def _universe_source(titles: list):
     in the cache; nothing is downloaded). Market groups are the Index filter of the
     table below (then *Select all filtered*)."""
     import watchlists as wl
-    from analyses import list_allocations, load_allocation
+    from saved_portfolios import list_allocations, load_allocation
     sources = ["Manual selection", "Saved watchlist", "Saved portfolio"]
     if st.session_state.get("mk_uni_src") not in (None, *sources):     # earlier versions
         st.session_state["mk_uni_src"] = "Manual selection"
@@ -169,7 +170,7 @@ def _universe_source(titles: list):
                   on_click=lambda: set_universe((wl.load(name) or {}).get("tickers", []),
                                                 f"watchlist '{name}'", titles))
     else:
-        from analyses import summary
+        from saved_portfolios import summary
         stems = list_allocations()
         stem = c1.selectbox("Saved portfolio", stems, key="mk_uni_pf", index=None,
                             placeholder="Choose a saved portfolio",
@@ -895,7 +896,7 @@ def weights_table(p, names: dict, capital: float | None = None, prices=None,
     | Total; with a capital also the amounts and, from the end-date prices, the
     share quantities and the actual amounts and weights. Full-precision values:
     only the display rounds them."""
-    import allocation as al
+    import allocation
     held = p.weights[p.weights.abs() > ZERO_W]        # negative: short (limits)
     cash = float(getattr(p, "cash", 0.0) or 0.0)
     rows = [{"Title": _title(x, names), "Ticker": x, "Weight": float(v)} for x, v in held.items()]
@@ -910,7 +911,7 @@ def weights_table(p, names: dict, capital: float | None = None, prices=None,
         if prices is not None:
             px = prices.table["Price"] if not prices.table.empty else pd.Series(dtype=float)
             try:
-                alloc = al.allocate(held / held.sum(), px, capital, cash, 0.0,
+                alloc = allocation.allocate(held / held.sum(), px, capital, cash, 0.0,
                                     "whole" if whole else "fractional")
             except ValueError as e:
                 note = f"Share quantities not computed: {e}."
@@ -1343,11 +1344,11 @@ def _results():
     s1, s2 = st.columns([3, 1], vertical_alignment="bottom")
     name = s1.text_input("Portfolio name", key="mk_save_name", placeholder="e.g. max_sharpe_5y")
     if s2.button("💾 Save portfolio", key="btn_save_portfolio", width="stretch"):
-        import analyses
+        import saved_portfolios
         if not name.strip():
             st.warning("Enter a name first.")
         else:
-            stem = analyses.save_allocation(name.strip(), saved_report(
+            stem = saved_portfolios.save_allocation(name.strip(), saved_report(
                 res, p, short_name(p, on_cml, kind), capital, alloc,
                 tab, whole))
             st.success(f"Saved '{name.strip()}' ({stem}.json): see the Saved portfolios tab.")

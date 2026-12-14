@@ -133,11 +133,11 @@ def test_invalid_saved_settings(key,value):
 
 
 def test_saved_and_backup_settings_roundtrip():
-    import analyses
+    import saved_portfolios
     import backup
     s={**settings('Hybrid'), 'mk_assets':['A','B']}
     pf={'name':'CAPM test','kind':'frontier','weights':{'A':.5,'B':.5},'settings':s}
-    assert analyses.parse_import(json.dumps(pf).encode())[0]['settings']==s
+    assert saved_portfolios.parse_import(json.dumps(pf).encode())[0]['settings']==s
     cfg.validate_settings(backup._settings(s),cs.is_valid_ticker)
     assert backup._settings(s)['mk_capm_mapping']==s['mk_capm_mapping']
     # apply_pending restores dynamic premium widgets before render; avoid UI-only asset selection

@@ -28,7 +28,7 @@ from pathlib import Path
 
 import cache_store as cs
 import workspace as ws
-from run_slots import ROME, RUN_SLOTS, STATUS_NAME, is_due, next_scheduled  # noqa: F401
+from update_schedule import ROME, RUN_SLOTS, STATUS_NAME, is_due, next_scheduled  # noqa: F401
 
 RETRIES = 3
 BACKOFF_S = 2.0                    # 2 s, 4 s, ...

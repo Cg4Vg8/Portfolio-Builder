@@ -5,7 +5,7 @@
 # start late and drops scheduled runs under load (above all those at minute
 # 0): the job is triggered at minutes 23 and 53 from 16:23 to 22:53 UTC and
 # the update runs only on the first trigger at or after each slot (CET or
-# CEST, run_slots.py). A standard-library preflight (tools/due.py) decides
+# CEST, update_schedule.py). A standard-library preflight (tools/due.py) decides
 # that before any dependency is installed: the other triggers end in seconds. Series updated:
 # the core series (indices.core_tickers) plus the symbols of
 # seed/extra_tickers.txt (one public symbol per line); another history in seed/

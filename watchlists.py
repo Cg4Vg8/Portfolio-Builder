@@ -4,7 +4,7 @@ Watchlists: named groups of instruments. A watchlist holds references only —
 optimisation parameters, so it may list instruments that are not in the cache
 yet.
 
-Watchlist = a universe to optimise; saved portfolio = a result (analyses.py).
+Watchlist = a universe to optimise; saved portfolio = a result (saved_portfolios.py).
 One JSON file per watchlist, named by its id (never by its name: no file-name
 collisions, no path built from user text), in the current user's private
 folder (workspace.folder("watchlists")). On Streamlit Community Cloud the

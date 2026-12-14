@@ -87,13 +87,13 @@ def _settings(state) -> dict:
 
 @ws.consistent_read
 def export_config(state=None) -> dict:
-    import analyses
+    import saved_portfolios
     import watchlists as wl
     w = ws.load()
     pf = []
-    for s in analyses.list_allocations():
+    for s in saved_portfolios.list_allocations():
         try:
-            pf.append(analyses.load_allocation(s))
+            pf.append(saved_portfolios.load_allocation(s))
         except Exception:                                            # noqa: BLE001
             continue
     return {"schema": SCHEMA, "version": VERSION,
@@ -181,7 +181,7 @@ def _check_settings(s: dict):
 
 
 def _check_config(c) -> dict:
-    import analyses
+    import saved_portfolios
     import watchlists as wl
     if not isinstance(c, dict) or c.get("schema") != SCHEMA:
         raise ValueError("not a Portfolio Builder workspace backup")
@@ -220,7 +220,7 @@ def _check_config(c) -> dict:
                 isinstance(t, str) and cs.is_valid_ticker(t) for t in w["tickers"]):
             raise ValueError(f"watchlist '{w['name'][:40]}': invalid tickers")
     for p in c.get("portfolios", []):
-        analyses.validate(p)
+        saved_portfolios.validate(p)
     if not all(isinstance(t, str) and cs.is_valid_ticker(t) for t in c.get("imported", [])):
         raise ValueError("invalid list of imported histories")
     _check_settings(c.get("settings") or {})
@@ -360,6 +360,7 @@ def _snapshot():
 
 def _rollback():
     """Put the staged copy back (every file of the user's folder as it was)."""
+    ws.note_write()
     home, data = ws.folder(), _stage_dir() / "data"
     for p in home.iterdir():
         if p.name == _STAGE or p.suffix in (".lock", ".tmp"):
@@ -419,7 +420,7 @@ def _restored_name(name: str, taken: set) -> str:
 
 
 def _apply(cfg, frames, portfolios, replace, times=None) -> dict:
-    import analyses
+    import saved_portfolios
     import watchlists as wl
     rep = {"watchlists": [], "portfolios": [], "imported": [], "skipped": [], "renamed": []}
     # an import named like a core series (e.g. ACWI before it became one) is
@@ -498,7 +499,7 @@ def _apply(cfg, frames, portfolios, replace, times=None) -> dict:
         if new != name:
             rep["renamed"].append(f"watchlist '{name}' → '{new}'")
         rep["watchlists"].append(wl.save(new, w["tickers"], overwrite=replace)["name"])
-    rep["portfolios"] = analyses.import_portfolios(portfolios, replace=replace)
+    rep["portfolios"] = saved_portfolios.import_portfolios(portfolios, replace=replace)
     rep["renamed"] += [f"portfolio '{p['name'].strip()}' → '{n}'"
                        for p, n in zip(portfolios, rep["portfolios"], strict=True)
                        if p["name"].strip() != n]
@@ -518,12 +519,12 @@ def restore(cfg: dict, files: dict, replace: bool = False) -> dict:
     are kept and the restored ones renamed, unless `replace`. Returns a report:
     what was restored, renamed, skipped, what is available on the server and
     what must be downloaded (never downloaded here)."""
-    import analyses
+    import saved_portfolios
     cfg = _check_config(cfg)                     # validate everything first
     frames = getattr(files, "frames", None)
     if frames is None:
         frames = _imported_frames(files)
-    portfolios = [analyses.validate(p) for p in cfg.get("portfolios", [])]
+    portfolios = [saved_portfolios.validate(p) for p in cfg.get("portfolios", [])]
     with ws.user_lock(timeout=30):
         recover()
         _snapshot()

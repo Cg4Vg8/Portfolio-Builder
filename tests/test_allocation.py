@@ -3,14 +3,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import allocation as al
+import allocation as alloc
 
 W = pd.Series({"A": 0.5, "B": 0.3, "C": 0.2})
 P = pd.Series({"A": 101.3, "B": 55.2, "C": 1530.0})
 
 
 def test_fractional_spends_exactly_the_budget():
-    a = al.allocate(W, P, 10_000, cash_share=0.1, cost_rate=0.001, mode="fractional")
+    a = alloc.allocate(W, P, 10_000, cash_share=0.1, cost_rate=0.001, mode="fractional")
     assert a.invested + a.costs == pytest.approx(9_000)
     assert a.remaining_cash == pytest.approx(1_000)
     assert a.table["Invested"].sum() == pytest.approx(9_000 / 1.001)
@@ -19,7 +19,7 @@ def test_fractional_spends_exactly_the_budget():
 
 
 def test_whole_shares_greedy():
-    a = al.allocate(W, P, 10_000, cash_share=0.1, cost_rate=0.001, mode="whole")
+    a = alloc.allocate(W, P, 10_000, cash_share=0.1, cost_rate=0.001, mode="whole")
     sh = a.table["Shares"]
     assert (sh == np.floor(sh)).all()
     assert a.invested + a.costs <= 9_000 + 1e-9                 # the cash share is kept
@@ -34,8 +34,8 @@ def test_whole_shares_greedy():
 
 
 def test_short_weights_are_refused():
-    with pytest.raises(al.ShortNotSupported):
-        al.allocate(pd.Series({"A": 1.2, "B": -0.2}), P[["A", "B"]], 10_000)
+    with pytest.raises(alloc.ShortNotSupported):
+        alloc.allocate(pd.Series({"A": 1.2, "B": -0.2}), P[["A", "B"]], 10_000)
 
 
 def test_end_prices_use_last_close_and_past_fx_only():
@@ -44,11 +44,11 @@ def test_end_prices_use_last_close_and_past_fx_only():
     end = idx[6]
     rates = {"USDEUR=X": pd.Series(0.9 + np.arange(10) / 100, index=idx),
              "GBPEUR=X": pd.Series(1.2, index=idx[:3])}                # stops early
-    ep = al.end_prices(close, end, {"US": "USD", "UK": "GBp"}, "EUR", rates.get)
+    ep = alloc.end_prices(close, end, {"US": "USD", "UK": "GBp"}, "EUR", rates.get)
     assert ep.table.loc["US", "Close"] == 106 and ep.table.loc["US", "Date"] == end
     assert ep.table.loc["US", "FX rate"] == pytest.approx(0.96)       # rate of that day
     assert "UK" in ep.table.index                                      # rate 6 days old: ok
-    stale = al.end_prices(close, idx[9], {"UK": "GBp"}, "EUR", rates.get)
+    stale = alloc.end_prices(close, idx[9], {"UK": "GBp"}, "EUR", rates.get)
     assert "UK" in stale.missing                                       # 9 days old: refused
-    later = al.end_prices(close, idx[2], {"UK": "GBp"}, "EUR", rates.get)
+    later = alloc.end_prices(close, idx[2], {"UK": "GBp"}, "EUR", rates.get)
     assert later.table.loc["UK", "Price"] == pytest.approx(502 * 0.01 * 1.2)

@@ -49,6 +49,7 @@ Data hygiene (save_cache), any market:
 import contextlib
 import contextvars
 import copy
+import functools
 import datetime
 import importlib
 import json
@@ -201,7 +202,26 @@ def _exchange(ticker: str):
 ECB_EXPECTED_AFTER = datetime.time(16, 0)   # Frankfurt; before the 18:15 Rome update
 
 
+_SESSION_MEMO: dict = {}
+
+
 def expected_last_session(ticker: str, now=None) -> pd.Timestamp:
+    """_expected_last_session, remembered per market and minute: every ticker
+    of one exchange has the same answer (a table of hundreds of titles asks
+    once per exchange). Session closes and publication times are whole
+    minutes, so the minute is exact."""
+    t = _utc(now).floor("min")
+    kind = ticker if ticker == "SONIA" or ticker in CB_SERIES else _exchange(ticker)
+    key = (kind, t.value)
+    hit = _SESSION_MEMO.get(key)
+    if hit is None:
+        if len(_SESSION_MEMO) > 4096:
+            _SESSION_MEMO.clear()
+        hit = _SESSION_MEMO[key] = _expected_last_session(ticker, t)
+    return hit
+
+
+def _expected_last_session(ticker: str, now=None) -> pd.Timestamp:
     """
     Date of the most recent session of the ticker's exchange that has already
     closed (weekends skipped; NYSE holidays skipped for US tickers). €STR for a
@@ -350,6 +370,63 @@ def _prefer_seed(cache_meta: dict, seed_meta: dict) -> bool:
             and str(seed_meta.get("saved") or "") > str(cache_meta.get("saved") or ""))
 
 
+def storage_stamp() -> tuple:
+    """A cheap fingerprint of everything a metadata table reads: the number of
+    writes made by this process (workspace.write_count), the folders of the
+    shared cache, the seed, my workspace and my imports (every write is an
+    atomic replace or a delete, which changes the folder: writes of other
+    processes), my workspace file, the user space and the current minute
+    (freshness depends on the clock)."""
+    out = [ws.space(), ws.write_count(), pd.Timestamp.now(tz="UTC").floor("min").value]
+    for p in (CACHE_DIR, _seed_dir(), ws.root(), ws.folder(), ws.folder("imported"),
+              ws.folder() / ws.WORKSPACE):
+        try:
+            s = p.stat()
+            out.append((str(p), s.st_mtime_ns, s.st_size))
+        except (OSError, AttributeError, TypeError):
+            out.append((str(p), None))
+    return tuple(out)
+
+
+def cached_table(fn):
+    """Decorator for a read-only table (DataFrame) built from stored metadata:
+    built under the user's read lock and one storage snapshot (each dataset
+    resolved once), then remembered until storage_stamp changes. The Catalog,
+    Markowitz and Black-Litterman tabs rebuild such tables on every
+    interaction, which otherwise reads the metadata of every instrument each
+    time. Callers get a copy. Unhashable arguments (a DataFrame) are not
+    remembered."""
+    memo, lock = {}, threading.Lock()
+
+    def build(*args, **kwargs):
+        with ws.user_lock(timeout=30), snapshot():
+            return fn(*args, **kwargs)
+
+    def hashable(v):
+        return tuple(v) if isinstance(v, list) else v
+
+    @functools.wraps(fn)
+    def wrapped(*args, **kwargs):
+        try:
+            key = (storage_stamp(), tuple(hashable(a) for a in args),
+                   tuple(sorted((k, hashable(v)) for k, v in kwargs.items())))
+            hash(key)
+        except TypeError:
+            return build(*args, **kwargs)
+        with lock:
+            table = memo.get(key)
+        if table is None:
+            table = build(*args, **kwargs)
+            with lock:
+                if len(memo) >= 16:
+                    memo.clear()
+                memo[key] = table
+        return table.copy() if isinstance(table, pd.DataFrame) else table
+
+    wrapped.cache_clear = memo.clear
+    return wrapped
+
+
 _SNAPSHOT = contextvars.ContextVar("read_snapshot", default=None)
 
 
@@ -358,8 +435,8 @@ def snapshot():
     """Resolve each dataset once for the duration of a composite read (the
     eligibility table, a panel of returns): the layer chosen for a ticker is
     remembered instead of probing private/cache/seed files again on every
-    access. Read-only callers only: a write inside the block is not seen by
-    the resolution (nested blocks share the outer one)."""
+    access. A write inside the block (a legacy cache converted on reading)
+    clears what was resolved (nested blocks share the outer one)."""
     if _SNAPSHOT.get() is not None:
         yield
         return
@@ -368,6 +445,16 @@ def snapshot():
         yield
     finally:
         _SNAPSHOT.reset(token)
+
+
+def _stored_data_changed():
+    """A dataset is being written or deleted: remembered tables are rebuilt
+    (workspace.note_write) and the current snapshot, if any, forgets the
+    layers it resolved (a legacy cache converted while a table is read)."""
+    ws.note_write()
+    memo = _SNAPSHOT.get()
+    if memo:
+        memo.clear()
 
 
 def _resolve(ticker: str):
@@ -508,6 +595,7 @@ def _atomic_write(path: Path, write_fn):
     partial file and two writers never share the temporary file."""
     import time
     import uuid
+    _stored_data_changed()
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
     try:
         write_fn(tmp)
@@ -855,6 +943,7 @@ def delete_cached_ticker(ticker: str) -> bool:
     leaves my list; the shared public history is deleted only when no other
     user lists it. Core data (seed/) are protected: False, nothing done."""
     import workspace as ws
+    _stored_data_changed()
     if _in_seed(ticker):
         return False
     for p in _private_paths(ticker):
@@ -938,6 +1027,7 @@ def migrate_legacy_imports() -> int:
             src = CACHE_DIR / f"{s}.{ext}"
             if src.exists():
                 os.replace(src, dest / src.name)
+                _stored_data_changed()
         n += 1
     return n
 
@@ -1136,7 +1226,7 @@ def adopt_legacy_cache(app_dir: Path | None = None) -> int:
     portfolios of the old app folders watchlists/ and portfolios/ are imported
     (copied; the old files are left in place). Done once (the workspace file
     then exists). Returns how many histories."""
-    import analyses
+    import saved_portfolios
     import watchlists as wl
     import workspace as ws
     if not os.environ.get("OHLCV_USER_SPACE") or (ws.folder() / ws.WORKSPACE).exists():
@@ -1155,7 +1245,7 @@ def adopt_legacy_cache(app_dir: Path | None = None) -> int:
             continue
     for f in sorted((app_dir / "portfolios").glob("*.json")):
         try:
-            analyses.import_portfolios(analyses.parse_import(f.read_bytes()))
+            saved_portfolios.import_portfolios(saved_portfolios.parse_import(f.read_bytes()))
         except (OSError, ValueError, TimeoutError):
             continue
     return len(mine)
@@ -1240,7 +1330,7 @@ def migrate_core_imports() -> dict:
     import workspace as ws
     if not any(is_core(t) for t in private_tickers()):
         return {}
-    import analyses
+    import saved_portfolios
     import watchlists as wl
     with ws.user_lock():
         legacy = [t for t in private_tickers() if is_core(t)]
@@ -1258,16 +1348,17 @@ def migrate_core_imports() -> dict:
             if set(w["tickers"]) & set(mapping):
                 data = {k: v for k, v in w.items() if k != "_file"}
                 wl._write({**data, "tickers": rename_refs(w["tickers"], mapping)}, w["_file"])
-        for stem in analyses.list_allocations():
-            data = analyses.load_allocation(stem)
+        for stem in saved_portfolios.list_allocations():
+            data = saved_portfolios.load_allocation(stem)
             new = rename_refs(data, mapping)
             if new != data:
-                analyses.save_allocation(data["name"], new, keep_date=True, _stem=stem)
+                saved_portfolios.save_allocation(data["name"], new, keep_date=True, _stem=stem)
         for t, alias in mapping.items():
             (spq, sjs), (dpq, djs) = _private_paths(t), _private_paths(alias)
             if sjs.exists():
                 os.replace(sjs, djs)
             os.replace(spq, dpq)
+            _stored_data_changed()
         _LAYER_MEMO.clear()
     return mapping
 
@@ -2070,6 +2161,7 @@ def _cap_columns(ticker: str, meta: dict) -> dict:
             "Market cap date": pd.to_datetime(cap["date"]) if cap else pd.NaT}
 
 
+@cached_table
 def cache_overview(now=None) -> pd.DataFrame:
     """One row per history of MY cache (core data, my shared histories, my
     imports). Uses the stats stored in the metadata, so the data files are only
