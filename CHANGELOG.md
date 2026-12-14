@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-14 (d) — Portfolio analytics and a cleaner look
+
+- New *Portfolio analytics* section under the selected portfolio (Markowitz and
+  Black–Litterman), built only when opened:
+  - **where the risk comes from**: weight vs share of the volatility of each title
+    (Euler split wᵢ(Σw)ᵢ/σp², adds up to exactly 100%), effective number of titles,
+    diversification ratio, largest share of risk;
+  - **correlation map** of the covariance the optimiser actually used (after
+    shrinkage or the index model), up to 60 titles;
+  - **track record** over the sample, labelled in-sample: growth of 1 (linear or
+    log scale) and drawdown next to the equal-weight 1/n portfolio, with annualised
+    return and volatility, maximum drawdown (peak and trough), total return and
+    worst day. Long samples are drawn on ≤ 2,000 dates, always including the
+    deepest fall; the figures use every day.
+  - About 0.4 s the first time for 40 titles over 20 years, then remembered.
+- Shorter header with the key features as badges; accent colour of the charts,
+  rounded widgets in both light and dark themes (the theme switch stays); no
+  *Deploy* button in the toolbar.
+
 ## 2026-12-14 (c) — Load details when opened
 
 - Collapsed sections are no longer built on every run: the Cache column filters

@@ -66,3 +66,110 @@ def show_remembered(key: str, inputs: tuple, build):
         kept = (inputs, build().to_dict())
         st.session_state[slot] = kept
     st.vega_lite_chart(kept[1], width="stretch", theme=None)
+
+
+# --- analytics of the selected portfolio (portfolio_analytics) ---------------------------
+WEIGHT_COLOR, RISK_COLOR = "#1f5fbf", "#d1495b"
+SERIES_COLORS = ["#1f5fbf", "#8a8f98"]          # the portfolio, then 1/n
+
+
+def risk_split_chart(rc: pd.DataFrame, names: dict):
+    """Weight and share of risk of each title, side by side (horizontal bars,
+    in %): a title whose red bar is longer than its blue one adds more risk
+    than capital."""
+    df = rc.assign(Title=[names.get(t, t) for t in rc["Ticker"]])
+    long = df.melt(id_vars=["Title", "Ticker"], value_vars=["Weight", "Share of risk"],
+                   var_name="Measure", value_name="v")
+    long["%"] = long["v"] * 100
+    order = list(df["Ticker"])
+    bars = alt.Chart(long).mark_bar(cornerRadiusEnd=3, height={"band": 0.8}).encode(
+        y=alt.Y("Ticker:N", sort=order, title=None, axis=alt.Axis(labelLimit=160)),
+        yOffset=alt.YOffset("Measure:N", sort=["Weight", "Share of risk"]),
+        x=alt.X("%:Q", title="% of the capital / % of the portfolio volatility"),
+        color=alt.Color("Measure:N", scale=alt.Scale(domain=["Weight", "Share of risk"],
+                                                     range=[WEIGHT_COLOR, RISK_COLOR]),
+                        legend=alt.Legend(title=None, orient="bottom")),
+        tooltip=[alt.Tooltip("Title:N"), alt.Tooltip("Measure:N"),
+                 alt.Tooltip("%:Q", format=".2f", title="%")])
+    zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color=AXIS_COLOR).encode(x="x:Q")
+    return _white(alt.layer(bars, zero).properties(height=max(160, 34 * len(df))))
+
+
+def correlation_heatmap(corr: pd.DataFrame, names: dict):
+    """Correlation matrix as a heat map (blue −1 … white 0 … red +1), with the
+    values written in the cells when they fit."""
+    n = len(corr)
+    tickers = list(corr.index)
+    # long form without the matrix labels as column names (a ticker may be "A")
+    df = pd.DataFrame({"row": np.repeat(tickers, n), "col": np.tile(tickers, n),
+                       "rho": corr.to_numpy(float).ravel()})
+    df["Pair"] = [f"{names.get(a, a)} ↔ {names.get(b, b)}" for a, b in zip(df["row"], df["col"])]
+    axis = alt.Axis(labelAngle=-45, labelLimit=120)
+    base = alt.Chart(df).encode(x=alt.X("col:N", sort=tickers, title=None, axis=axis),
+                                y=alt.Y("row:N", sort=tickers, title=None,
+                                        axis=alt.Axis(labelLimit=120)))
+    cells = base.mark_rect(stroke="white", strokeWidth=1).encode(
+        color=alt.Color("rho:Q", scale=alt.Scale(scheme="redblue", domain=[-1, 1], reverse=True),
+                        legend=alt.Legend(title="ρ", orient="right", gradientLength=180)),
+        tooltip=[alt.Tooltip("Pair:N"), alt.Tooltip("rho:Q", format=".2f", title="ρ")])
+    layers = [cells]
+    if n <= 14:
+        layers.append(base.mark_text(fontSize=11 if n <= 9 else 9).encode(
+            text=alt.Text("rho:Q", format=".2f"),
+            color=alt.condition("abs(datum.rho) > 0.6", alt.value("white"),
+                                alt.value(AXIS_COLOR))))
+    side = max(220, min(36 * n, 640))
+    return _white(alt.layer(*layers).properties(height=side))
+
+
+TRACK_POINTS = 2000          # dates drawn at most: the browser stays fast on long samples
+
+
+def thin_track(curves: pd.DataFrame, most: int = TRACK_POINTS) -> pd.DataFrame:
+    """The curves on at most ~`most` evenly spaced dates (all of them when
+    fewer), always keeping the first and last date and, for each series, the
+    peak and the trough of its maximum drawdown, so the deepest fall is drawn
+    exactly. Only the chart is thinned: the figures use every day."""
+    dates = pd.Index(curves["Date"].unique())
+    if len(dates) <= most:
+        return curves
+    keep = set(dates[::-(-len(dates) // most)]) | {dates[0], dates[-1]}
+    for _, c in curves.groupby("Series", sort=False):
+        trough = c.loc[c["Drawdown"].idxmin(), "Date"]
+        before = c[c["Date"] <= trough]
+        keep |= {trough, before.loc[before["Growth"].idxmax(), "Date"]}
+    return curves[curves["Date"].isin(keep)].reset_index(drop=True)
+
+
+def track_chart(curves: pd.DataFrame, log: bool = False, drawdown: bool = False):
+    """Growth of 1 of each series (hover shows the values of the day), or with
+    `drawdown` its fall from the running peak (two charts, each as wide as
+    the page)."""
+    curves = thin_track(curves)
+    labels = list(dict.fromkeys(curves["Series"]))
+    scale = alt.Scale(domain=labels, range=SERIES_COLORS[:len(labels)])
+    color = alt.Color("Series:N", scale=scale, legend=alt.Legend(title=None, orient="bottom"))
+    hover = alt.selection_point(fields=["Date"], nearest=True, on="pointerover",
+                                empty=False, clear="pointerout")
+    x = alt.X("Date:T", title=None)
+    base = alt.Chart(curves)
+    growth = base.mark_line(strokeWidth=2).encode(
+        x=x, y=alt.Y("Growth:Q", title="Growth of 1",
+                     scale=alt.Scale(type="log" if log else "linear", zero=False,
+                                      nice=not log)),
+        color=color, strokeDash=alt.condition(alt.datum.Series == labels[0],
+                                              alt.value([1, 0]), alt.value([5, 3])))
+    tip = [alt.Tooltip("Date:T"), alt.Tooltip("Series:N"),
+           alt.Tooltip("Growth:Q", format=".3f"), alt.Tooltip("Drawdown:Q", format=".2%")]
+    rule = base.mark_rule(color="#999999").encode(
+        x=x, opacity=alt.condition(hover, alt.value(0.6), alt.value(0)), tooltip=tip
+    ).add_params(hover)
+    dots = growth.mark_point(filled=True, size=40).encode(
+        opacity=alt.condition(hover, alt.value(1), alt.value(0)))
+    dd = base.mark_area(opacity=0.35, line={"strokeWidth": 1}).encode(
+        x=x, y=alt.Y("Drawdown:Q", title="Drawdown", axis=alt.Axis(format="%"),
+                     stack=None), color=color)
+    if drawdown:
+        return _white(dd.encode(color=alt.Color("Series:N", scale=scale, legend=None))
+                      .properties(height=150))
+    return _white(alt.layer(growth, dots, rule).properties(height=280))

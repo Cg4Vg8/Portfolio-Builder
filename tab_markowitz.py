@@ -1385,6 +1385,7 @@ def _results():
     elif getattr(p, "certified", True) is False:
         notes.append("Optimality of this point is not certified: " + (p.message or "—") + ".")
     st.caption(" ".join(notes))
+    analytics_block(res, p, names)
     _var_block(res, p, capital, oos=lambda: oos_returns(res, p, kind, on_cml))
     # --- save (the end of the page)
     st.subheader("Save portfolio")
@@ -1505,6 +1506,86 @@ def oos_returns(res: dict, p, kind: str, on_cml: bool):
                  + " is the one chosen on the full-sample frontier, so that choice has seen "
                    "the evaluation dates.")
     return r, desc
+
+
+HEATMAP_MAX = 60      # titles: above, the cells are unreadable (and the data too large)
+
+
+def analytics_block(res: dict, p, names: dict, prefix="mk"):
+    """Analytics of the selected portfolio, built only when opened: how its
+    volatility splits among the titles, the correlations of the covariance the
+    optimiser used, and its growth and drawdown over the sample next to 1/n."""
+    exp = st.expander("📐 Portfolio analytics — risk split, correlations, track record",
+                      key=f"{prefix}_analytics_open", on_change="rerun")
+    if not exp.open:
+        return
+    import portfolio_analytics as pa
+    from charts import correlation_heatmap, risk_split_chart, show_remembered, track_chart
+    panel, front = res["panel"], res["frontier"]
+    sigma = front.sigma
+    w = p.weights.reindex(sigma.index).fillna(0.0)
+    key = (prefix, id(front), tuple(np.round(w.to_numpy(float), 12)),
+           round(float(getattr(p, "cash", 0.0) or 0.0), 12))
+    with exp:
+        rc = pa.risk_contributions(w, sigma)
+        risky = w[np.abs(w) > 1e-9]
+        if rc.empty:
+            st.info("Only the risk-free asset: no risk to split.")
+        else:
+            top = rc.iloc[0]
+            metric_row([
+                ("Effective number of titles", f"{pa.effective_titles(risky):.1f}",
+                 "1 / Σw², with the risky weights rescaled to sum to 1: "
+                 f"{len(risky)} would mean equal weights, 1 a single title."),
+                ("Diversification ratio", f"{pa.diversification_ratio(w, sigma):.2f}",
+                 "Σ|wᵢ|σᵢ / σp: the weighted volatility of the titles over the portfolio "
+                 "volatility. 1 = no benefit from the correlations; 1.5 = the correlations "
+                 "remove a third of the stand-alone risk."),
+                ("Largest share of risk", f"{top['Share of risk']:.1%}",
+                 f"{names.get(top['Ticker'], top['Ticker'])}: weight {top['Weight']:.1%}.")])
+            st.markdown("**Where the risk comes from**")
+            show_remembered(f"{prefix}_risk_split", key + (tuple(names.items()),),
+                            lambda: risk_split_chart(rc, names))
+            st.caption("Share of risk = wᵢ(Σw)ᵢ / σp², the Euler split of the estimated "
+                       "volatility: the shares add up to exactly 100% (cash adds none). A "
+                       "red bar longer than the blue one: the title brings more risk than "
+                       "capital; a negative share: it hedges the rest of the portfolio.")
+        if len(sigma) > HEATMAP_MAX:
+            st.caption(f"Correlation map not drawn for more than {HEATMAP_MAX} titles "
+                       "(unreadable cells).")
+        elif len(sigma) >= 2:
+            st.markdown("**Correlations of the covariance used**")
+            show_remembered(f"{prefix}_corr", (prefix, id(front)),
+                            lambda: correlation_heatmap(pa.implied_correlation(sigma), names))
+            st.caption("ρᵢⱼ = Σᵢⱼ / (σᵢσⱼ) of the estimated covariance the optimiser used "
+                       "(after shrinkage or the index model, when chosen), not of raw daily "
+                       "prices. Low or negative correlations are what diversification "
+                       "feeds on.")
+        st.markdown("**Track record over the sample — in-sample**")
+        lim = front.limits
+        r = portfolio_daily_returns(panel.R, p, front.rf,
+                                    lim.borrow_cost if lim is not None else 0.0)
+        ew = panel.R.mean(axis=1)
+        track = pa.track_record({"Selected portfolio": r, "Equal weight (1/n)": ew},
+                                panel.prices.index[0])
+        log = st.toggle("Log scale", key=f"{prefix}_track_log",
+                        help="Equal distances = equal percentage changes: long samples "
+                             "read better.")
+        span = (len(r), str(r.index[-1]))
+        show_remembered(f"{prefix}_track", key + (log,) + span,
+                        lambda: track_chart(track.curves, log))
+        show_remembered(f"{prefix}_drawdown", key + span,
+                        lambda: track_chart(track.curves, drawdown=True))
+        show_df(track.stats, hide_index=True, width="stretch", column_config={
+            c: pct_col() for c in ("Total return", "Annualised return",
+                                   "Annualised volatility", "Max drawdown", "Worst day")})
+        st.caption(f"Growth of 1 invested on {track.start.date()}, weights held constant "
+                   "(rebalanced daily, no transaction costs), Adjusted Close in "
+                   f"{panel.base}. **In-sample**: the weights were chosen knowing these very "
+                   "returns, so the selected portfolio is flattered here; 1/n (each title "
+                   "at the same weight) needs no estimate and is the honest yardstick. For "
+                   "a test on data the estimation never saw, use the out-of-sample check "
+                   "under VaR and CVaR.")
 
 
 def _var_block(res: dict, p, capital: float, prefix="mk", oos=None):

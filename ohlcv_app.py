@@ -113,14 +113,19 @@ import ui
 
 ui.apply_styles()
 st.title("📊 Portfolio Optimizer")
-st.write(
-    "Build and test investment portfolios from market data. Download prices from Yahoo "
-    "Finance (or import your own CSV histories): they are kept in a local cache and "
-    "updated only when a new trading day is available. Then compute the **Markowitz or Black-Litterman "
-    "efficient frontier** of the titles you choose: the least risky portfolio, how much "
-    "more risk a higher estimated return requires, and the optimal (maximum Sharpe ratio) "
-    "portfolio for the risk-free rate."
+st.markdown(
+    "Efficient portfolios from real market data: **Markowitz** and **Black-Litterman** "
+    "frontiers, the maximum-Sharpe portfolio for your risk-free rate, whole-share "
+    "allocations and the risk you would actually run.\n\n"
+    ":blue-badge[:material/show_chart: Exact critical-line frontier] "
+    ":green-badge[:material/verified: KKT-certified optima] "
+    ":violet-badge[:material/blur_on: Ledoit-Wolf & index-model covariance] "
+    ":orange-badge[:material/currency_exchange: Multi-currency, FX-adjusted] "
+    ":red-badge[:material/shield: VaR / CVaR with out-of-sample check]"
 )
+st.caption("Prices from Yahoo Finance or your own CSV files, kept in a local cache and "
+           "refreshed only when a new trading day is available. Formulas and sources: "
+           "README tab.")
 
 _T["setup_ms"] = (time.perf_counter() - _RUN_T0) * 1000
 _goto = st.session_state.pop("_goto_tab", None)          # e.g. after "Load" in Saved portfolios

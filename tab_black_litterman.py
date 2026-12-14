@@ -672,6 +672,7 @@ def render():
     table,alloc,note=mk.weights_table(p,names,cap,fr.end_prices(selected,panel.prices.index[-1],base),base=base)
     ui.show_df(table,hide_index=True,column_config=mk.table_config(table))
     if note: st.caption(note)
+    mk.analytics_block({'panel':panel,'frontier':front},p,names,prefix='bl')
     mk._var_block({'panel':panel,'frontier':front},p,cap,prefix='bl')
     name=st.text_input('Save portfolio as',key='bl_save_name')
     if st.button('Save Black-Litterman portfolio',disabled=not name.strip(),key='btn_bl_save'):

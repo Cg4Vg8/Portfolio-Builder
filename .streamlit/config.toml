@@ -6,3 +6,21 @@
 # describes that intended behaviour, so it is turned off.
 [global]
 disableWidgetStateDuplicationWarning = true
+
+[client]
+# no "Deploy" button or developer menu for the people using the app
+toolbarMode = "minimal"
+
+# The same accent as the charts (efficient frontier blue), in both colour
+# schemes: the light / dark switch of the settings menu stays.
+[theme.light]
+primaryColor = "#1f5fbf"
+baseRadius = "0.6rem"
+showWidgetBorder = true
+headingFontWeights = [700, 650, 600]
+
+[theme.dark]
+primaryColor = "#5b8def"
+baseRadius = "0.6rem"
+showWidgetBorder = true
+headingFontWeights = [700, 650, 600]
