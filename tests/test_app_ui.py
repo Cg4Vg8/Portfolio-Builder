@@ -465,7 +465,8 @@ def test_risk_free_rates_are_cache_histories(app):
 def _count_charts(monkeypatch):
     import streamlit
     calls = {"chart": 0}
-    for name in ("line_chart", "plotly_chart", "altair_chart", "bar_chart", "area_chart"):
+    for name in ("line_chart", "plotly_chart", "altair_chart", "vega_lite_chart", "bar_chart",
+                 "area_chart"):
         monkeypatch.setattr(streamlit, name, lambda *a, **k: calls.__setitem__(
             "chart", calls["chart"] + 1))
     return calls

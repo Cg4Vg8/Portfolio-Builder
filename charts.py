@@ -53,3 +53,16 @@ def halo_text(chart, **text):
 
 def show(chart):
     st.altair_chart(chart, width="stretch", theme=None)
+
+
+def show_remembered(key: str, inputs: tuple, build):
+    """Show the Altair chart `build()` and remember its Vega-Lite spec in the
+    session for these `inputs`: an unchanged chart (a rerun for another widget)
+    is not built and validated again, which takes a few hundred milliseconds
+    for the frontier chart. `inputs` must identify everything the chart shows."""
+    slot = f"_chart_spec_{key}"
+    kept = st.session_state.get(slot)
+    if kept is None or kept[0] != inputs:
+        kept = (inputs, build().to_dict())
+        st.session_state[slot] = kept
+    st.vega_lite_chart(kept[1], width="stretch", theme=None)

@@ -128,35 +128,38 @@ if _goto in TAB_LABELS:
     st.session_state["main_tab"] = _goto
 tabs = st.tabs(TAB_LABELS, key="main_tab", on_change="rerun")
 
-# Only the open tab runs (tab.open is True for it, False for the others).
-if tabs[0].open:
-    with tabs[0]:
-        import tab_download
-        tab_download.render()
-elif tabs[1].open:
-    with tabs[1]:
-        import tab_cache
-        tab_cache.render()
-elif tabs[2].open:
-    with tabs[2]:
-        import tab_watchlists
-        tab_watchlists.render(MARKOWITZ, BLACK_LITTERMAN)
-elif tabs[3].open:
-    with tabs[3]:
-        import tab_markowitz
-        tab_markowitz.render()
-elif tabs[4].open:
-    with tabs[4]:
-        import tab_black_litterman
-        tab_black_litterman.render()
-elif tabs[5].open:
-    with tabs[5]:
-        import tab_saved
-        tab_saved.render(MARKOWITZ, BLACK_LITTERMAN)
-elif tabs[6].open:
-    with tabs[6]:
-        import tab_readme
-        tab_readme.render()
+# Only the open tab runs (tab.open is True for it, False for the others). The run
+# reads stored metadata under one snapshot: each dataset is located and its
+# metadata read once per run (cleared by any write: cache_store.snapshot).
+with cs.snapshot():
+    if tabs[0].open:
+        with tabs[0]:
+            import tab_download
+            tab_download.render()
+    elif tabs[1].open:
+        with tabs[1]:
+            import tab_cache
+            tab_cache.render()
+    elif tabs[2].open:
+        with tabs[2]:
+            import tab_watchlists
+            tab_watchlists.render(MARKOWITZ, BLACK_LITTERMAN)
+    elif tabs[3].open:
+        with tabs[3]:
+            import tab_markowitz
+            tab_markowitz.render()
+    elif tabs[4].open:
+        with tabs[4]:
+            import tab_black_litterman
+            tab_black_litterman.render()
+    elif tabs[5].open:
+        with tabs[5]:
+            import tab_saved
+            tab_saved.render(MARKOWITZ, BLACK_LITTERMAN)
+    elif tabs[6].open:
+        with tabs[6]:
+            import tab_readme
+            tab_readme.render()
 
 _T["total_ms"] = (time.perf_counter() - _RUN_T0) * 1000
 _T["tab_ms"] = _T["total_ms"] - _T["setup_ms"]

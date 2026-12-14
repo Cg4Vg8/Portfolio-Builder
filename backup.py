@@ -360,20 +360,22 @@ def _snapshot():
 
 def _rollback():
     """Put the staged copy back (every file of the user's folder as it was)."""
-    ws.note_write()
     home, data = ws.folder(), _stage_dir() / "data"
-    for p in home.iterdir():
-        if p.name == _STAGE or p.suffix in (".lock", ".tmp"):
-            continue
-        if p.is_dir():
-            shutil.rmtree(p)
-        else:
-            p.unlink()
-    for p in data.iterdir():
-        if p.is_dir():
-            shutil.copytree(p, home / p.name, ignore=_IGNORE, copy_function=shutil.copy)
-        else:
-            shutil.copy(p, home / p.name)
+    try:
+        for p in home.iterdir():
+            if p.name == _STAGE or p.suffix in (".lock", ".tmp"):
+                continue
+            if p.is_dir():
+                shutil.rmtree(p)
+            else:
+                p.unlink()
+        for p in data.iterdir():
+            if p.is_dir():
+                shutil.copytree(p, home / p.name, ignore=_IGNORE, copy_function=shutil.copy)
+            else:
+                shutil.copy(p, home / p.name)
+    finally:
+        ws.note_write()                  # after the files are back
     _drop()
 
 

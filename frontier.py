@@ -1247,11 +1247,16 @@ class CMLPoint:
 
 
 # --- 6. prices for share quantities ---------------------------------------------------------------
-@ws.consistent_read
 def end_prices(tickers: list, end, base: str):
     """Close (not Adj Close) of each title on its last date on or before `end`,
     converted to `base` with the cached FX rate as of that date
     (allocation.end_prices). Nothing is downloaded."""
+    import cache_store as cs
+    with cs.composite_read():
+        return _end_prices(tickers, end, base)
+
+
+def _end_prices(tickers: list, end, base: str):
     import allocation as alloc
     import cache_store as cs
     close = {}

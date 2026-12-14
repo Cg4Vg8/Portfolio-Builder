@@ -103,7 +103,8 @@ def fail_reason(ticker: str, error: tuple | None = None) -> str:
 
 def euro_tickers(tickers) -> list:
     """Euro-area tickers (among `tickers`) downloaded from Yahoo from 2002."""
-    return [t for t in tickers if cs.data_notes(t)["euro_start"]]
+    with cs.composite_read():
+        return [t for t in tickers if cs.data_notes(t)["euro_start"]]
 
 
 def euro_note_text(tickers):
@@ -298,8 +299,10 @@ def info_editor(tickers: list, key: str):
     wsdata = ws.load()
     group_ids = {g["name"]: g["id"] for g in index_groups.all_groups(wsdata)}
     rows = []
+    with cs.composite_read():
+        infos = {t: (cs.asset_info(t), cs.asset_info(t, auto_only=True)) for t in tickers}
     for t in tickers:
-        eff, auto = cs.asset_info(t), cs.asset_info(t, auto_only=True)
+        eff, auto = infos[t]
         rows.append({"Ticker": t, "Name": eff["name"] or "", "Type": eff["type"],
                      "Currency": eff["currency"], "Country": eff["country"] or "", "Sector": eff["sector"],
                      "Industry": eff["industry"] or "",

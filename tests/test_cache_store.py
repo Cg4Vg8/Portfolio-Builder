@@ -733,3 +733,39 @@ def test_labels_set_after_download_are_private_and_available_immediately(yahoo):
     assert cs.cache_overview().set_index("Ticker").at["AAPL", "Country"] == "WORLD"
     import catalog
     assert catalog.with_status().set_index("Ticker").at["AAPL", "Country"] == "WORLD"
+
+
+# --- snapshots see every write of this process ------------------------------------------
+def _save_history(ticker, end):
+    import workspace as ws
+    cs.save_cache(ticker, make_history("2020-01-01", end), {})
+    ws.add_assets([ticker])
+
+
+def test_a_snapshot_sees_a_write_made_inside_it():
+    """The page runs under one snapshot: data saved during the run (a download,
+    a legacy cache converted) are read at once, not the remembered metadata."""
+    _save_history("SNAP", "2024-06-28")
+    with cs.snapshot():
+        assert cs._read_meta_ro("SNAP")["to"] == "2024-06-28"
+        _save_history("SNAP", "2024-12-31")
+        assert cs._read_meta_ro("SNAP")["to"] == "2024-12-31"
+
+
+def test_a_snapshot_sees_a_write_made_by_a_worker_thread():
+    """Download workers run in their own thread (without the page's snapshot):
+    the process-wide write counter still clears what the page remembered."""
+    import threading
+    import workspace as ws
+    _save_history("SNAP", "2024-06-28")
+    space = ws.space()
+    with cs.snapshot():
+        assert cs._read_meta_ro("SNAP")["to"] == "2024-06-28"
+
+        def worker():
+            with ws.bound(space):
+                _save_history("SNAP", "2024-12-31")
+        t = threading.Thread(target=worker)
+        t.start()
+        t.join()
+        assert cs._read_meta_ro("SNAP")["to"] == "2024-12-31"

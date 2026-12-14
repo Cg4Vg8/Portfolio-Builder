@@ -23,7 +23,6 @@ import streamlit as st
 
 import frontier as fr
 import cache_store as cs
-import workspace as ws
 from cache_store import cached_tickers, display_name
 from fx import BASE_CURRENCIES
 from ui import metric_row, money_col, pct_col, show_df
@@ -836,6 +835,14 @@ def chart_extent(front: fr.Frontier, names: dict) -> tuple:
     return (0.0, x_hi * 1.05), (y_lo - pad, y_hi + pad)
 
 
+def _chart_point(p) -> tuple | None:
+    """What the frontier chart shows of the selected portfolio `p`."""
+    if p is None:
+        return None
+    return (type(p).__name__, round(float(p.vol), 12), round(float(p.ret), 12),
+            round(float(getattr(p, "alpha", 0.0) or 0.0), 12))
+
+
 def frontier_chart(front: fr.Frontier, k: int, names: dict, sel=None, x_dom=None, y_dom=None):
     """x_dom / y_dom: zoomed axis ranges (decimals); marks outside are clipped."""
     import altair as alt
@@ -1218,9 +1225,11 @@ def _results():
         zy = z2.slider("Zoom: estimated annual return (%)", round(y0 * 100, 1),
                        round(y1 * 100, 1), (round(y0 * 100, 1), round(y1 * 100, 1)),
                        step=0.1, key=f"mk_zoom_y_{tag}", help="Range of the y axis.")
-        st.altair_chart(frontier_chart(front, 0, names, p, x_dom=(zx[0] / 100, zx[1] / 100),
-                                       y_dom=(zy[0] / 100, zy[1] / 100)),
-                        width="stretch", theme=None)
+        from charts import show_remembered
+        x_dom, y_dom = (zx[0] / 100, zx[1] / 100), (zy[0] / 100, zy[1] / 100)
+        show_remembered("mk_frontier", (tag, id(front), _chart_point(p),
+                                        tuple(sorted(names.items())), x_dom, y_dom),
+                        lambda: frontier_chart(front, 0, names, p, x_dom=x_dom, y_dom=y_dom))
         flat = fr.near_riskless(front.mu, front.sigma)
         if flat:
             st.info("Almost riskless title(s): " + ", ".join(
@@ -1615,7 +1624,7 @@ def _method(res: dict):
 
 
 # --- the tab -----------------------------------------------------------------------------------------
-@ws.consistent_read
+@cs.cached_table
 def cached_titles() -> list:
     """Titles in the cache (indices, exchange rates and rates are not titles)."""
     return [t for t in cached_tickers() if fr.is_title(t)]

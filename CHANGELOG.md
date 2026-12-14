@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-14 (b) — Faster pages
+
+- Stored dates are parsed by a remembered ISO parser (`cache_store.as_date`):
+  pd.to_datetime guessed the format of every value (about 1 ms each), the
+  main cost of the Cache overview (3.1 s → 0.7 s to build with ~300 titles).
+- Each run of the page reads stored metadata under one snapshot: a dataset is
+  located and its metadata read once per run. Any write of the process, from
+  any thread, clears it (the write counter is bumped after the file is in
+  place); writes of other processes are seen by the next run.
+- Loops over titles (Cache info editor, euro note, cached titles, end prices)
+  take the user's read lock once instead of once per title; lock folders are
+  created once per process.
+- End prices resolve each FX rate once per currency and day, not per title.
+- The frontier chart's Vega-Lite spec is remembered in the session until the
+  frontier, the selected portfolio, the names or the zoom change.
+
 ## 2026-12-14 — Speed and coherent module names
 
 - Metadata tables (Catalog status, Cache overview, the Markowitz and

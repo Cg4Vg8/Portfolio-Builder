@@ -45,6 +45,19 @@ def end_prices(close: pd.DataFrame, end, currencies: dict, base: str | None,
     allowed only when every asset has the same currency)."""
     end = pd.Timestamp(end)
     rows, missing = [], {}
+    loaded, resolved = {}, {}
+
+    def load_once(sym):                   # each FX history read once per call
+        if sym not in loaded:
+            loaded[sym] = load_rate(sym)
+        return loaded[sym]
+
+    def rate_on(ccy, day):                # titles of one currency share their last day
+        if (ccy, day) not in resolved:
+            resolved[(ccy, day)] = fx.resolve_rate(ccy, base, load_once,
+                                                   dates=pd.DatetimeIndex([day]))
+        return resolved[(ccy, day)]
+
     for t in close.columns:
         s = close[t].dropna()
         s = s[s.index <= end]
@@ -58,7 +71,7 @@ def end_prices(close: pd.DataFrame, end, currencies: dict, base: str | None,
             if ccy is None:
                 missing[t] = "currency unknown"
                 continue
-            series, sym = fx.resolve_rate(ccy, base, load_rate, dates=pd.DatetimeIndex([day]))
+            series, sym = rate_on(ccy, day)
             if series is None:
                 missing[t] = sym
                 continue

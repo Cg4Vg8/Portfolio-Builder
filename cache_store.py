@@ -399,7 +399,7 @@ def cached_table(fn):
     memo, lock = {}, threading.Lock()
 
     def build(*args, **kwargs):
-        with ws.user_lock(timeout=30), snapshot():
+        with composite_read():
             return fn(*args, **kwargs)
 
     def hashable(v):
@@ -421,7 +421,9 @@ def cached_table(fn):
                 if len(memo) >= 16:
                     memo.clear()
                 memo[key] = table
-        return table.copy() if isinstance(table, pd.DataFrame) else table
+        if isinstance(table, (pd.DataFrame, list, dict)):
+            return table.copy()
+        return table
 
     wrapped.cache_clear = memo.clear
     return wrapped
@@ -432,15 +434,18 @@ _SNAPSHOT = contextvars.ContextVar("read_snapshot", default=None)
 
 @contextlib.contextmanager
 def snapshot():
-    """Resolve each dataset once for the duration of a composite read (the
-    eligibility table, a panel of returns): the layer chosen for a ticker is
-    remembered instead of probing private/cache/seed files again on every
-    access. A write inside the block (a legacy cache converted on reading)
-    clears what was resolved (nested blocks share the outer one)."""
+    """Resolve each dataset and read its metadata once for the duration of a
+    composite read (a table, a panel of returns, one run of the app page): the
+    layer chosen for a ticker is remembered instead of probing
+    private/cache/seed files again on every access. Any write of this process,
+    from any thread (a download worker, a legacy cache converted on reading),
+    clears what was remembered (workspace.write_count); writes of other
+    processes are seen by the next snapshot. Nested blocks share the outer
+    one."""
     if _SNAPSHOT.get() is not None:
         yield
         return
-    token = _SNAPSHOT.set({})
+    token = _SNAPSHOT.set({"_writes": ws.write_count()})
     try:
         yield
     finally:
@@ -449,18 +454,36 @@ def snapshot():
 
 def _stored_data_changed():
     """A dataset is being written or deleted: remembered tables are rebuilt
-    (workspace.note_write) and the current snapshot, if any, forgets the
-    layers it resolved (a legacy cache converted while a table is read)."""
+    and every snapshot forgets what it resolved (workspace.note_write)."""
     ws.note_write()
+
+
+def _snapshot_memo():
+    """The current snapshot's memo (None outside a snapshot), emptied when
+    this process wrote stored data since it was filled."""
     memo = _SNAPSHOT.get()
-    if memo:
-        memo.clear()
+    if memo is not None:
+        writes = ws.write_count()
+        if memo.get("_writes") != writes:
+            memo.clear()
+            memo["_writes"] = writes
+    return memo
+
+
+@contextlib.contextmanager
+def composite_read():
+    """Many metadata reads as one: the user's read lock taken once (not once
+    per read, about 1 ms each on Windows) and each dataset resolved once.
+    For a loop over titles while a table is built — never around a download
+    or the rendering of widgets."""
+    with ws.user_lock(timeout=30), snapshot():
+        yield
 
 
 def _resolve(ticker: str):
     """(layer, parquet, json) of the dataset to read; layer None (and the
     cache/ paths, where a download would go) when nothing is stored."""
-    memo = _SNAPSHOT.get()
+    memo = _snapshot_memo()
     if memo is None:
         return _resolve_now(ticker)
     hit = memo.get(ticker)
@@ -595,7 +618,6 @@ def _atomic_write(path: Path, write_fn):
     partial file and two writers never share the temporary file."""
     import time
     import uuid
-    _stored_data_changed()
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
     try:
         write_fn(tmp)
@@ -609,6 +631,7 @@ def _atomic_write(path: Path, write_fn):
                 time.sleep(0.01 * (attempt + 1))
     finally:
         tmp.unlink(missing_ok=True)
+        _stored_data_changed()          # after the replace: no reader keeps the old copy
 
 
 
@@ -647,6 +670,16 @@ def _read_meta_ro(ticker: str) -> dict:
     """The metadata of the dataset actually read (checked against its Parquet
     file) and, for a read-only seed dataset, its operational state: READ ONLY
     (no copy; use _read_meta to change it)."""
+    memo = _snapshot_memo()
+    if memo is not None:                  # inside a snapshot: read once
+        hit = memo.get(("meta", ticker))
+        if hit is None:
+            hit = memo[("meta", ticker)] = _read_meta_now(ticker)
+        return hit
+    return _read_meta_now(ticker)
+
+
+def _read_meta_now(ticker: str) -> dict:
     try:
         layer, pq, js = _resolve(ticker)
         if layer is None:
@@ -943,15 +976,17 @@ def delete_cached_ticker(ticker: str) -> bool:
     leaves my list; the shared public history is deleted only when no other
     user lists it. Core data (seed/) are protected: False, nothing done."""
     import workspace as ws
-    _stored_data_changed()
     if _in_seed(ticker):
         return False
-    for p in _private_paths(ticker):
-        p.unlink(missing_ok=True)
-    ws.remove_assets([ticker])
-    if not ws.used_by_anyone(ticker):
-        for p in (*_paths(ticker), _state_path(ticker)):
+    try:
+        for p in _private_paths(ticker):
             p.unlink(missing_ok=True)
+        ws.remove_assets([ticker])
+        if not ws.used_by_anyone(ticker):
+            for p in (*_paths(ticker), _state_path(ticker)):
+                p.unlink(missing_ok=True)
+    finally:
+        _stored_data_changed()          # after the deletes
     return True
 
 
@@ -2118,16 +2153,37 @@ def coverage_label(meta: dict) -> str:
     return f"From {s}" if s else "Full history"
 
 
+@functools.lru_cache(maxsize=65536)
+def _parse_date(value: str) -> pd.Timestamp:
+    try:
+        return pd.Timestamp(value)
+    except (ValueError, TypeError, OverflowError):
+        return pd.NaT
+
+
+def as_date(value, utc_naive: bool = False):
+    """A stored date (ISO text, as the metadata keep them) as a Timestamp; NaT
+    when missing or unreadable. Remembered per text: pd.to_datetime guesses the
+    format of every single value (about 1 ms each), which made tables of a few
+    hundred titles slow. `utc_naive`: an aware time in UTC, without the zone."""
+    if value is None or value == "":
+        return pd.NaT
+    ts = _parse_date(str(value))
+    if utc_naive and ts is not pd.NaT and ts.tzinfo is not None:
+        ts = ts.tz_convert("UTC").tz_localize(None)
+    return ts
+
+
 def freshness(ticker: str, meta: dict, now=None) -> str:
     """Up to date · Stale · Update failed · Range end (custom range) · Imported."""
     if meta.get("imported"):
         return "Imported"
-    to = pd.to_datetime(meta.get("to"), errors="coerce")
+    to = as_date(meta.get("to"))
     if meta.get("history_end"):
         return "Range end" if pd.notna(to) else "Stale"
     stale = pd.isna(to) or to < expected_last_session(ticker, now) or (
-        euro_cutoff(ticker) is not None and pd.notna(pd.to_datetime(meta.get("from")))
-        and pd.Timestamp(meta.get("from")) < EURO_START)
+        euro_cutoff(ticker) is not None and pd.notna(as_date(meta.get("from")))
+        and as_date(meta.get("from")) < EURO_START)
     if not stale:
         return "Up to date"
     return "Update failed" if meta.get("last_failure") else "Stale"
@@ -2158,7 +2214,7 @@ def _cap_columns(ticker: str, meta: dict) -> dict:
         cap = shares.latest_cap(ticker, meta)            # saved before: computed once here
     return {"Market cap (bn)": cap["value"] / 1e9 if cap else float("nan"),
             "Market cap currency": cap["currency"] if cap else "",
-            "Market cap date": pd.to_datetime(cap["date"]) if cap else pd.NaT}
+            "Market cap date": as_date(cap["date"]) if cap else pd.NaT}
 
 
 @cached_table
@@ -2180,12 +2236,12 @@ def cache_overview(now=None) -> pd.DataFrame:
                     raise ValueError("unreadable history file (it is downloaded again "
                                      "on its next use)")
                 meta = _read_meta(tk)
-            to = pd.to_datetime(meta.get("to"))
+            to = as_date(meta.get("to"))
             imported = bool(meta.get("imported"))
             cols = meta.get("columns", [])
             ai = asset_info(tk)
             pq = _read_paths(tk)[0]
-            first = pd.to_datetime(meta.get("from"))
+            first = as_date(meta.get("from"))
             fresh = freshness(tk, meta, now)
             rows.append({
                 "Ticker": tk,
@@ -2200,15 +2256,14 @@ def cache_overview(now=None) -> pd.DataFrame:
                 "Source": ("CSV import" if imported else
                            CB_SERIES.get(tk, "Yahoo")),
                 "Currency": ai["currency"] or "",
-                "From": pd.to_datetime(meta.get("from")),
+                "From": first,
                 "To": to,
                 "Rows": int(meta.get("rows", 0)),
                 "Coverage (years)": round((to - first).days / 365.25, 1),
                 "Stored range": coverage_label(meta),
                 "Size (KB)": round(pq.stat().st_size / 1024, 1),
-                "Last update": pd.to_datetime(meta.get("saved") or meta.get(
-                    "last_full_download"), errors="coerce", utc=True).tz_localize(None)
-                if (meta.get("saved") or meta.get("last_full_download")) else pd.NaT,
+                "Last update": as_date(meta.get("saved") or meta.get("last_full_download"),
+                                       utc_naive=True),
                 "Auto update": tk in core or auto_update_enabled(tk),
                 "Last close": meta.get("last_close"),
                 **_cap_columns(tk, meta),
@@ -2216,7 +2271,7 @@ def cache_overview(now=None) -> pd.DataFrame:
                 "Dividends": "Dividends" in cols,
                 "Freshness": fresh,
                 "Stale": fresh in ("Stale", "Update failed"),
-                "Last checked": pd.to_datetime(meta.get("last_checked"), errors="coerce"),
+                "Last checked": as_date(meta.get("last_checked")),
                 "Error": "",
             })
         except Exception as e:

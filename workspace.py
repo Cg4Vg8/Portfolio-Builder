@@ -153,7 +153,6 @@ def write_count() -> int:
 
 def atomic_write(path: Path, data: bytes | str):
     """Temporary file + rename: readers never see a partial file."""
-    note_write()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     try:
@@ -171,6 +170,7 @@ def atomic_write(path: Path, data: bytes | str):
                 time.sleep(0.01 * (attempt + 1))
     finally:
         tmp.unlink(missing_ok=True)
+        note_write()                     # after the replace: no reader keeps the old copy
 
 
 _HELD = threading.local()  # canonical lock path -> recursion depth in this thread
@@ -191,6 +191,9 @@ def _after_fork():
 
 if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=_after_fork)
+
+
+_LOCK_DIRS: set = set()        # lock folders known to exist (created once per process)
 
 
 def lock_file(path: Path) -> Path:
@@ -253,8 +256,14 @@ def locked(path: Path, timeout: float = 5.0):
         finally:
             held[key] -= 1
         return
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
+    if lock.parent not in _LOCK_DIRS:
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        _LOCK_DIRS.add(lock.parent)
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
+    except FileNotFoundError:                     # the folder was removed meanwhile
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
     _OPEN_LOCK_FDS.add(fd)
     acquired = False
     try:
