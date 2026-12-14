@@ -107,14 +107,14 @@ def check_point(at, p):
     sr = p.sharpe(rf)
     assert metric(at, "Sharpe ratio") == (f"{sr:.2f}" if sr == sr else "—")
     t = table(at, "Weight")                     # weights shown in percentage points
-    t = t[t["Title"] != "Cash left over (whole shares)"]
+    t = t[t["Asset"] != "Cash left over (whole shares)"]
     w = [v for v in p.weights.to_numpy() if v > 1e-12]                 # zero weights dropped
     cash = getattr(p, "cash", 0.0)
     if cash:
         w.append(cash)                                  # the risk-free part (CML)
     assert sorted(t["Weight"].iloc[:-1] / 100) == pytest.approx(sorted(w))  # same numbers
     assert list(t["Weight"].iloc[:-1]) == sorted(t["Weight"].iloc[:-1], reverse=True)
-    assert t["Title"].iloc[-1] == "Total" and t["Weight"].iloc[-1] == pytest.approx(100.0)
+    assert t["Asset"].iloc[-1] == "Total" and t["Weight"].iloc[-1] == pytest.approx(100.0)
 
 
 # --- before the calculation -------------------------------------------------------------------
@@ -204,7 +204,7 @@ def test_typed_targets_are_exact_on_the_capital_market_line(app):
     assert app.number_input(key="mk_vol_num").value == pytest.approx(p.vol * 100, abs=1e-6)
     assert app.slider(key="mk_ret_bar").value == pytest.approx(round(target, 2))
     check_point(app, p)
-    rows = table(app, "Weight")["Title"].tolist()
+    rows = table(app, "Weight")["Asset"].tolist()
     assert "Risk-free asset (lent at r_f)" in rows
     assert any("lent at r_f" in c.value for c in app.caption)
     a_max = fr.cml_bounds(f)[0]
@@ -214,7 +214,7 @@ def test_typed_targets_are_exact_on_the_capital_market_line(app):
     p = selected(app)
     assert p.vol * 100 == pytest.approx(vol, abs=1e-9) and p.alpha > 1
     assert app.number_input(key="mk_ret_num").value == pytest.approx(p.ret * 100, abs=1e-6)
-    assert "Borrowing at r_f" in table(app, "Weight")["Title"].tolist()
+    assert "Borrowing at r_f" in table(app, "Weight")["Asset"].tolist()
     assert (p.weights / p.alpha - t.weights).abs().max() < 1e-12        # same mix of titles
     assert metric(app, "Sharpe ratio") == f"{sr:.2f}"
     assert chart_markers(app) == ["Risk-free rate", "Global minimum variance",
@@ -421,9 +421,9 @@ def test_selected_table_amounts_shares_csv_and_save(app, private_space):
     f = res["frontier"]
     t = table(app, "Weight")
     body = t.iloc[:-1]
-    assert (body["Weight"] > 0).all() or (body["Title"] == "Cash left over (whole shares)").any()
+    assert (body["Weight"] > 0).all() or (body["Asset"] == "Cash left over (whole shares)").any()
     held = f.tangency.weights[f.tangency.weights > 1e-12]
-    assert len(body[body["Title"] != "Cash left over (whole shares)"]) == len(held)
+    assert len(body[body["Asset"] != "Cash left over (whole shares)"]) == len(held)
     assert app.number_input(key="mk_capital").value == 10_000.0
     amt, act = "Amount (EUR)", "Actual amount (EUR)"
     assert np.allclose(body[amt], body["Weight"] / 100 * 10_000)            # target amounts (% shown)
@@ -432,7 +432,7 @@ def test_selected_table_amounts_shares_csv_and_save(app, private_space):
     px = body["Price (EUR)"].dropna()
     assert np.allclose(body.loc[px.index, act], shares * px)
     total = t.iloc[-1]
-    assert total["Title"] == "Total" and total[amt] == pytest.approx(10_000)
+    assert total["Asset"] == "Total" and total[amt] == pytest.approx(10_000)
     assert total[act] == pytest.approx(10_000) and total["Actual weight"] == pytest.approx(100.0)
     dl = [d for d in app.get("download_button") if "Download this table" in str(d.proto)]
     assert dl                                                                # CSV button
@@ -440,7 +440,7 @@ def test_selected_table_amounts_shares_csv_and_save(app, private_space):
     app.toggle(key="mk_whole").set_value(False).run()
     typed(app, "mk_vol_num", round(f.tangency.vol * 0.25 * 100, 4))     # a lending point
     t = table(app, "Weight").iloc[:-1]
-    assert "Risk-free asset (lent at r_f)" in t["Title"].tolist()
+    assert "Risk-free asset (lent at r_f)" in t["Asset"].tolist()
     assert np.allclose(t["Amount (EUR)"], t["Actual amount (EUR)"])
     # save, then the Saved tab lists it and can load its inputs
     app.text_input(key="mk_save_name").set_value("cml point").run()
@@ -624,7 +624,7 @@ def test_weight_limits_and_short_selling_in_the_tab(app, tmp_path):
     assert w.min() >= -0.20 - 1e-7 and w.abs().sum() <= 1.5 + 1e-7
     cap = " ".join(c.value for c in app.caption)
     if (w < -1e-9).any():
-        assert "Exposure of the risky titles" in cap and "theoretical" in cap
+        assert "Exposure of the risky assets" in cap and "theoretical" in cap
     app.number_input(key="mk_hi").set_value(10.0).run()       # 4 x 10% < 100%: infeasible
     assert any("No portfolio meets these limits" in e.value for e in app.error)
 
@@ -722,3 +722,9 @@ def test_eligibility_reused_until_inputs_or_stored_data_change(yahoo, monkeypatc
     cs.get_data("USDEUR=X", extras=True)
     assert status("EUR") == "Eligible"
     assert build.call_count == 3
+
+
+def test_portfolios_saved_with_a_title_column_show_the_asset_header():
+    import tab_markowitz as ot
+    t = ot.saved_table({"table": [{"Title": "OEF", "Weight": 1.0}]})
+    assert list(t.columns) == ["Asset", "Weight"] and t["Asset"].tolist() == ["OEF"]

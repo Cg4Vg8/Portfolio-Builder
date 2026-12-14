@@ -56,7 +56,7 @@ class Limits:
         txt = (f"limits on the risky portfolio: Σw = 1 · weights between {min(self.lo):.0%} "
                f"and {max(self.hi):.0%}")
         if len(set(self.lo)) > 1 or len(set(self.hi)) > 1:
-            txt += " (per-title limits)"
+            txt += " (per-asset limits)"
         if self.gross is not None:
             txt += f" · gross exposure Σ|w| ≤ {self.gross:.0%} (no borrowing at r_f)"
         if self.borrow_cost:

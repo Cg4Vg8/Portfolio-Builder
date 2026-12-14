@@ -23,7 +23,7 @@ TWO = [[S1 * S1, RHO * S1 * S2], [RHO * S1 * S2, S2 * S2]]
 
 
 def test_single_asset_is_refused_clearly():
-    with pytest.raises(fr.FrontierError, match="two titles"):
+    with pytest.raises(fr.FrontierError, match="two assets"):
         fr.compute_frontier(*_ms([0.1], [[0.04]]), rf=0.02)
 
 

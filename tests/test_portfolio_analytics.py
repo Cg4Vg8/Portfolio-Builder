@@ -103,7 +103,7 @@ def test_markowitz_analytics_built_only_when_opened(app):  # noqa: F811
     assert not app.exception, app.exception
     assert len(_analytics_charts(app)) == 4
     labels = {m.label for m in app.metric}
-    assert {"Effective number of titles", "Diversification ratio",
+    assert {"Effective number of assets", "Diversification ratio",
             "Largest share of risk"} <= labels
     stats = next(d.value for d in app.dataframe if "Max drawdown" in d.value.columns)
     assert list(stats["Series"]) == ["Selected portfolio", "Equal weight (1/n)"]

@@ -23,7 +23,7 @@ ABOUT = """
 
 Build portfolios from market data: download prices from Yahoo Finance (or
 import CSV histories), keep them in a local cache and compute the Markowitz
-efficient frontier of the titles you choose. See the **README** tab for details
+efficient frontier of the assets you choose. See the **README** tab for details
 and formulas.
 """
 TAB_LABELS = ["🔎 Catalog", "🗂️ Cache", "⭐ Watchlists", "📊 Markowitz optimization",

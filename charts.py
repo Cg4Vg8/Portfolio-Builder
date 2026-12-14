@@ -77,8 +77,8 @@ def risk_split_chart(rc: pd.DataFrame, names: dict):
     """Weight and share of risk of each title, side by side (horizontal bars,
     in %): a title whose red bar is longer than its blue one adds more risk
     than capital."""
-    df = rc.assign(Title=[names.get(t, t) for t in rc["Ticker"]])
-    long = df.melt(id_vars=["Title", "Ticker"], value_vars=["Weight", "Share of risk"],
+    df = rc.assign(Asset=[names.get(t, t) for t in rc["Ticker"]])
+    long = df.melt(id_vars=["Asset", "Ticker"], value_vars=["Weight", "Share of risk"],
                    var_name="Measure", value_name="v")
     long["%"] = long["v"] * 100
     order = list(df["Ticker"])
@@ -89,7 +89,7 @@ def risk_split_chart(rc: pd.DataFrame, names: dict):
         color=alt.Color("Measure:N", scale=alt.Scale(domain=["Weight", "Share of risk"],
                                                      range=[WEIGHT_COLOR, RISK_COLOR]),
                         legend=alt.Legend(title=None, orient="bottom")),
-        tooltip=[alt.Tooltip("Title:N"), alt.Tooltip("Measure:N"),
+        tooltip=[alt.Tooltip("Asset:N"), alt.Tooltip("Measure:N"),
                  alt.Tooltip("%:Q", format=".2f", title="%")])
     zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color=AXIS_COLOR).encode(x="x:Q")
     return _white(alt.layer(bars, zero).properties(height=max(160, 34 * len(df))))

@@ -70,7 +70,7 @@ PORTFOLIO OPTIMIZER
 │   │   │   │   · Saved portfolio
 │   │   │   ├── Missing data: ⬇️ Download missing data
 │   │   │   │   · Use the available ones only
-│   │   │   ├── Table of the cached titles (filters keep the selection)
+│   │   │   ├── Table of the cached assets (filters keep the selection)
 │   │   │   ├── Save as watchlist
 │   │   │   └── Available · selected · missing · eligible
 │   │   │       · excluded (with the reason)
@@ -78,11 +78,11 @@ PORTFOLIO OPTIMIZER
 │   │   └── ▶ Calculate frontier (disabled, with the reason, until it can run)
 │   ├── Data and method (collapsible)
 │   │   ├── Effective period · common returns · r_f
-│   │   ├── Estimated return, volatility, Sharpe per title
+│   │   ├── Estimated return, volatility, Sharpe per asset
 │   │   └── Annualised covariance matrix
 │   ├── Efficient frontier
 │   │   ├── Zoom: volatility range · return range
-│   │   ├── Risk–return chart: titles · efficient branch · r_f
+│   │   ├── Risk–return chart: assets · efficient branch · r_f
 │   │   │   · capital market line · global minimum variance
 │   │   │   · max Sharpe (optimal) · selected portfolio
 │   │   ├── Target annual return: bar + typed value
@@ -92,8 +92,8 @@ PORTFOLIO OPTIMIZER
 │   ├── Selected portfolio
 │   │   ├── Estimated annual return · volatility · Sharpe ratio
 │   │   ├── Capital (default 10,000) · whole / fractional shares
-│   │   ├── Table: title | weight | amount | price | shares
-│   │   │   | actual amount | actual weight (titles held only, total)
+│   │   ├── Table: asset | weight | amount | price | shares
+│   │   │   | actual amount | actual weight (assets held only, total)
 │   │   └── ⬇️ Download this table (CSV)
 │   ├── VaR and CVaR of the selected portfolio
 │   │   ├── Historical / parametric normal · confidence · horizon (days)
@@ -282,8 +282,8 @@ matter**. Names are case-insensitive:
 **In practice**
 - Today $AP'_T = P_T$; going back in time, Adj Close falls below Close at every dividend.
 - **Markowitz** and **Black-Litterman** use Adj Close (total return). With *Use
-  Adjusted Close only* (on by default) a title without Adj Close in the cache is
-  reported by name, never replaced by Close; turned off, such a title uses its Close
+  Adjusted Close only* (on by default) an asset without Adj Close in the cache is
+  reported by name, never replaced by Close; turned off, such an asset uses its Close
   (price only, dividends not included) and is listed in the result notes.
 - **Data check**: a dividend worth half the previous close or more
   ($D_{\tau+1} \ge 0.5\,P_\tau$) would make the factor $\le 0.5$ (or negative): it is
@@ -438,14 +438,14 @@ data stay in one folder across sessions. No paid storage is used.
     )
     st.subheader("📊 Markowitz optimization — how it works", anchor="readme-markowitz")
     st.markdown("""**Expected returns estimation.** Historical arithmetic mean remains the default.
-CAPM and Hybrid Historical–CAPM change only the expected-return vector. Covariance estimation is independently selectable, in Markowitz and Black–Litterman (historical sample, Ledoit–Wolf shrinkage, or the index model with a global or local indices), and so is the return frequency of Σ (daily ×252 or weekly ×52; Automatic = weekly when the titles close at different times).
+CAPM and Hybrid Historical–CAPM change only the expected-return vector. Covariance estimation is independently selectable, in Markowitz and Black–Litterman (historical sample, Ledoit–Wolf shrinkage, or the index model with a global or local indices), and so is the return frequency of Σ (daily ×252 or weekly ×52; Automatic = weekly when the assets close at different times).
 Global benchmark (default ACWI, the iShares MSCI ACWI ETF in USD) or local benchmarks, each an ETF on the home market of its index in local currency (OEF for the S&P 100 in USD, EXS1.DE for the DAX and MIBA.MI for the FTSE MIB in EUR, CUKX.L for the FTSE 100 in GBp), may be selected and customised. In Local mode each asset takes, in order: its manual override; itself if it is a configured benchmark (e.g. MIBA.MI: beta = 1); the benchmark of its index groups (shipped or yours; different benchmarks need a choice); otherwise a benchmark must be entered. A table shows each asset's benchmark and how it was assigned. CAPM betas use adjusted prices converted to the analysis currency before matching price endpoints; the beta period and frequency are independently configurable. Betas are slopes of excess returns over the risk-free rate of each period. A manual annual arithmetic market premium is an assumption; historical premiums are estimated per benchmark from its own daily sample as mean(R_m − r_f) ×252, with r_f the rate of the same dates (the chosen rate series), not today's rate; the CAPM line starts at today's r_f. Local premiums are in the same analysis currency and represent a multi-market heuristic. The hybrid combines the historical and CAPM estimates. No benchmark download is automatic; explicit fetch only. Model estimates are not guaranteed forecasts.""")
     st.latex(r"\beta_i=\frac{\operatorname{Cov}(r_i-r_f,\,r_m-r_f)}{\operatorname{Var}(r_m-r_f)},\quad ERP_m=252\,\overline{(r_{m,t}-r_{f,t})},\quad \mu_i^{CAPM}=r_f+\beta_i ERP_m")
     st.latex(r"\mu_i^{hybrid}=(1-\alpha)\mu_i^{hist}+\alpha\mu_i^{CAPM}")
     st.markdown("**Covariance estimators.** *Ledoit–Wolf* estimates the covariance with denominator T, then shrinks it toward a scaled identity with an intensity δ estimated from the data (Ledoit & Wolf, 2004). "
-                "The *index model* (Sharpe 1963; Benninga & Mofkadi, Financial Modeling, §12.5) regresses each title on a market index and keeps the sample variances: "
-                "*global* uses one index for every title (MSCI ACWI, ACWI), *local* the index of each title's market (the same benchmarks as the local CAPM; a title outside every group uses the global index), "
-                "so that two titles of different markets covary through their indices. Index prices are converted to the analysis currency and paired with the titles on the same dates. "
+                "The *index model* (Sharpe 1963; Benninga & Mofkadi, Financial Modeling, §12.5) regresses each asset on a market index and keeps the sample variances: "
+                "*global* uses one index for every asset (MSCI ACWI, ACWI), *local* the index of each asset's market (the same benchmarks as the local CAPM; an asset outside every group uses the global index), "
+                "so that two assets of different markets covary through their indices. Index prices are converted to the analysis currency and paired with the assets on the same dates. "
                 "Adjusted beta shrinks the raw CAPM beta toward one; the target weight defaults to one third when enabled. All are off by default. See COVARIANCE.md for assumptions and references.")
     st.latex(r"S=Y^\top Y/T,\quad \Sigma_{LW}=k[(1-\delta)S+\delta\,\tfrac{\operatorname{tr}S}{n}I],\quad k=252\text{ or }52")
     st.latex(r"\sigma_{ij}^{\text{index}}=\beta_i\beta_j\operatorname{Cov}(r_{m(i)},r_{m(j)})\ (i\ne j),\quad \sigma_{ii}^{\text{index}}=s_i^2,\quad \beta_i=\frac{\operatorname{Cov}(r_i,r_{m(i)})}{\operatorname{Var}(r_{m(i)})}")
@@ -453,17 +453,17 @@ Global benchmark (default ACWI, the iShares MSCI ACWI ETF in USD) or local bench
     st.caption("Example: arithmetic risk-free rate 3%, market premium 6%, beta 1.2 → CAPM 10.2%. With historical mean 14% and CAPM weight 50%, hybrid return 12.1%. See CAPM.md for details, assumptions and sources.")
     st.markdown(
         r"""
-**The question.** Given the titles you choose, which fully invested, long-only
+**The question.** Given the assets you choose, which fully invested, long-only
 portfolio has the lowest estimated risk, and how much more risk must you accept
 for a higher estimated return?
 
 **One page, four blocks**
 1. **Data** — start and end date (default: the last 5 years), the
-   **Investment Universe** (empty by default; the cached titles in a filterable
+   **Investment Universe** (empty by default; the cached assets in a filterable
    table: tick them, or filter by market groups and *Select all filtered*, or
    take a watchlist or a saved portfolio —
    instruments not in your cache are listed, to download or leave out; filters only
-   change what is shown, never the selection nor the result; each selected title
+   change what is shown, never the selection nor the result; each selected asset
    is *eligible* or *excluded* with the reason — incompatible analysis period,
    insufficient historical data, missing FX conversion, unknown currency — and
    only the eligible ones are optimised; nothing is excluded for its returns),
@@ -482,9 +482,9 @@ for a higher estimated return?
    *Calculate*. The series and the value used are saved with the portfolio — and
    **Calculate frontier**, which estimates the parameters and computes the whole
    frontier and the optimal portfolio in one step. If the data cannot be used,
-   the title and the problem are shown right there.
+   the asset and the problem are shown right there.
 2. **Efficient frontier** — risk–return chart (x = estimated annual volatility,
-   y = estimated annual return, both in %): the single titles (name on hover),
+   y = estimated annual return, both in %): the single assets (name on hover),
    the efficient branch, $r_f$ and the **capital market line**, the global
    minimum-variance portfolio, the **optimal (maximum Sharpe ratio)** portfolio
    and the selected one. Two bars move the selected portfolio **along the
@@ -493,12 +493,12 @@ for a higher estimated return?
    four stay in step, and the point for a typed value is exact. They start at the
    optimal portfolio (↺ goes back to it);
    to its left part of the capital is lent at $r_f$, to its right it is borrowed
-   at $r_f$. A title with an estimated
+   at $r_f$. An asset with an estimated
    volatility below 1% (e.g. a money-market ETF) is flagged: it behaves almost
    like a risk-free asset, so the low end of the frontier looks like a straight
    line from it rather than a curve.
 3. **Selected portfolio** — estimated annual return, volatility and Sharpe
-   ratio; table of the titles held (zero weights are not listed) and of the
+   ratio; table of the assets held (zero weights are not listed) and of the
    part at $r_f$, largest first, with the total: weight, amount for the capital
    (default 10,000 in the analysis currency), end-date price, shares (whole by
    default) and the actual amounts and weights they give; download it as CSV.
@@ -518,19 +518,19 @@ for a higher estimated return?
    minus the short borrow cost (cost / 252 a day on the short notional). **Save portfolio** (at the end) stores the selected
    portfolio in *Saved portfolios*.
 4. **Data and method** (collapsible) — effective period and number of common
-   returns, estimated return and volatility of each title, annualised covariance
+   returns, estimated return and volatility of each asset, annualised covariance
    matrix, formulas and assumptions.
 
-Changing titles, period, currency, weight limits or risk-free rate discards
+Changing assets, period, currency, weight limits or risk-free rate discards
 the frontier (press *Calculate frontier* again); so does any change of the
 cached data it was computed from — prices (also corrections of past values),
-exchange rates, the risk-free series, a title's currency — detected from the
+exchange rates, the risk-free series, an asset's currency — detected from the
 files' modification time and size only, without reading the histories again.
 Moving the target only picks a point already computed.
 """
     )
     st.markdown("**Formulas and assumptions** (summary; details below)")
-    st.markdown("The expected return of each title is **estimated** from the historical "
+    st.markdown("The expected return of each asset is **estimated** from the historical "
                 "(arithmetic) mean of its daily returns: an estimate from the past, not a "
                 "forecast. Variance and volatility are estimated from the same returns; "
                 "volatility is the square root of the variance.")
@@ -561,22 +561,22 @@ Moving the target only picks a point already computed.
         """
 - **Selected portfolio**: it moves along the capital market line — α in the
   max-Sharpe portfolio w* and 1 − α at r_f: lending for α < 1, borrowing at r_f
-  for α > 1, up to the highest estimated return of the titles. Without a
+  for α > 1, up to the highest estimated return of the assets. Without a
   max-Sharpe portfolio it moves along the efficient frontier instead.
 - **Prices**: Adjusted Close (total return) from the local cache, converted to the
   analysis currency with the exchange rate of each date (latest past value, at most
   7 days old; a rate that is zero, negative, infinite or not a number is never
   used, and a date without a valid rate has no price — never 1, never a later
-  rate); only the dates on which every title has a price are used, so every
-  return compares the same two dates for all titles. Nothing is filled; Close replaces
+  rate); only the dates on which every asset has a price are used, so every
+  return compares the same two dates for all assets. Nothing is filled; Close replaces
   a missing Adjusted Close only when *Use Adjusted Close only* is turned off. *Data and method* reports the sampling: aligned dates, returns,
   returns per year, intervals of 1 / 2 / 3+ business days and the weekdays
   without a common price, with a warning when the sample is irregular (the
   annualisation ×252 assumes one return per trading day).
 - **Frontier**: 51 points from the global minimum-variance portfolio to the highest
   estimated return, plus the max-Sharpe portfolio; the last point is the
-  minimum-variance combination of the titles sharing max μ.
-- **Max Sharpe**: exists only if some title has an estimated return above r_f; it is
+  minimum-variance combination of the assets sharing max μ.
+- **Max Sharpe**: exists only if some asset has an estimated return above r_f; it is
   solved exactly through the convex problem in y above.
 - **Checks on every point**: finite weights, |Σw − 1| ≤ 1e-9, wᵢ ≥ −1e-12,
   |wᵀμ − m| ≤ 1e-9; return and volatility recomputed from the weights. Σ is used as
@@ -588,8 +588,8 @@ Moving the target only picks a point already computed.
     )
     st.markdown("**Returns.** Adjusted Close prices $P_{i,t}$ (total return) from the local "
                 "cache are converted into the analysis currency and aligned on the dates on "
-                "which **every** title has a price, so each return compares the same two dates "
-                "for all titles. Nothing is filled, and Close is used in place of a missing "
+                "which **every** asset has a price, so each return compares the same two dates "
+                "for all assets. Nothing is filled, and Close is used in place of a missing "
                 "Adjusted Close only when *Use Adjusted Close only* is turned off:")
     st.latex(r"r_{i,t} = \frac{P_{i,t}}{P_{i,t-1}} - 1")
     st.markdown(r"**Currency conversion.** A price in currency $c$ is converted with the "
@@ -599,7 +599,7 @@ Moving the target only picks a point already computed.
                 r"the return includes the exchange-rate return:")
     st.latex(r"\begin{gathered}P^{base}_{i,t} = P_{i,t}\,X_t \\ \Downarrow \\ "
              r"1 + r^{base}_{i,t} = (1 + r_{i,t})(1 + r^{X}_{t})\end{gathered}")
-    st.markdown("A title with an unknown currency or without the exchange rate in the cache "
+    st.markdown("An asset with an unknown currency or without the exchange rate in the cache "
                 "stops the calculation, with the symbol to download.")
     st.markdown(r"**Estimates.** With the $T \times n$ panel $R$ of daily returns, "
                 r"annualised once (×252), as decimals (Σ from weekly returns: the same "
@@ -629,50 +629,50 @@ Moving the target only picks a point already computed.
              r"(\mu - r_f 1)^\top y = 1,\ y \ge 0, \\ w = \frac{y}{1^\top y}\end{gathered}")
     st.latex(r"\begin{gathered}\mu = r_f + SR^{*}\,\sigma \\ SR^{*} = "
              r"\frac{\mu_{p^*} - r_f}{\sigma_{p^*}}\end{gathered}")
-    st.markdown("It exists only when some title has an estimated return above $r_f$; "
+    st.markdown("It exists only when some asset has an estimated return above $r_f$; "
                 "otherwise the page says so and shows the frontier alone.")
     st.markdown(
         r"""
 Only the efficient branch (targets above the GMV return) is drawn. With the
-long-only constraint the titles held change along the frontier, so every point
+long-only constraint the assets held change along the frontier, so every point
 is solved as its own constrained problem (51 points). At the top end, if several
-titles share the highest return, the point is their minimum-variance combination.
+assets share the highest return, the point is their minimum-variance combination.
 
 **The critical line.** Without a gross limit or a borrow cost (long-only, or
-any per-title limits lo ≤ w ≤ hi, short positions included) the whole frontier
+any per-asset limits lo ≤ w ≤ hi, short positions included) the whole frontier
 is computed exactly by Markowitz's critical line algorithm (critical_line.py): from the
 GMV the solution of min ½wᵀΣw − λμᵀw is followed as λ grows; between two
 "corner portfolios" the weights are linear in the target return, so every grid
 point, every typed target return or volatility (a quadratic) and the max-Sharpe
 portfolio (closed form on each segment) are exact interpolations, certified by
 the KKT conditions at both ends of each segment. If the path cannot be
-certified (e.g. Σ singular on the titles held), the point-by-point solvers
+certified (e.g. Σ singular on the assets held), the point-by-point solvers
 below are used instead.
 
 **Covariance returns.** Markets close at different times (New York 22:00 CET,
-Europe 17:30 CET): daily close-to-close returns of a US and a European title
+Europe 17:30 CET): daily close-to-close returns of a US and a European asset
 cover different 24-hour windows, so their daily covariance is biased towards
 zero and the optimizer sees diversification that is not there (AAPL and an
 S&P 500 ETF listed in Frankfurt: daily correlation 0.32, weekly 0.59). With
-*Automatic*, Σ uses weekly returns (×52) when the titles close at different
+*Automatic*, Σ uses weekly returns (×52) when the assets close at different
 times and there is at least a year of weekly returns; μ always uses daily
 returns (a mean is not biased by asynchronous closes, and r_f is on that scale).
 
 **Checks.** Point by point, each point is solved with SciPy SLSQP or, along the
-frontier, from the titles held at the previous point, and polished by solving the
+frontier, from the assets held at the previous point, and polished by solving the
 optimality (KKT) conditions exactly (this long-only engine is the fallback of the
 critical line whenever no weight limits are set); it is accepted only if the weights are finite, sum to 1
 within $10^{-9}$, are $\ge 0$ and meet the target within $10^{-9}$. Return and
 volatility are recomputed from the weights. A point that fails is reported and
-the line is interrupted there. If all titles have the same estimated return the
+the line is interrupted there. If all assets have the same estimated return the
 frontier is the GMV alone (the selector has a single value). Perfectly
-correlated or identical titles make $\Sigma$ singular: it is not modified, and
+correlated or identical assets make $\Sigma$ singular: it is not modified, and
 the weights are flagged as one of several equivalent solutions.
 
 **Caveats**
 - $\mu$ and $\Sigma$ are noisy estimates from the sample: the frontier describes
   the past, not the future, and the weights of high-return points are usually
-  concentrated in few titles.
+  concentrated in few assets.
 - Without weight limits no short selling, costs or other constraints are
   modelled; the capital market line assumes lending and borrowing at $r_f$.
 - Euro-area histories start in 2002, so does the common sample if one is included.
@@ -711,7 +711,7 @@ every calculation use all the data.
 
 **Weight limits and short selling.** Off by default (every weight between 0% and
 100%: the long-only frontier above, unchanged). *Enable individual asset
-constraints* sets a global minimum and maximum weight and per-title exceptions;
+constraints* sets a global minimum and maximum weight and per-asset exceptions;
 *Allow short selling* allows negative weights (default minimum −20%, maximum
 100%) with a maximum gross exposure Σ|w| (default 150%) and an optional short
 borrow cost. Every portfolio (minimum variance, frontier targets, max Sharpe)
@@ -729,7 +729,7 @@ a gross limit is set (no borrowing at $r_f$ beyond 100%), otherwise at the
 highest certified point. Without short selling minimums below 0% are ignored
 and no weight is negative. Limits that no portfolio can meet (e.g. Σw_min > 1,
 or a gross limit below the smallest possible Σ|w|) are reported before any
-calculation. Limits, short selling, gross limit, borrow cost and per-title
+calculation. Limits, short selling, gross limit, borrow cost and per-asset
 exceptions are saved with the portfolio and restored by *Load*. Short positions
 are theoretical: share quantities are computed only for long-only portfolios;
 long, short, net and gross exposures are shown.
@@ -769,7 +769,7 @@ after its exchange closed (Europe and London: 18:00 Rome): an incomplete bar is 
 
 **Solver performance** (5 years of daily data, 52 frontier points, this
 machine; Clarabel time / KKT certificate time, all points certified, no SLSQP
-fallback): caps 0–10% — 10 titles 0.12 / 0.20 s, 50: 0.08 / 0.02 s,
+fallback): caps 0–10% — 10 assets 0.12 / 0.20 s, 50: 0.08 / 0.02 s,
 100: 0.33 / 0.10 s, 180: 1.7 / 0.4 s; short −20%/100% with gross 150% and 1%
 borrow cost — 10: 0.03 / 0.01 s, 50: 0.32 / 0.04 s, 100: 2.0 / 0.2 s,
 180: 5.9 / 1.0 s.

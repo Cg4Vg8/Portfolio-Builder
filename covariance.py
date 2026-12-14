@@ -76,11 +76,11 @@ def index_model(R: pd.DataFrame, M: pd.DataFrame, mapping: dict, annualization=2
     Returns (annualised covariance, betas Series)."""
     titles = list(R.columns)
     if set(mapping) != set(titles):
-        raise ValueError("Every title needs exactly one index.")
+        raise ValueError("Every asset needs exactly one index.")
     idx = list(dict.fromkeys(mapping[t] for t in titles))
     X, Y = R.to_numpy(float), M[idx].to_numpy(float)
     if len(X) < 3 or len(X) != len(Y) or not (np.isfinite(X).all() and np.isfinite(Y).all()):
-        raise ValueError("The index model needs finite title and index returns on the same dates.")
+        raise ValueError("The index model needs finite asset and index returns on the same dates.")
     C = np.atleast_2d(np.cov(Y, rowvar=False))
     if (np.diag(C) <= 1e-18).any():
         bad = [i for i, v in zip(idx, np.diag(C)) if v <= 1e-18]

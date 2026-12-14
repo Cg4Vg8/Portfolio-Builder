@@ -32,7 +32,7 @@ def test_fmt_time_is_minutes_without_seconds_or_offset():
 
 
 def test_percent_view_is_a_display_copy():
-    df = pd.DataFrame({"Title": ["A", "B"], "Weight": [0.25, 0.75], "Amount": [1.0, 3.0]})
+    df = pd.DataFrame({"Asset": ["A", "B"], "Weight": [0.25, 0.75], "Amount": [1.0, 3.0]})
     kw = {"column_config": {"Weight": ui.pct_col(), "Amount": ui.money_col()}}
     shown = ui._percent_view(df, kw)
     assert list(shown["Weight"]) == [25.0, 75.0]            # shown as 25.00%

@@ -68,8 +68,8 @@ def test_chart_frames_of_the_acceptance_example():
     import tab_markowitz as ot
     mu, sigma = two_titles()
     f = fr.compute_frontier(mu, sigma)
-    titles, line, marks, cml = ot.chart_frames(f, 0, {"A": "Title A", "B": "Title B"})
-    a = titles.set_index("Title").loc["A"]
+    titles, line, marks, cml = ot.chart_frames(f, 0, {"A": "Asset A", "B": "Asset B"})
+    a = titles.set_index("Asset").loc["A"]
     assert a["Volatility"] == pytest.approx(0.10) and a["Return"] == pytest.approx(0.05)
     assert line.iloc[0]["Volatility"] == pytest.approx(np.sqrt(0.008))   # starts at 80/20
     assert line.iloc[0]["Return"] == pytest.approx(0.06)
@@ -275,7 +275,7 @@ def test_no_title_above_the_risk_free_rate_means_no_optimal_portfolio():
     mu, sigma = two_titles()
     f = fr.compute_frontier(mu, sigma, rf=0.12)
     assert f.tangency is None and f.tangency_index is None
-    assert "no title has an estimated annual return above the risk-free rate" in f.tangency_note
+    assert "no asset has an estimated annual return above the risk-free rate" in f.tangency_note
     assert len(f.ok_points) == fr.N_POINTS                         # the frontier is still there
 
 

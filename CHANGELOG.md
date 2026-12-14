@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-14 (e) — Clearer wording and a README for reviewers
+
+- The interface says **asset(s)** instead of *title(s)* everywhere (tables,
+  charts, legends, help, README tab); portfolios saved with a *Title* column
+  are shown with the new header.
+- Frontier chart: labels in the right half of the plot are written to the left
+  of their point, so *Max Sharpe (optimal) (selected)* is never cut off; same
+  build time.
+- README: test badge, screenshots, highlights and a table linking each claim
+  about accuracy to the test that checks it.
+
 ## 2026-12-14 (d) — Portfolio analytics and a cleaner look
 
 - New *Portfolio analytics* section under the selected portfolio (Markowitz and

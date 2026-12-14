@@ -210,7 +210,7 @@ def prepare_returns(prices: pd.DataFrame, currencies: dict, base: str, load_rate
         lim = [why(t, True) for t, (f, _) in span.items() if f == late] + \
               [why(t, False) for t, (_, l) in span.items() if l == early]
         raise DataError(f"Only {max(len(common) - 1, 0)} daily returns are common to all "
-                        f"titles in the period (at least {min_returns} are needed). Limited by: "
+                        f"assets in the period (at least {min_returns} are needed). Limited by: "
                         + ", ".join(dict.fromkeys(lim)) + ".")
     notes = []
     s0, s1 = common.index[0], common.index[-1]
@@ -227,9 +227,9 @@ def prepare_returns(prices: pd.DataFrame, currencies: dict, base: str, load_rate
     if len(gaps):
         per = gaps.isna().sum()
         notes.append(f"{len(gaps)} date(s) between {s0.date()} and {s1.date()} lack a price for "
-                     "at least one title (" + ", ".join(f"{t}: {int(n)}" for t, n in per[per > 0]
+                     "at least one asset (" + ", ".join(f"{t}: {int(n)}" for t, n in per[per > 0]
                                                        .sort_values(ascending=False).items())
-                     + "), e.g. different market holidays: they are left out for every title, "
+                     + "), e.g. different market holidays: they are left out for every asset, "
                      "never filled, so the return across such a gap spans more than one day.")
     # linear returns between consecutive common dates; missing prices are never filled
     R = common.sort_index().pct_change(fill_method=None).dropna(how="any")
@@ -277,8 +277,8 @@ def alignment_diagnostics(common: pd.DataFrame, own: pd.DataFrame) -> dict:
             f"About {per_year:.0f} returns per year in the common sample, not ~"
             f"{PERIODS_PER_YEAR}: the annualisation (×{PERIODS_PER_YEAR}) assumes one return "
             "per trading day, so the annual return and volatility are distorted (returns over "
-            "longer intervals are treated as daily). Check the titles with the most missing "
-            "dates, or choose titles from markets with similar calendars.")
+            "longer intervals are treated as daily). Check the assets with the most missing "
+            "dates, or choose assets from markets with similar calendars.")
     if n and multi > 0.05 * n:
         warnings.append(
             f"{multi} of {n} returns ({multi / n:.0%}) span more than one session "
@@ -286,7 +286,7 @@ def alignment_diagnostics(common: pd.DataFrame, own: pd.DataFrame) -> dict:
     worst = max(lost.items(), key=lambda kv: kv[1], default=(None, 0.0))
     if worst[1] > 0.10:
         warnings.append(f"The alignment leaves out {worst[1]:.0%} of the prices of {worst[0]} "
-                        "in the common period (dates on which another title has no price).")
+                        "in the common period (dates on which another asset has no price).")
     return {"aligned_dates": len(idx), "returns": n, "years": years, "per_year": per_year,
             "intervals": {"1": int((gaps == 1).sum()), "2": int((gaps == 2).sum()),
                           "3+": int((gaps >= 3).sum())},
@@ -394,7 +394,7 @@ def _universe_status(cs, tickers, start, end, base, adj_only) -> pd.DataFrame:
                                            f"{fx.fx_symbol(ccy, base)} in the Catalog)")
             elif ccy != base and fx_cover < FX_MIN_COVER:
                 status, why = "Excluded", (f"The {ccy}→{base} rate covers only "
-                                           f"{fx_cover:.0%} of the title's dates in the period "
+                                           f"{fx_cover:.0%} of the asset's dates in the period "
                                            f"(update {fx.fx_symbol(ccy, base)})")
             elif first > start + tol:
                 why = f"starts {first.date()}: shortens the common sample"
@@ -518,15 +518,15 @@ def cov_frequency(titles, choice: str = "Automatic", weekly_obs: int | None = No
     if choice in ("Daily", "Weekly"):
         return choice, regions, f"{choice.lower()} returns (chosen)"
     if len(regions) <= 1:
-        return "Daily", regions, "daily returns: all titles close at the same time"
+        return "Daily", regions, "daily returns: all assets close at the same time"
     where = "; ".join(f"{r}: {', '.join(ts[:4])}{'…' if len(ts) > 4 else ''}"
                       for r, ts in regions.items())
     if weekly_obs is not None and weekly_obs < MIN_WEEKLY_AUTO:
-        return "Daily", regions, (f"daily returns although the titles close at different "
+        return "Daily", regions, (f"daily returns although the assets close at different "
                                   f"times ({where}): only {weekly_obs} weekly returns in the "
                                   "sample (fewer than a year), so the daily cross-market "
                                   "covariances are biased towards zero — choose a longer period")
-    return "Weekly", regions, (f"weekly returns: the titles close at different times ({where}), "
+    return "Weekly", regions, (f"weekly returns: the assets close at different times ({where}), "
                                "so daily cross-market covariances would be biased towards zero")
 
 
@@ -547,7 +547,7 @@ def estimate_panel(panel: Panel, frequency: str = "Automatic", method: str | Non
     prices, indices, notes = panel.prices, [], []
     if method in INDEX_MODELS:
         if not index_map or set(index_map) != set(panel.titles):
-            raise ValueError("The index model needs one index per title.")
+            raise ValueError("The index model needs one index per asset.")
         indices = list(dict.fromkeys(index_map[t] for t in panel.titles))
         idx = index_prices(panel, indices, adj_only)
         joint = pd.concat([panel.prices, idx.drop(columns=[b for b in indices
@@ -555,7 +555,7 @@ def estimate_panel(panel: Panel, frequency: str = "Automatic", method: str | Non
                           axis=1).dropna()
         if len(joint) < MIN_INDEX_COVER * len(panel.prices):
             short = [b for b in indices if idx[b].notna().mean() < MIN_INDEX_COVER]
-            raise DataError("The index model needs index prices on the dates of the titles:",
+            raise DataError("The index model needs index prices on the dates of the assets:",
                             {b: f"prices on {idx[b].notna().mean():.0%} of the sample dates"
                              for b in short or indices})
         prices = joint
@@ -566,19 +566,19 @@ def estimate_panel(panel: Panel, frequency: str = "Automatic", method: str | Non
     if freq == "Weekly":
         R, ppy = W, WEEKLY_PPY
         if len(R) < MIN_RETURNS:
-            raise DataError(f"Only {len(R)} weekly returns are common to all titles in the "
+            raise DataError(f"Only {len(R)} weekly returns are common to all assets in the "
                             f"period (at least {MIN_RETURNS} are needed for a weekly covariance): "
                             "choose a longer period or daily returns.")
         if len(R) <= 2 * len(panel.titles) and method == SAMPLE:
             notes.append(f"Σ is estimated from {len(R)} weekly returns for {len(panel.titles)} "
-                         "titles: few observations per title, so the sample covariance is "
-                         "noisy (singular below one per title) — Ledoit–Wolf or an index "
+                         "assets: few observations per asset, so the sample covariance is "
+                         "noisy (singular below one per asset) — Ledoit–Wolf or an index "
                          "model is advisable.")
     else:
         R, ppy = (panel.R if method not in INDEX_MODELS
                   else prices.pct_change(fill_method=None).iloc[1:]), PPY
         if len(R) < MIN_RETURNS:
-            raise DataError(f"Only {len(R)} daily returns of the titles and their indices are "
+            raise DataError(f"Only {len(R)} daily returns of the assets and their indices are "
                             "common to the period: choose a longer period.")
     betas = {}
     if method == SAMPLE:
@@ -591,7 +591,7 @@ def estimate_panel(panel: Panel, frequency: str = "Automatic", method: str | Non
         sigma, intensity = ESTIMATORS[method](R[panel.titles], ppy)
     sigma = sigma.loc[panel.titles, panel.titles]
     if freq == "Daily" and len(regions) > 1 and frequency == "Daily":
-        notes.append("The titles close at different times (" + ", ".join(regions)
+        notes.append("The assets close at different times (" + ", ".join(regions)
                      + "): daily cross-market covariances are biased towards zero "
                        "(non-synchronous closes); weekly returns avoid most of it.")
     if frequency == "Automatic" and freq == "Daily" and len(regions) > 1:
@@ -627,15 +627,15 @@ def structure_notes(sigma: pd.DataFrame) -> list:
     pairs = [(names[i], names[j], corr[i, j]) for i in range(len(v)) for j in range(i + 1, len(v))
              if np.isfinite(corr[i, j]) and abs(corr[i, j]) >= 1 - 1e-10]
     if pairs:
-        notes.append("Perfectly correlated titles (identical or proportional returns): "
+        notes.append("Perfectly correlated assets (identical or proportional returns): "
                      + ", ".join(f"{a} / {b} (ρ = {r:+.6f})" for a, b, r in pairs)
-                     + ". Portfolios that only move weight between such titles can have the same "
+                     + ". Portfolios that only move weight between such assets can have the same "
                        "variance, so the weights shown may be one of several solutions.")
     ev = np.linalg.eigvalsh((S + S.T) / 2)
     if ev.min() <= 1e-12 * max(ev.max(), 1e-300):
         rank = int((ev > 1e-12 * max(ev.max(), 1e-300)).sum())
         notes.append(f"The covariance matrix Σ is singular (rank {rank} of {len(v)}): some "
-                     "combination of titles has zero estimated variance. Σ is used as estimated, "
+                     "combination of assets has zero estimated variance. Σ is used as estimated, "
                      "not modified; minimum-variance weights may not be unique.")
     return notes
 
@@ -847,7 +847,7 @@ def min_variance(mu: pd.Series, sigma: pd.DataFrame, target: float | None = None
             w, certified, unique, method = cand, True, k["strict"], "SLSQP + KKT polish"
     elif k is not None and k["degenerate"]:
         unique = False
-        how = ("the covariance of the titles held is singular: the weights are one of "
+        how = ("the covariance of the assets held is singular: the weights are one of "
                "several solutions with the same variance")
     chk = _check(w, m, tgt, allowed)
     if not chk["ok"]:
@@ -879,7 +879,7 @@ def max_sharpe(mu: pd.Series, sigma: pd.DataFrame, rf: float) -> Point:
         return Point(target=np.nan, weights=None, ret=np.nan, vol=np.nan, ok=False,
                      message=msg)
     if e.max() <= RET_TOL:
-        return fail(f"no title has an estimated annual return above the risk-free rate "
+        return fail(f"no asset has an estimated annual return above the risk-free rate "
                     f"({rf:.2%}; highest {m.max():.2%}): every portfolio has a Sharpe ratio "
                     "≤ 0, so there is no tangency portfolio")
     allowed = np.ones(n, bool)
@@ -904,7 +904,7 @@ def max_sharpe(mu: pd.Series, sigma: pd.DataFrame, rf: float) -> Point:
         if k is not None and not k["degenerate"]:
             y, certified, unique, method = k["w"], True, k["strict"], "SLSQP + KKT polish"
         elif k is not None:
-            unique, how = False, ("the covariance of the titles held is singular: the "
+            unique, how = False, ("the covariance of the assets held is singular: the "
                                   "weights are one of several solutions")
         if not certified and not success:
             how = (how + "; " if how else "") + f"solver did not report convergence ({msg})"
@@ -1063,7 +1063,7 @@ def compute_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int = N_POINT
     if limits is not None and not limits.is_default:
         import constraints
         if len(mu) < 2:
-            raise FrontierError("At least two titles are needed.")
+            raise FrontierError("At least two assets are needed.")
         return constraints.compute(mu, sigma, limits, n_points, rf)
     front = _frontier(mu, sigma, n_points)
     if rf is None:
@@ -1098,7 +1098,7 @@ def _cla_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int, rf, limits)
     then uses the point-by-point solvers."""
     import critical_line
     if list(sigma.index) != list(mu.index) or list(sigma.columns) != list(mu.index):
-        raise FrontierError("μ and Σ are not aligned on the same titles.")
+        raise FrontierError("μ and Σ are not aligned on the same assets.")
     names = list(mu.index)
     m = mu.to_numpy(float)
     S = sigma.loc[names, names].to_numpy(float)
@@ -1165,7 +1165,7 @@ def _cla_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int, rf, limits)
     w_t, sr = P.max_sharpe(float(rf))
     if w_t is None:
         front.tangency_note = (
-            f"no title has an estimated annual return above the risk-free rate ({rf:.2%}; "
+            f"no asset has an estimated annual return above the risk-free rate ({rf:.2%}; "
             f"highest {m.max():.2%}): every portfolio has a Sharpe ratio ≤ 0, so there is no "
             "tangency portfolio" if default else
             "no portfolio allowed by the limits has an estimated return above the risk-free "
@@ -1189,9 +1189,9 @@ def _cla_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int, rf, limits)
 def _frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int = N_POINTS) -> Frontier:
     """GMV, then the efficient branch on a grid of targets from mu_GMV to max(mu)."""
     if len(mu) < 2:
-        raise FrontierError("At least two titles are needed.")
+        raise FrontierError("At least two assets are needed.")
     if list(sigma.index) != list(mu.index) or list(sigma.columns) != list(mu.index):
-        raise FrontierError("μ and Σ are not aligned on the same titles.")
+        raise FrontierError("μ and Σ are not aligned on the same assets.")
     gmv = min_variance(mu, sigma)
     if not gmv.ok:
         raise FrontierError("The global minimum-variance portfolio could not be computed: "
@@ -1201,7 +1201,7 @@ def _frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int = N_POINTS) -> F
     m_max = float(m.max())
     if m_max - gmv.ret <= RET_TOL:
         if np.ptp(m) <= RET_TOL:
-            why = (f"All titles have the same estimated annual return ({m_max:.2%}): every "
+            why = (f"All assets have the same estimated annual return ({m_max:.2%}): every "
                    "fully invested portfolio has that return, so the efficient frontier is the "
                    "single global minimum-variance portfolio and the target has one value.")
         else:

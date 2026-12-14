@@ -7,11 +7,11 @@
 | **Asset catalog** | every known instrument, metadata only (ticker, name, type, index, sector, industry, country, exchange, currency, first date) — 298 rows; market groups S&P 100, DAX 40, FTSE MIB, FTSE 100 (one multiple-choice filter everywhere: union, empty = all, `catalog.in_groups`) | `catalog/assets.csv`, `catalog.py` | Catalog tab, Watchlists, Investment Universe (metadata only) |
 | **Shared public histories** | core data shipped read-only, plus every public history downloaded by any user — one physical copy each | `seed/` (core, read-only) + `cache/` (shared) — `cache_store.py` | on demand, column-projected Parquet reads |
 | **Personal workspace** | which shared histories are in *my* cache, my labels, auto-update preferences, my CSV imports, watchlists, saved portfolios, the status of my Update runs | `users/<space>/` — `workspace.py` (resolution, atomic writes, locks), `watchlists.py`, `saved_portfolios.py`, `backup.py` | per user, never shared |
-| **Investment universe** | the titles chosen for one optimisation (empty by default) | `st.session_state["mk_assets"]`; reusable as **watchlists** | Markowitz tab |
+| **Investment universe** | the assets chosen for one optimisation (empty by default) | `st.session_state["mk_assets"]`; reusable as **watchlists** | Markowitz tab |
 
 The three are independent: deleting a history keeps the instrument in the catalog
 and in watchlists; a watchlist may list instruments that are not cached; the
-optimiser uses only the selected titles that are eligible for the period.
+optimiser uses only the selected assets that are eligible for the period.
 
 Results are separate again: **saved portfolios** (`users/<space>/portfolios/`,
 `saved_portfolios.py`) store weights, parameters and the original results of an
@@ -291,7 +291,7 @@ benchmarks run on clean checkouts with an empty `cache/` (AppTest).
 | HTTP requests at startup / after opening every tab | 0 / 0 | 0 / 0 |
 | Daily update (GitHub Actions) | 74.0 s, 241 series | 9.1 s, 9 series |
 | Data per downloaded stock | full history | 10 years ≈ 70 KB (≈ 7 KB per instrument-year, ZSTD) |
-| Frontier, 20 titles, long-only / short + gross + cost | 0.62 / 0.21 s | 0.62 / 0.22 s |
+| Frontier, 20 assets, long-only / short + gross + cost | 0.62 / 0.21 s | 0.62 / 0.22 s |
 
 ZSTD levels on the shipped data (241 series, lossless, Float64 round trip exact):
 Snappy 77.2 MB, write 2.3 s, read 0.72 s; ZSTD-3 55.0 MB, 2.9 s, 0.83 s;
@@ -396,19 +396,19 @@ about 0.6 s instead of about 2 s (prices 0.6 s + info 0.6 s + shares 0.8 s).
 Markowitz, local cache, 5 years, EUR (eligibility table + panel + frontier with
 r_f; fresh process, imports warmed):
 
-| Titles | Before | After |
+| Assets | Before | After |
 |---|---|---|
 | 50 | 1.57 s | 0.80 s |
 | 100 | 3.35 s | 1.26 s |
 | 200 | 7.10 s | 2.67 s |
 
-Where the time went and what changed: the GMV by SLSQP (1.4 s at 100 titles)
+Where the time went and what changed: the GMV by SLSQP (1.4 s at 100 assets)
 → exact active set (KKT) from the unconstrained GMV, SLSQP only as fallback;
-an FX path resolved per title (twice: eligibility and conversion) → once per
+an FX path resolved per asset (twice: eligibility and conversion) → once per
 currency; each Parquet file read twice (index, then column) → the column the
 panel uses, once; `pd.read_parquet` → `ParquetFile.read` (2.4× faster on one
 small file, identical frame); `pd.to_datetime` on metadata strings →
-`pd.Timestamp`; the layer of each dataset probed ~6 times per title →
+`pd.Timestamp`; the layer of each dataset probed ~6 times per asset →
 once per calculation (`cache_store.snapshot`).
 
 ### Extension points
@@ -428,7 +428,7 @@ once per calculation (`cache_store.snapshot`).
 
 ## 7. Quantitative equivalence
 
-Same dataset (the full seed of 9fcb86d), 20 titles in USD, EUR and GBp, 2021-12-01 to
+Same dataset (the full seed of 9fcb86d), 20 assets in USD, EUR and GBp, 2021-12-01 to
 2026-11-30, EUR, r_f 2.47%, long-only and short (−20%…100%, gross 150%, borrow cost
 1%): expected returns, covariance matrix, the 52 frontier points (weights, return,
 volatility), the max-Sharpe portfolio (weights, Sharpe), the capital market line, VaR

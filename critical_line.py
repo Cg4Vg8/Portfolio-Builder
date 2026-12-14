@@ -147,7 +147,7 @@ def _solve(S, mu, F, wB_full, lo, hi):
     K[:k, k] = -1.0
     K[k, :k] = 1.0
     if np.linalg.cond(K) > COND_MAX:
-        raise CLAError("the covariance matrix is singular on the free titles")
+        raise CLAError("the covariance matrix is singular on the free assets")
     rhs = np.zeros((k + 1, 2))
     rhs[:k, 0] = -S[np.ix_(idx, np.flatnonzero(B))] @ wB_full[B]
     rhs[k, 0] = 1.0 - wB_full[B].sum()
@@ -168,7 +168,7 @@ def path(mu, S, lo, hi, w_gmv) -> Path:
     at_hi = (w >= hi - START_TOL * np.maximum(1.0, span)) & ~at_lo
     F = ~(at_lo | at_hi)
     if not F.any():
-        raise CLAError("no free title at the minimum-variance portfolio")
+        raise CLAError("no free asset at the minimum-variance portfolio")
     wB = np.where(at_lo, lo, np.where(at_hi, hi, 0.0))
     scale = max(1.0, float(np.abs(S).max()), float(np.abs(mu).max()))
     # exact start: the solver's GMV is accurate to ~1e-9; settle the active set
@@ -187,7 +187,7 @@ def path(mu, S, lo, hi, w_gmv) -> Path:
             else:
                 at_hi[i], wB[i] = True, hi[i]
             if not F.any():
-                raise CLAError("every title is at a bound")
+                raise CLAError("every asset is at a bound")
             continue
         wa = wB.copy()
         wa[idx] = al
@@ -270,7 +270,7 @@ def path(mu, S, lo, hi, w_gmv) -> Path:
         else:
             F[i], at_lo[i], at_hi[i], wB[i] = True, False, False, 0.0
         if not F.any():
-            raise CLAError("every title is at a bound")
+            raise CLAError("every asset is at a bound")
         last = i
     else:
         raise CLAError("too many turning points")

@@ -31,7 +31,7 @@ TAB_TITLE = "Markowitz optimization"
 DEFAULT_YEARS = 5
 GMV_KIND, MS_KIND, SEL_KIND, RF_KIND = ("Global minimum variance", "Max Sharpe (optimal)",
                                         "Selected portfolio", "Risk-free rate")
-KINDS = ["Title", "Efficient frontier", "Capital market line", RF_KIND, GMV_KIND, MS_KIND,
+KINDS = ["Asset", "Efficient frontier", "Capital market line", RF_KIND, GMV_KIND, MS_KIND,
          SEL_KIND]
 COLORS = ["#8a8f98", "#1f5fbf", "#2a9d8f", "#264653", "#d1495b", "#7b2cbf", "#f2a541"]
 SHAPES = {RF_KIND: "circle", GMV_KIND: "diamond", MS_KIND: "triangle-up", SEL_KIND: "square"}
@@ -45,10 +45,10 @@ _CALC_VERSION = "frontier-2"
 
 
 def assumptions(base: str) -> str:
-    return (f"Long-only, fully invested portfolio of the chosen titles (Σw = 1, w ≥ 0) · "
+    return (f"Long-only, fully invested portfolio of the chosen assets (Σw = 1, w ≥ 0) · "
             f"Adjusted Close prices from the local cache, converted to {base} · expected "
             "returns and covariances estimated using the selected models on dates common to all "
-            "titles: μ from daily returns ×252, Σ from daily returns ×252 or weekly returns ×52 "
+            "assets: μ from daily returns ×252, Σ from daily returns ×252 or weekly returns ×52 "
             "(see *Covariance returns*) · optimal portfolio = maximum Sharpe ratio for the "
             "risk-free rate below.")
 
@@ -183,9 +183,9 @@ def _universe_source(titles: list):
 
 ADJ_ONLY_LABEL = "Use Adjusted Close only"
 ADJ_ONLY_HELP = ("On (default): only Adjusted Close (dividends and splits included) is used; a "
-                 "title without it is excluded. Off: a title without Adjusted Close uses its "
+                 "asset without it is excluded. Off: an asset without Adjusted Close uses its "
                  "Close (price return only, dividends NOT included); Adjusted Close is still "
-                 "used wherever it exists, and the titles on Close are listed.")
+                 "used wherever it exists, and the assets on Close are listed.")
 
 
 # Eligibility depends on stored histories and analysis inputs, independently of CAPM controls.
@@ -224,7 +224,7 @@ def _universe_block(titles: list, start, end, base: str) -> list:
     missing = len((ss.get("mk_missing") or {}).get("tickers", []))
     if not selected:
         st.caption(f"Available: **{len(titles)}** · Selected: **0** · Missing data: "
-                   f"**{missing}** — choose the titles to optimise (nothing is selected by "
+                   f"**{missing}** — choose the assets to optimise (nothing is selected by "
                    "default).")
         return []
     if start >= end:
@@ -235,14 +235,14 @@ def _universe_block(titles: list, start, end, base: str) -> list:
     bad = stat[stat["Status"] == "Excluded"]
     st.caption(f"Available: **{len(titles)}** · Selected: **{len(selected)}** · "
                f"Eligible: **{len(ok)}** · Excluded: **{len(bad)}** · Missing data: "
-               f"**{missing}** — only the eligible selected titles are optimised.")
+               f"**{missing}** — only the eligible selected assets are optimised.")
     if not bad.empty:
         st.button(f"Remove ineligible assets from selection ({len(bad)})",
                   key="btn_mk_remove_ineligible", on_click=set_selection,
                   args=("mk_uni", ok))
     notes = stat[stat["Reason"] != ""]
     if not notes.empty:
-        with st.expander(f"Eligibility of the selected titles ({len(bad)} excluded, "
+        with st.expander(f"Eligibility of the selected assets ({len(bad)} excluded, "
                          f"{len(notes) - len(bad)} notes)", expanded=not bad.empty):
             show_df(notes, hide_index=True, width="stretch")
     return ok
@@ -310,8 +310,8 @@ def _data_block(titles: list):
         limits = _limits_block(list(selected))
         st.caption(assumptions(base) if limits is None or limits.is_default
                    else assumptions(base).replace(
-                       "Long-only, fully invested portfolio of the chosen titles (Σw = 1, w ≥ 0)",
-                       "Portfolio of the chosen titles with weight limits: "
+                       "Long-only, fully invested portfolio of the chosen assets (Σw = 1, w ≥ 0)",
+                       "Portfolio of the chosen assets with weight limits: "
                        + limits.describe()))
         sig = (tuple(sorted(selected)), str(start), str(end), base,
                rf.source if rf else None, round(rf.rate, 12) if rf else None, limits, repr(capm_settings), _CALC_VERSION)
@@ -320,7 +320,7 @@ def _data_block(titles: list):
         changed = res is not None and res["sig"] != sig
         if res is not None and not changed and data_changed(res):
             changed = True                    # prices, rates or currencies rewritten since
-            st.info("The data of these titles, exchange rates or risk-free rate changed "
+            st.info("The data of these assets, exchange rates or risk-free rate changed "
                     "since the calculation: calculate the frontier again.")
         if changed:
             for k in ("mk_frontier", "mk_sel"):
@@ -330,7 +330,7 @@ def _data_block(titles: list):
             st.session_state.pop("mk_error", None)
         loaded = st.session_state.get("mk_loaded")
         if loaded:
-            st.info(f"Titles, period, currency, risk-free choice and weight limits loaded from the saved "
+            st.info(f"Assets, period, currency, risk-free choice and weight limits loaded from the saved "
                     f"analysis '{loaded['name']}'"
                     + (f" (not in the cache: {', '.join(loaded['missing'])})"
                        if loaded["missing"] else "")
@@ -356,7 +356,7 @@ def _data_block(titles: list):
             if auto and "mk_frontier" in st.session_state:
                 st.session_state["_mk_pick"] = auto                 # restore the saved point
         if len(selected) < 2:
-            st.caption("Choose at least two eligible titles.")
+            st.caption("Choose at least two eligible assets.")
         elif pending:
             st.caption("Some assets are missing: download them or use the available ones "
                        "only (above).")
@@ -370,7 +370,7 @@ def _data_block(titles: list):
             for t, why in err["problems"].items():
                 st.markdown(f"- **{t}** — {why}")
         elif changed:
-            st.info("Titles, period, currency, estimator, weight limits or risk-free rate changed: the "
+            st.info("Assets, period, currency, estimator, weight limits or risk-free rate changed: the "
                     "previous frontier was discarded. Press **Calculate frontier**.")
 
 
@@ -381,19 +381,19 @@ COV_LABELS = {"Historical sample": "Historical sample",
 COV_HELP = ("**Historical sample**: covariances of the past returns, unchanged.  \n"
             "**Ledoit–Wolf shrinkage**: the sample covariance pulled toward a scaled identity "
             "with an intensity estimated from the data (Ledoit & Wolf, 2004); steadier "
-            "weights when the titles are many or the sample is short.  \n"
+            "weights when the assets are many or the sample is short.  \n"
             "**Index model** (Sharpe single-index model; Benninga & Mofkadi, *Financial "
-            "Modeling*, §12.5): each title is regressed on a market index, "
+            "Modeling*, §12.5): each asset is regressed on a market index, "
             "σᵢⱼ = βᵢ βⱼ σ²ₘ, and keeps its own sample variance. *Global*: one index for every "
-            "title (MSCI ACWI). *Local*: each title on the index of its own market (S&P 500, "
-            "DAX, FTSE MIB, FTSE 100 or your groups); two titles of different markets are "
+            "asset (MSCI ACWI). *Local*: each asset on the index of its own market (S&P 500, "
+            "DAX, FTSE MIB, FTSE 100 or your groups); two assets of different markets are "
             "linked through the covariance of their indices.")
 FREQ_HELP = ("Return frequency of the covariance matrix Σ (μ always uses daily returns). "
              "Markets close at different times (New York 22:00 CET, Europe 17:30 CET): daily "
-             "returns of a US and a European title cover different windows, so their daily "
+             "returns of a US and a European asset cover different windows, so their daily "
              "covariance is biased towards zero and the optimizer sees diversification that "
              "is not there. Weekly returns (×52) remove most of the bias. Automatic: weekly when "
-             "the titles close at different times (and there is at least a year of weekly "
+             "the assets close at different times (and there is at least a year of weekly "
              "returns), daily otherwise.")
 
 
@@ -418,13 +418,13 @@ def covariance_inputs(prefix: str, titles=(), *, default=None) -> dict:
         with st.expander(f"Indices of the model ({len(set(mapping.values()))})",
                          key=f"{prefix}_indices_open", on_change="rerun") as section:
             if section.open:
-                show_df(pd.DataFrame({"Title": list(mapping), "Index": list(mapping.values()),
+                show_df(pd.DataFrame({"Asset": list(mapping), "Index": list(mapping.values()),
                                       "Index name": [label(b) for b in mapping.values()]}),
                         hide_index=True, width="stretch")
                 for n in notes:
                     st.caption(n)
                 st.caption("Index prices come from the cache (the default indices ship with the "
-                           "app), converted to the analysis currency, on the dates of the titles.")
+                           "app), converted to the analysis currency, on the dates of the assets.")
     return out
 
 
@@ -648,8 +648,8 @@ def _limits_block(selected: list, prefix="mk"):
             ss.get(f"{prefix}_cons_on") or ss.get(f"{prefix}_short"))):
         c1, c2 = st.columns(2)
         on = c1.toggle("Enable individual asset constraints", key=f"{prefix}_cons_on", value=False,
-                       help="Minimum and maximum weight of every title (global), with "
-                            "per-title exceptions below.")
+                       help="Minimum and maximum weight of every asset (global), with "
+                            "per-asset exceptions below.")
         short = c2.toggle("Allow short selling", key=f"{prefix}_short", value=False,
                           help="Negative weights down to the minimum weight, with a maximum "
                                "gross exposure Σ|w|. Short positions are theoretical: "
@@ -677,12 +677,12 @@ def _limits_block(selected: list, prefix="mk"):
         per = {}
         if on and selected:
             saved = ss.get(f"{prefix}_limits_per", {})          # kept across tabs and reruns
-            base = pd.DataFrame({"Title": selected,
+            base = pd.DataFrame({"Asset": selected,
                                  "Min (%)": [saved.get(t, (None, None))[0] for t in selected],
                                  "Max (%)": [saved.get(t, (None, None))[1] for t in selected]})
             ed = st.data_editor(
                 base, key=f"{prefix}_limits_editor_{ss.get(prefix + '_limits_ver', 0)}", hide_index=True,
-                disabled=["Title"], width="stretch", column_config={
+                disabled=["Asset"], width="stretch", column_config={
                     "Min (%)": st.column_config.NumberColumn(
                         min_value=-100.0 if short else 0.0, max_value=200.0),
                     "Max (%)": st.column_config.NumberColumn(min_value=-100.0,
@@ -692,9 +692,9 @@ def _limits_block(selected: list, prefix="mk"):
                 a, b = r["Min (%)"], r["Max (%)"]
                 a = None if pd.isna(a) else float(a)
                 b = None if pd.isna(b) else float(b)
-                keep[r["Title"]] = (a, b)
+                keep[r["Asset"]] = (a, b)
                 if a is not None or b is not None:
-                    per[r["Title"]] = (a / 100 if a is not None else None,
+                    per[r["Asset"]] = (a / 100 if a is not None else None,
                                        b / 100 if b is not None else None)
             ss[f"{prefix}_limits_per"] = {t: v for t, v in keep.items() if v != (None, None)}
         lim = cn.make(len(selected), lo / 100, hi / 100, per, list(selected), gross, cost,
@@ -809,10 +809,10 @@ def chart_frames(front: fr.Frontier, k: int, names: dict, sel=None) -> tuple:
     it, k is the index of the selected point among the computed frontier points.
     Values are decimals; the branch is split where a point failed."""
     vol = np.sqrt(np.diag(front.sigma.to_numpy(float)))
-    titles = pd.DataFrame({"Title": list(front.mu.index),
+    titles = pd.DataFrame({"Asset": list(front.mu.index),
                            "Name": [names.get(t, t) for t in front.mu.index],
                            "Volatility": vol, "Return": front.mu.to_numpy(float),
-                           "Kind": "Title"})
+                           "Kind": "Asset"})
     rows, seg = [], 0
     for p in front.points:
         if not p.ok:
@@ -903,7 +903,7 @@ def frontier_chart(front: fr.Frontier, k: int, names: dict, sel=None, x_dom=None
            alt.Tooltip("Volatility:Q", title="Volatility", **pct)]
     layers = [
         alt.Chart(titles).mark_circle(size=70, opacity=0.8, clip=True).encode(
-            x=x, y=y, color=color, tooltip=["Title:N", "Name:N", *tip]),
+            x=x, y=y, color=color, tooltip=["Asset:N", "Name:N", *tip]),
         alt.Chart(line).mark_line(strokeWidth=2.5, clip=True).encode(
             x=x, y=y, color=color, detail="Segment:N", order="Target:Q"),
         alt.Chart(line).mark_circle(size=22, clip=True).encode(x=x, y=y, color=color, tooltip=tip),
@@ -918,8 +918,14 @@ def frontier_chart(front: fr.Frontier, k: int, names: dict, sel=None, x_dom=None
                 domain=list(SHAPES), range=list(SHAPES.values()))),
             tooltip=["Label:N", *tip]),
     ]
+    # labels in the right half of the plot are written to the left of their
+    # point, so a long one ("Max Sharpe (optimal) (selected)") is never cut off
+    x_hi = x_dom[1] if x_dom else max(float(titles["Volatility"].max()), 0.01)
+    x_lo = x_dom[0] if x_dom else 0.0
+    marks = marks.assign(Right=marks["Volatility"] > (x_lo + x_hi) / 2)
     label = alt.Chart(marks).encode(x=x, y=y, text="Label:N")
-    under, over = halo_text(label, align="left", dx=12, dy=-10, fontSize=12,
+    under, over = halo_text(label, align=alt.ExprRef("datum.Right ? 'right' : 'left'"),
+                            dx=alt.ExprRef("datum.Right ? -14 : 12"), dy=-12, fontSize=12,
                             fontWeight="bold", clip=True)
     layers += [under, over.encode(color=color)]
     return _white(alt.layer(*layers).properties(height=480))
@@ -944,11 +950,11 @@ def weights_table(p, names: dict, capital: float | None = None, prices=None,
     import allocation
     held = p.weights[p.weights.abs() > ZERO_W]        # negative: short (limits)
     cash = float(getattr(p, "cash", 0.0) or 0.0)
-    rows = [{"Title": _title(x, names), "Ticker": x, "Weight": float(v)} for x, v in held.items()]
+    rows = [{"Asset": _title(x, names), "Ticker": x, "Weight": float(v)} for x, v in held.items()]
     if abs(cash) > ZERO_W:
-        rows.append({"Title": CASH_LEND if cash > 0 else CASH_BORROW, "Ticker": "",
+        rows.append({"Asset": CASH_LEND if cash > 0 else CASH_BORROW, "Ticker": "",
                      "Weight": cash})
-    t = pd.DataFrame(rows, columns=["Title", "Ticker", "Weight"])
+    t = pd.DataFrame(rows, columns=["Asset", "Ticker", "Weight"])
     alloc, note = None, ""
     if capital is not None:
         cur = f" ({base})" if base else ""
@@ -970,7 +976,7 @@ def weights_table(p, names: dict, capital: float | None = None, prices=None,
             if is_cash.any():
                 t.loc[is_cash, f"Actual amount{cur}"] = left
             elif abs(left) > 1e-9:
-                t = pd.concat([t, pd.DataFrame([{"Title": CASH_LEFT, "Ticker": "",
+                t = pd.concat([t, pd.DataFrame([{"Asset": CASH_LEFT, "Ticker": "",
                                                  "Weight": 0.0, f"Amount{cur}": 0.0,
                                                  f"Actual amount{cur}": left}])],
                               ignore_index=True)
@@ -979,11 +985,11 @@ def weights_table(p, names: dict, capital: float | None = None, prices=None,
         import constraints as cn
         e = cn.exposures(held)
         note = (note + " " if note else "") + (
-            f"Exposure of the risky titles: long {e['long']:.2%}, short {e['short']:.2%}, "
+            f"Exposure of the risky assets: long {e['long']:.2%}, short {e['short']:.2%}, "
             f"net {e['net']:.2%}, gross {e['gross']:.2%}. Short weights are theoretical "
             "positions (borrow availability, margin and recalls not modelled).")
     t = t.sort_values("Weight", ascending=False, kind="mergesort").reset_index(drop=True)
-    total = {"Title": "Total", "Ticker": "", "Weight": float(t["Weight"].sum())}
+    total = {"Asset": "Total", "Ticker": "", "Weight": float(t["Weight"].sum())}
     for c in t.columns:
         if c.startswith(("Amount", "Actual amount", "Actual weight")):
             total[c] = float(t[c].sum())
@@ -1008,7 +1014,7 @@ def saved_table(data: dict) -> pd.DataFrame:
     saved before the table was stored are rebuilt from their allocation; older
     analyses show their weights only."""
     if data.get("table"):
-        return pd.DataFrame(data["table"])
+        return pd.DataFrame(data["table"]).rename(columns={"Title": "Asset"})  # older saves
     w = {k: float(v) for k, v in (data.get("combined_weights") or data.get("weights")
                                   or {}).items()}
     cash = sum(v for k, v in w.items() if k in ("Cash", "Cash (r_f)"))
@@ -1017,7 +1023,7 @@ def saved_table(data: dict) -> pd.DataFrame:
     cur = f" ({data['base_currency']})" if data.get("base_currency") else ""
     rows = []
     for t, v in held.items():
-        r = {"Title": _title(t, {t: label(t)}), "Weight": v}
+        r = {"Asset": _title(t, {t: label(t)}), "Weight": v}
         if a:
             cap, val = float(a["capital"]), float(a.get("value", a["capital"]))
             n = float(a.get("shares", {}).get(t, 0.0))
@@ -1029,15 +1035,15 @@ def saved_table(data: dict) -> pd.DataFrame:
         cap, left = float(a["capital"]), float(a.get("remaining_cash", 0.0))
         if abs(cash) > ZERO_W or abs(left) > 1e-9:
             name = (CASH_LEND if cash > 0 else CASH_BORROW) if abs(cash) > ZERO_W else CASH_LEFT
-            rows.append({"Title": name, "Weight": cash, f"Amount{cur}": cash * cap,
+            rows.append({"Asset": name, "Weight": cash, f"Amount{cur}": cash * cap,
                          f"Actual amount{cur}": left, "Actual weight": left / cap})
     elif abs(cash) > ZERO_W:
-        rows.append({"Title": CASH_LEND if cash > 0 else CASH_BORROW, "Weight": cash})
+        rows.append({"Asset": CASH_LEND if cash > 0 else CASH_BORROW, "Weight": cash})
     t = pd.DataFrame(rows)
     if t.empty:
-        return pd.DataFrame(columns=["Title", "Weight"])
+        return pd.DataFrame(columns=["Asset", "Weight"])
     t = t.sort_values("Weight", ascending=False, kind="mergesort").reset_index(drop=True)
-    total = {"Title": "Total", "Weight": float(t["Weight"].sum())}
+    total = {"Asset": "Total", "Weight": float(t["Weight"].sum())}
     for c in t.columns:
         if c.startswith(("Amount", "Actual amount", "Actual weight")):
             total[c] = float(t[c].sum())
@@ -1225,7 +1231,7 @@ def _results():
         _show(_point(front, sp, x))
     p = _point(front, sp, sel["x"])
     where = ("on the capital market line, from r_f (no risk) through the max-Sharpe "
-             "portfolio to the highest estimated return of the titles (borrowing at r_f)"
+             "portfolio to the highest estimated return of the assets (borrowing at r_f)"
              if on_cml else "on the efficient frontier")
     if len(front.ok_points) > 1:
         (r0, r1), (v0, v1) = sp["ret"], sp["vol"]
@@ -1270,14 +1276,14 @@ def _results():
                         lambda: frontier_chart(front, 0, names, p, x_dom=x_dom, y_dom=y_dom))
         flat = fr.near_riskless(front.mu, front.sigma)
         if flat:
-            st.info("Almost riskless title(s): " + ", ".join(
+            st.info("Almost riskless asset(s): " + ", ".join(
                 f"**{t}** (estimated return {r:.2%}, volatility {v:.2%})" for t, r, v in flat)
-                + ". Mixing it with the risky titles moves almost along a straight line, so the "
+                + ". Mixing it with the risky assets moves almost along a straight line, so the "
                   "low end of the frontier looks like a line rather than a curve (it behaves "
                   "like a risk-free asset). Deselect it to see the frontier of the risky "
-                  "titles only.")
-        st.caption("Hover over a dot for the title. Solid line: efficient branch of the "
-                   "long-only frontier of the titles (minimum estimated volatility for each "
+                  "assets only.")
+        st.caption("Hover over a dot for the asset. Solid line: efficient branch of the "
+                   "long-only frontier of the assets (minimum estimated volatility for each "
                    "estimated return from the global minimum-variance portfolio up; r_f plays "
                    "no part in it). Dashed line: capital market line from r_f through the "
                    "max-Sharpe portfolio; the selected portfolio moves along it.")
@@ -1320,7 +1326,7 @@ def _results():
         elif kind == "ms":
             what = ("Optimal portfolio: the maximum Sharpe ratio for r_f = "
                     f"{rf:.2%} (where the capital market line touches the frontier), "
-                    "fully invested in the titles.")
+                    "fully invested in the assets.")
         elif a < 1:
             what = (f"On the capital market line: {a:.2%} in the max-Sharpe portfolio and "
                     f"{1 - a:.2%} lent at r_f = {rf:.2%}.")
@@ -1354,7 +1360,7 @@ def _results():
     st.download_button("⬇️ Download this table (CSV)", tab.to_csv(index=False).encode("utf-8"),
                        file_name="selected_portfolio.csv", mime="text/csv",
                        key="mk_dl_selected")
-    notes = ["Titles with zero weight are not listed. Weights rounded to 0.01% for display "
+    notes = ["Assets with zero weight are not listed. Weights rounded to 0.01% for display "
              "only; return, volatility, Sharpe ratio and the chart use the full-precision "
              "weights."]
     ep = res.get("prices")
@@ -1370,7 +1376,7 @@ def _results():
         notes.append("No end-date price for " + "; ".join(f"{t} ({r})"
                                                          for t, r in ep.missing.items()) + ".")
     if on_cml:
-        notes.append("Every portfolio on the capital market line holds the titles in the same "
+        notes.append("Every portfolio on the capital market line holds the assets in the same "
                      "proportions as the max-Sharpe portfolio, so its Sharpe ratio is the same.")
     if getattr(p, "unique", None) is False:
         notes.append("Other weights give the same variance (see Data and method): these "
@@ -1534,11 +1540,11 @@ def analytics_block(res: dict, p, names: dict, prefix="mk"):
         else:
             top = rc.iloc[0]
             metric_row([
-                ("Effective number of titles", f"{pa.effective_titles(risky):.1f}",
+                ("Effective number of assets", f"{pa.effective_titles(risky):.1f}",
                  "1 / Σw², with the risky weights rescaled to sum to 1: "
-                 f"{len(risky)} would mean equal weights, 1 a single title."),
+                 f"{len(risky)} would mean equal weights, 1 a single asset."),
                 ("Diversification ratio", f"{pa.diversification_ratio(w, sigma):.2f}",
-                 "Σ|wᵢ|σᵢ / σp: the weighted volatility of the titles over the portfolio "
+                 "Σ|wᵢ|σᵢ / σp: the weighted volatility of the assets over the portfolio "
                  "volatility. 1 = no benefit from the correlations; 1.5 = the correlations "
                  "remove a third of the stand-alone risk."),
                 ("Largest share of risk", f"{top['Share of risk']:.1%}",
@@ -1548,10 +1554,10 @@ def analytics_block(res: dict, p, names: dict, prefix="mk"):
                             lambda: risk_split_chart(rc, names))
             st.caption("Share of risk = wᵢ(Σw)ᵢ / σp², the Euler split of the estimated "
                        "volatility: the shares add up to exactly 100% (cash adds none). A "
-                       "red bar longer than the blue one: the title brings more risk than "
+                       "red bar longer than the blue one: the asset brings more risk than "
                        "capital; a negative share: it hedges the rest of the portfolio.")
         if len(sigma) > HEATMAP_MAX:
-            st.caption(f"Correlation map not drawn for more than {HEATMAP_MAX} titles "
+            st.caption(f"Correlation map not drawn for more than {HEATMAP_MAX} assets "
                        "(unreadable cells).")
         elif len(sigma) >= 2:
             st.markdown("**Correlations of the covariance used**")
@@ -1582,7 +1588,7 @@ def analytics_block(res: dict, p, names: dict, prefix="mk"):
         st.caption(f"Growth of 1 invested on {track.start.date()}, weights held constant "
                    "(rebalanced daily, no transaction costs), Adjusted Close in "
                    f"{panel.base}. **In-sample**: the weights were chosen knowing these very "
-                   "returns, so the selected portfolio is flattered here; 1/n (each title "
+                   "returns, so the selected portfolio is flattered here; 1/n (each asset "
                    "at the same weight) needs no estimate and is the honest yardstick. For "
                    "a test on data the estimation never saw, use the out-of-sample check "
                    "under VaR and CVaR.")
@@ -1671,7 +1677,7 @@ def _method(res: dict):
         req0, req1 = panel.requested
         st.markdown(f"**Period.** Requested {req0.date()} → {req1.date()}. Effective: prices "
                     f"{panel.prices.index[0].date()} → {panel.prices.index[-1].date()} "
-                    f"({len(panel.prices):,} dates common to all {len(panel.titles)} titles), "
+                    f"({len(panel.prices):,} dates common to all {len(panel.titles)} assets), "
                     f"giving **T = {panel.T:,} daily returns** "
                     f"({R.index[0].date()} → {R.index[-1].date()}).")
         for n in panel.notes:
@@ -1691,7 +1697,7 @@ def _method(res: dict):
                     "r_f = ((1 + r_eff)^(1/252) − 1) × 252.")
         vol = np.sqrt(np.diag(front.sigma.to_numpy(float)))
         per = pd.DataFrame({
-            "Title": panel.titles, "Name": [names.get(t, t) for t in panel.titles],
+            "Asset": panel.titles, "Name": [names.get(t, t) for t in panel.titles],
             "Currency": [panel.fx.loc[t, "Currency"] for t in panel.titles],
             "FX rate": [panel.fx.loc[t, "FX rate"] or "—" for t in panel.titles],
             "Estimated annual return": front.mu.to_numpy(float),
@@ -1704,7 +1710,7 @@ def _method(res: dict):
             diag["historical_expected_return"] = res["historical_mu"]
             diag["optimization_expected_return"] = front.mu
             show_df(diag, width="stretch", column_config={c: pct_col() for c in ("premium", "beta_shrinkage", "expected_return", "historical_expected_return", "optimization_expected_return")})
-        st.write("**Estimated return and volatility per title**")
+        st.write("**Estimated return and volatility per asset**")
         show_df(per, hide_index=True, width="stretch", column_config={
             **{c: pct_col() for c in ("Estimated annual return",
                                       "Estimated annual volatility")},
@@ -1719,9 +1725,9 @@ def _method(res: dict):
         if res.get("covariance_shrinkage") is not None:
             st.caption(f"Ledoit–Wolf estimated shrinkage intensity: {res['covariance_shrinkage']:.2%}")
         if est is not None and est.betas:
-            betas = pd.DataFrame({"Title": list(est.betas), "Index": [est.index_map[t] for t in est.betas],
+            betas = pd.DataFrame({"Asset": list(est.betas), "Index": [est.index_map[t] for t in est.betas],
                                   "Beta": list(est.betas.values())})
-            st.caption("Index model betas (slope of each title's returns on its index, same "
+            st.caption("Index model betas (slope of each asset's returns on its index, same "
                        "returns as Σ):")
             show_df(betas, hide_index=True, width="stretch",
                     column_config={"Beta": st.column_config.NumberColumn(format="%.3f")})
@@ -1757,7 +1763,7 @@ def render():
                "and in the README tab.")
     titles = cached_titles()
     if len(titles) < 2 and not st.session_state.get("mk_missing"):
-        st.info("At least two titles are needed in the cache: download them in the "
+        st.info("At least two assets are needed in the cache: download them in the "
                 "*Catalog* tab first.")
         return
     _apply_pending_load(titles)

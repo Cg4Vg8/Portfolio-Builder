@@ -6,7 +6,7 @@ available in Markowitz and Black–Litterman (Σ of the prior and of the
 posterior); adjusted beta only in Markowitz. Code: covariance.py. None changes the common
 adjusted-return panel or the constraints. Every estimator works on the returns
 chosen by *Covariance returns* (daily ×252 or weekly ×52, see frontier.py
-§2b: Automatic = weekly when the titles close at different times).
+§2b: Automatic = weekly when the assets close at different times).
 
 ## Ledoit–Wolf covariance (scaled identity)
 
@@ -43,25 +43,25 @@ covariance as the CAPM result, isolating the expected-return estimator.
 
 Sharpe's single-index model as in Benninga & Mofkadi, *Financial Modeling*
 (5th ed., MIT Press 2022), §12.5: r_i = α_i + β_i r_m + ε_i with residuals
-uncorrelated across titles, so
+uncorrelated across assets, so
 
     σ_ij = β_i β_j σ_m²   (i ≠ j),     σ_ii = s_i²  (the sample variance),
 
-with β_i the OLS slope of the title on the index (the book's SIM_VarCov).
+with β_i the OLS slope of the asset on the index (the book's SIM_VarCov).
 
-* Global: every title on one index, MSCI ACWI (ACWI by default, USD).
-* Local: each title on the index of its own market — the benchmark of its
+* Global: every asset on one index, MSCI ACWI (ACWI by default, USD).
+* Local: each asset on the index of its own market — the benchmark of its
   index group, resolved exactly as the local CAPM does (S&P 500 proxy for the
-  S&P 100, DAX, FTSE MIB, FTSE 100, or your groups' benchmarks). A title
+  S&P 100, DAX, FTSE MIB, FTSE 100, or your groups' benchmarks). An asset
   outside every group, or whose groups disagree, uses the global index (a
   note says so). Off the diagonal σ_ij = β_i β_j cov(r_m(i), r_m(j)): two
-  titles of different markets covary through their indices (a multi-index
+  assets of different markets covary through their indices (a multi-index
   model; within one market it is the single-index model).
 
 The matrix is B C Bᵀ plus the residual variances s_i² − β_i² var(r_m(i)) ≥ 0,
 hence positive semidefinite. Index prices come from the cache (the default
 indices ship with the app), are converted to the analysis currency, and are
-paired with the titles on the same dates (a date without an index price is
+paired with the assets on the same dates (a date without an index price is
 dropped; fewer than 90% of the dates: refused). The return frequency follows
 *Covariance returns* (Automatic also looks at where the indices close).
 
