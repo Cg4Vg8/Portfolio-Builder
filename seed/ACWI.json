@@ -2,13 +2,13 @@
  "currency": "USD",
  "exchange": "NGM",
  "schema": 3,
- "last_checked": "2026-12-13 16:19:53",
+ "last_checked": "2026-12-15 12:47:22",
  "last_full_download": "2026-11-29 14:19:29",
  "full_download_reason": "new ticker",
- "rows": 4708,
+ "rows": 4709,
  "from": "2008-03-28",
- "to": "2026-12-11",
- "last_close": 146.69000244140625,
+ "to": "2026-12-14",
+ "last_close": 144.99000549316406,
  "columns": [
   "Open",
   "High",
@@ -32,13 +32,13 @@
   "date": "2026-12-13",
   "source": "Yahoo Finance total assets"
  },
- "digest": "342748ccdfa9e452",
- "saved": "2026-12-13T15:19:53.914877Z",
+ "digest": "bffa12a4068db0c2",
+ "saved": "2026-12-15T12:47:22.212209Z",
  "market_cap": {
-  "value": 32596559872.0,
+  "value": 32218796893.04219,
   "currency": "USD",
-  "date": "2026-12-11",
-  "basis": "Fund size 2026-12-13 (Yahoo Finance total assets)",
+  "date": "2026-12-14",
+  "basis": "Fund size 2026-12-13 (Yahoo Finance total assets) \u00d7 Close 2026-12-14 / Close 2026-12-11, flows ignored",
   "v": 2
  }
 }
