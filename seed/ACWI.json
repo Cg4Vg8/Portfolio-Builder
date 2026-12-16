@@ -1,23 +1,6 @@
 {
  "currency": "USD",
  "exchange": "NGM",
- "schema": 3,
- "last_checked": "2026-12-16 07:43:24",
- "last_full_download": "2026-11-29 14:19:29",
- "full_download_reason": "new ticker",
- "rows": 4709,
- "from": "2008-03-28",
- "to": "2026-12-14",
- "last_close": 144.99000549316406,
- "columns": [
-  "Open",
-  "High",
-  "Low",
-  "Close",
-  "Adj Close",
-  "Volume",
-  "Dividends"
- ],
  "info": {
   "name": "iShares MSCI ACWI ETF",
   "type": "ETF",
@@ -32,17 +15,30 @@
   "date": "2026-12-13",
   "source": "Yahoo Finance total assets"
  },
- "digest": "bffa12a4068db0c2",
- "saved": "2026-12-15T12:47:22.212209Z",
+ "schema": 3,
+ "last_checked": "2026-12-16 23:06:57",
+ "last_full_download": "2026-12-16 23:06:57",
+ "full_download_reason": "split/dividend adjustment",
+ "rows": 4711,
+ "from": "2008-03-28",
+ "to": "2026-12-16",
+ "last_close": 143.66000366210938,
+ "columns": [
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Dividends"
+ ],
+ "digest": "193d065ca22514dd",
+ "saved": "2026-12-16T23:06:57.517814Z",
  "market_cap": {
-  "value": 32218796893.04219,
+  "value": 31923251977.953922,
   "currency": "USD",
-  "date": "2026-12-14",
-  "basis": "Fund size 2026-12-13 (Yahoo Finance total assets) \u00d7 Close 2026-12-14 / Close 2026-12-11, flows ignored",
+  "date": "2026-12-16",
+  "basis": "Fund size 2026-12-13 (Yahoo Finance total assets) \u00d7 Close 2026-12-16 / Close 2026-12-11, flows ignored",
   "v": 2
- },
- "empty_check": {
-  "session": "2026-12-15",
-  "at": "2026-12-16 07:43:24.217880+00:00"
  }
 }
