@@ -2,7 +2,7 @@
  "currency": "USD",
  "exchange": "NGM",
  "schema": 3,
- "last_checked": "2026-12-15 12:47:22",
+ "last_checked": "2026-12-16 07:43:24",
  "last_full_download": "2026-11-29 14:19:29",
  "full_download_reason": "new ticker",
  "rows": 4709,
@@ -40,5 +40,9 @@
   "date": "2026-12-14",
   "basis": "Fund size 2026-12-13 (Yahoo Finance total assets) \u00d7 Close 2026-12-14 / Close 2026-12-11, flows ignored",
   "v": 2
+ },
+ "empty_check": {
+  "session": "2026-12-15",
+  "at": "2026-12-16 07:43:24.217880+00:00"
  }
 }
