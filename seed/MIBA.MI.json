@@ -7,13 +7,13 @@
   "country": "Italy"
  },
  "schema": 3,
- "last_checked": "2026-12-17 20:38:01",
+ "last_checked": "2026-12-18 20:36:32",
  "last_full_download": "2026-12-07 21:22:40",
  "full_download_reason": "new ticker",
- "rows": 1445,
+ "rows": 1446,
  "from": "2021-04-19",
- "to": "2026-12-17",
- "last_close": 25.59000015258789,
+ "to": "2026-12-18",
+ "last_close": 25.8700008392334,
  "columns": [
   "Open",
   "High",
@@ -23,13 +23,13 @@
   "Volume",
   "Dividends"
  ],
- "digest": "b5e6f73effa941af",
- "saved": "2026-12-17T20:38:01.140762Z",
+ "digest": "f40bbb2c3588793d",
+ "saved": "2026-12-18T20:36:32.603254Z",
  "market_cap": {
-  "value": 744534379.8980086,
+  "value": 752680926.8444551,
   "currency": "EUR",
-  "date": "2026-12-17",
-  "basis": "Fund size 2026-12-12 (Yahoo Finance total assets) \u00d7 Close 2026-12-17 / Close 2026-12-11, flows ignored",
+  "date": "2026-12-18",
+  "basis": "Fund size 2026-12-12 (Yahoo Finance total assets) \u00d7 Close 2026-12-18 / Close 2026-12-11, flows ignored",
   "v": 2
  }
 }

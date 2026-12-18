@@ -6,13 +6,13 @@
   "exchange": "Bank of England"
  },
  "schema": 3,
- "last_checked": "2026-12-17 20:38:01",
+ "last_checked": "2026-12-18 20:36:33",
  "last_full_download": "2026-12-05 00:13:57",
  "full_download_reason": "new ticker",
- "rows": 7569,
+ "rows": 7570,
  "from": "1997-01-02",
- "to": "2026-12-14",
- "last_close": 3.9862,
+ "to": "2026-12-15",
+ "last_close": 3.9852,
  "columns": [
   "Open",
   "High",
@@ -22,7 +22,7 @@
   "Volume",
   "Dividends"
  ],
- "digest": "8dcd3e83a0874a24",
- "saved": "2026-12-17T20:38:01.530621Z",
+ "digest": "f7f349a598f7624b",
+ "saved": "2026-12-18T20:36:33.275524Z",
  "market_cap": null
 }
