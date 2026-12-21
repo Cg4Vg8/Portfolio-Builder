@@ -14,13 +14,13 @@
   "source": "Yahoo Finance total assets"
  },
  "schema": 3,
- "last_checked": "2026-12-18 20:36:32",
+ "last_checked": "2026-12-21 23:05:31",
  "last_full_download": "2026-12-13 16:19:56",
  "full_download_reason": "new ticker",
- "rows": 4107,
+ "rows": 4108,
  "from": "2010-09-16",
- "to": "2026-12-18",
- "last_close": 22165.0,
+ "to": "2026-12-21",
+ "last_close": 22300.0,
  "columns": [
   "Open",
   "High",
@@ -30,13 +30,13 @@
   "Volume",
   "Dividends"
  ],
- "digest": "1e8293c6ce4fa792",
- "saved": "2026-12-18T20:36:32.568041Z",
+ "digest": "77ee77a8105f9b6e",
+ "saved": "2026-12-21T23:05:31.647786Z",
  "market_cap": {
-  "value": 3382869797.985252,
+  "value": 3403473787.280447,
   "currency": "GBP",
-  "date": "2026-12-18",
-  "basis": "Fund size 2026-12-13 (Yahoo Finance total assets) \u00d7 Close 2026-12-18 / Close 2026-12-11, flows ignored",
+  "date": "2026-12-21",
+  "basis": "Fund size 2026-12-13 (Yahoo Finance total assets) \u00d7 Close 2026-12-21 / Close 2026-12-11, flows ignored",
   "v": 2
  }
 }

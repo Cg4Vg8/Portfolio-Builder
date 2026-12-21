@@ -6,13 +6,13 @@
   "exchange": "ECB"
  },
  "schema": 3,
- "last_checked": "2026-12-18 20:36:34",
+ "last_checked": "2026-12-21 23:05:40",
  "last_full_download": "2026-12-03 17:33:39",
  "full_download_reason": "new ticker",
- "rows": 1849,
+ "rows": 1850,
  "from": "2019-10-01",
- "to": "2026-12-17",
- "last_close": 2.443,
+ "to": "2026-12-18",
+ "last_close": 2.447,
  "columns": [
   "Open",
   "High",
@@ -22,7 +22,7 @@
   "Volume",
   "Dividends"
  ],
- "digest": "a55bfc21daa0022e",
- "saved": "2026-12-18T20:36:34.862898Z",
+ "digest": "994e1630de62c22b",
+ "saved": "2026-12-21T23:05:40.441166Z",
  "market_cap": null
 }
