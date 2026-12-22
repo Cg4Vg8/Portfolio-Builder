@@ -6,7 +6,8 @@ available in Markowitz and Black–Litterman (Σ of the prior and of the
 posterior); adjusted beta only in Markowitz. Code: covariance.py. None changes the common
 adjusted-return panel or the constraints. Every estimator works on the returns
 chosen by *Covariance returns* (daily ×252 or weekly ×52, see frontier.py
-§2b: Automatic = weekly when the assets close at different times).
+§2b: Automatic = weekly when the assets close at different times). Weekly returns
+use completed weeks only: the current one counts once Friday has a price or is over.
 
 ## Ledoit–Wolf covariance (scaled identity)
 

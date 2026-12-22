@@ -46,7 +46,8 @@ CAPM=10.2%, hybrid=12.1%. Alpha endpoints recover the corresponding estimates.
   weekly (default) or monthly paired returns; match adjusted price endpoints first,
   after causal FX conversion to the analysis currency. Weekly/monthly use the
   last jointly available price in completed weeks or months and skip gaps in
-  the period sequence. Daily gaps can span multiple trading sessions.
+  the period sequence. The week or month in progress is left out until its last
+  day has a price or is over. Daily gaps can span multiple trading sessions.
   Effective sample dates and observation count are shown.
   Minimum matched observations: 60 daily, 26 weekly, 12 monthly. No future
   prices or filled-forward asset prices. Missing data, invalid prices and

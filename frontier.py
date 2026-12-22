@@ -446,12 +446,25 @@ def closing_region(ticker: str) -> str:
     return REGION_OF_SUFFIX.get(suffix, f".{suffix}")
 
 
+def last_full_day(now=None) -> pd.Timestamp:
+    """The latest calendar day that is over on every exchange: the UTC day
+    before `now` (New York, the last market to close, ends by 21:00 UTC)."""
+    now = pd.Timestamp.now(tz="UTC") if now is None else pd.Timestamp(now)
+    return now.tz_localize(None).normalize() - pd.Timedelta(days=1)
+
+
 def complete_period_prices(prices: pd.Series | pd.DataFrame, rule: str, end=None):
-    """Last available price in each period that has ended by the cutoff."""
+    """Last available price in each period that has ended by the cutoff `end`
+    (default: the last price). The period in progress is left out: with today,
+    a Friday, as the end date, Thursday's price does not complete the week. Its
+    last day counts once it has a price (only closed sessions are stored) or is
+    over (then it was a holiday)."""
     p = prices.sort_index()
     if p.empty:
         return p
-    cutoff = pd.Timestamp(end).normalize() if end is not None else p.index[-1].normalize()
+    cutoff = p.index[-1].normalize()
+    if end is not None:
+        cutoff = min(pd.Timestamp(end).normalize(), max(cutoff, last_full_day()))
     periods = p.index.to_period(rule)
     p = p.loc[periods.end_time.normalize() <= cutoff]
     return p.groupby(p.index.to_period(rule)).tail(1)

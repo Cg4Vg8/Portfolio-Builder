@@ -74,6 +74,52 @@ def test_incomplete_week_is_excluded_at_the_cutoff():
     assert complete.iloc[-1, 0] == pytest.approx(200 / 121 - 1)
 
 
+_last_full_day = fr.last_full_day
+
+
+def _clock(monkeypatch, now):
+    monkeypatch.setattr(fr, "last_full_day", lambda: _last_full_day(now))
+
+
+@pytest.mark.parametrize("now,last_price,counted", [
+    ("2024-01-26 12:30", "2024-01-25", False),       # Friday, session still open
+    ("2024-01-26 21:30", "2024-01-26", True),        # Friday's close is stored
+    ("2024-01-27 08:00", "2024-01-25", True),        # Friday is over without a price: a holiday
+])
+def test_week_in_progress_is_not_complete_today(monkeypatch, now, last_price, counted):
+    _clock(monkeypatch, now)
+    dates = pd.to_datetime(["2024-01-05", "2024-01-12", "2024-01-19", last_price])
+    prices = pd.DataFrame({"A": [100., 110., 121., 200.]}, index=dates)
+    today = pd.Timestamp(now).normalize()
+    assert list(fr.period_returns(prices, end=today).index) == list(dates[1:4 if counted else 3])
+    # a price after the end date never extends the sample
+    assert list(fr.period_returns(prices, end="2024-01-20").index) == list(dates[1:3])
+
+
+def test_month_in_progress_is_not_in_the_monthly_beta(monkeypatch):
+    dates = pd.to_datetime(["2024-01-31", "2024-02-29", "2024-03-28", "2024-04-29"])
+    prices = pd.DataFrame({"A": [100., 110., 121., 200.]}, index=dates)
+    _clock(monkeypatch, "2024-04-30 12:30")                          # the last day of April
+    assert len(capm._returns_with_starts(prices, "Monthly", "2024-04-30")[0]) == 2
+    _clock(monkeypatch, "2024-05-01 08:00")
+    assert len(capm._returns_with_starts(prices, "Monthly", "2024-05-01")[0]) == 3
+
+
+def test_estimates_do_not_change_while_a_friday_session_is_open(monkeypatch):
+    p = _panel(["AAPL", "MSFT", "ENI.MI"])
+    thursday = p.prices.index[p.prices.index.weekday == 3][-1]
+    p.prices, p.R = p.prices.loc[:thursday], p.R.loc[:thursday]
+    friday = thursday + pd.Timedelta(days=1)
+    p.requested = (p.prices.index[0], thursday)
+    before = fr.estimate_panel(p)
+    p.requested = (p.prices.index[0], friday)
+    _clock(monkeypatch, friday + pd.Timedelta(hours=12))
+    assert before.frequency == "Weekly"
+    pd.testing.assert_frame_equal(fr.estimate_panel(p).sigma, before.sigma)
+    _clock(monkeypatch, friday + pd.Timedelta(hours=36))             # Saturday: the week is over
+    assert fr.estimate_panel(p).observations == before.observations + 1
+
+
 def test_incomplete_month_is_excluded_from_capm_beta():
     dates = pd.to_datetime(["2024-01-31", "2024-02-29", "2024-03-28", "2024-04-15"])
     prices = pd.DataFrame({"A": [100., 110., 121., 200.]}, index=dates)

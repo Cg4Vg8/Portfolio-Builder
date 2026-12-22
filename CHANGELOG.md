@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-22 — The week in progress is not a complete week
+
+- Weekly covariances and weekly or monthly CAPM betas ending *today* counted the
+  current week (month) as complete from the morning of its last day, with the
+  price of the day before: on a Friday before the close, a four-day return
+  entered Σ and β as a full week, and the estimates changed again after the close.
+  A period now counts once its last day has a price, or is over (a holiday).
+  Analyses that end on a past date do not change.
+- This is why two Ledoit–Wolf tests failed on GitHub on Friday 18 December and
+  passed on the other days. They now use the end date of the analysis, and new
+  tests fix the clock on a Friday, on a holiday and on the last day of a month.
+
 ## 2026-12-14 (e) — Clearer wording and a README for reviewers
 
 - The interface says **asset(s)** instead of *title(s)* everywhere (tables,
