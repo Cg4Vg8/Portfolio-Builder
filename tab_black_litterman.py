@@ -666,7 +666,7 @@ def render():
             st.download_button('Export expected returns CSV',ret.to_csv(index=False),'bl_returns.csv',key='dl_bl_returns')
     with st.expander("Efficient frontier", key="bl_chart_open", on_change="rerun") as section:
         if section.open:
-            st.altair_chart(mk.frontier_chart(front,0,names),width='stretch',theme=None)
+            st.altair_chart(mk.frontier_chart(front,0,names,p),width='stretch',theme=None)
 
     cap=st.number_input(f'Capital ({base})',min_value=1.,value=10000.,key='bl_capital')
     table,alloc,note=mk.weights_table(p,names,cap,fr.end_prices(selected,panel.prices.index[-1],base),base=base)

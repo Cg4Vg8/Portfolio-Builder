@@ -7,6 +7,12 @@
   requested nor marked *Stale*. From 24 December to 4 January, 24 checks out of
   36 of a Milan or Frankfurt history asked for a session that did not exist, and
   16 showed it as stale; now none. From 2027 Milan trades on 24 and 31 December.
+- A new calculation could show the correlation map (or the selected point) of the
+  previous one: what the page remembers was tied to the memory address of the
+  result, which Python gives again (once in 24 recalculations in a test). Every
+  result now carries its own tag.
+- Black-Litterman: the frontier chart wrote *(selected)* next to the minimum
+  variance portfolio whatever the objective; it now marks the chosen portfolio.
 
 ## 2026-12-22 — The week in progress is not a complete week
 

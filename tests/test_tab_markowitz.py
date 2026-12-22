@@ -698,6 +698,25 @@ def test_index_model_missing_benchmark_explained(app):
     assert any("ACWI" in m.value for m in app.markdown)
 
 
+def test_a_new_result_shows_nothing_remembered_of_the_previous_one(app, monkeypatch):
+    """The remembered charts and points were tied to id() of the result, an address
+    Python gives again once the old result is gone: now and then a calculation
+    showed the correlation map of the previous universe."""
+    import pyarrow as pa
+
+    import tab_markowitz as mk
+    monkeypatch.setattr(mk, "id", lambda result: 1, raising=False)        # the address given again
+    load(app, "AAPL, MSFT, ENI.MI, UNI.MI, USDEUR=X")
+    app.session_state["mk_analytics_open"] = True
+    for titles in (("AAPL", "MSFT", "ENI.MI"), ("AAPL", "MSFT", "UNI.MI")):
+        calculate(choose(app, titles))
+        heat = next(c.proto for c in app.get("vega_lite_chart") if '"rho"' in c.proto.spec)
+        cells = pa.ipc.open_stream(bytes(heat.datasets[0].data.data)).read_pandas()
+        assert set(cells["row"]) == set(cells["col"]) == set(titles)
+        assert selected(app).alpha == 1.0                       # its own optimum
+        check_point(app, selected(app))
+
+
 def test_eligibility_reused_until_inputs_or_stored_data_change(yahoo, monkeypatch):
     from unittest.mock import Mock
 

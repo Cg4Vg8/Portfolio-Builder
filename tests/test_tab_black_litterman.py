@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from conftest import open_tab
 from streamlit.testing.v1 import AppTest
-from test_tab_markowitz import APP, load
+from test_tab_markowitz import APP, chart_markers, load
 
 import saved_portfolios
 import backup
@@ -76,6 +76,22 @@ def test_prior_portfolio_and_save(bl_app):
     at.button(key="btn_bl_save").click().run()
     assert at.error and len([s for s in saved_portfolios.list_allocations()
                              if saved_portfolios.summary(s)["name"] == "BL one"]) == 1
+
+
+def test_the_frontier_chart_marks_the_portfolio_of_the_objective(bl_app):
+    """It always wrote "(selected)" next to the minimum-variance portfolio."""
+    at = _prior(bl_app)
+    at.button(key="btn_bl_calc").click().run()
+    at.session_state["bl_chart_open"] = True
+    for objective, marked in (("Maximum Sharpe Ratio", "Max Sharpe (optimal) (selected)"),
+                              ("Global Minimum Variance", "Global minimum variance (selected)"),
+                              ("Capital Market Line", "Max Sharpe (optimal) (selected)")):
+        at.selectbox(key="bl_objective").set_value(objective).run()
+        assert not at.exception, at.exception
+        assert [m for m in chart_markers(at) if "elected" in m] == [marked], objective
+    alpha = next(n for n in at.number_input if n.key.startswith("bl_alpha_"))
+    alpha.set_value(50.0).run()                                         # half lent at r_f
+    assert [m for m in chart_markers(at) if "elected" in m] == ["Selected portfolio"]
 
 
 def test_saved_result_reopens_with_its_settings(bl_app):

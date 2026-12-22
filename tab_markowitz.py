@@ -778,7 +778,6 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
             "estimates": est,
             "capm_comparison": comparison, "capm_comparison_error": comparison_error,
             "sig": sig, "panel": panel, "frontier": front, "rf": rf, "rf_txt": rf_txt,
-            "tag": __import__("uuid").uuid4().hex[:12],
             "names": {t: label(t) for t in panel.titles}, "prices": prices,
             "inputs": {**(capm_settings or {}), "mk_assets": list(tickers), "mk_start": str(start),
                        "mk_end": str(end), "mk_base": base,
@@ -1145,7 +1144,7 @@ def _point(front: fr.Frontier, sp: dict, x: float):
     if sp["cml"]:
         return fr.cml_point(front, x)
     memo = st.session_state.setdefault("_mk_pt_memo", {})
-    key = (id(front), round(float(x), 15))
+    key = (front.tag, round(float(x), 15))
     if key not in memo:
         memo.clear()
         memo[key] = fr.frontier_point(front, x)
@@ -1181,7 +1180,7 @@ def _on_target(key: str):
     sp = _space(front)
     field = "ret" if key.startswith("mk_ret") else "vol"
     x = _x_from(front, sp, field, st.session_state[key])
-    st.session_state["mk_sel"] = {"tag": id(front), "x": x}
+    st.session_state["mk_sel"] = {"tag": front.tag, "x": x}
     _show(_point(front, sp, x))
 
 
@@ -1190,7 +1189,7 @@ def _to_optimal():
     if res is not None:
         front = res["frontier"]
         sp = _space(front)
-        st.session_state["mk_sel"] = {"tag": id(front), "x": sp["x0"]}
+        st.session_state["mk_sel"] = {"tag": front.tag, "x": sp["x0"]}
         _show(_point(front, sp, sp["x0"]))
 
 
@@ -1219,14 +1218,14 @@ def _results():
     chart_area = st.container()
     sel = st.session_state.get("mk_sel")
     pick = st.session_state.pop("_mk_pick", None)      # a loaded portfolio: its point again
-    if sel is None or sel["tag"] != id(front) or pick:
+    if sel is None or sel["tag"] != front.tag or pick:
         x = sp["x0"]
         if pick:
             if on_cml and pick.get("alpha") is not None:
                 x = min(max(float(pick["alpha"]), 0.0), fr.cml_bounds(front)[0])
             elif pick.get("ret") is not None:
                 x = _x_from(front, sp, "ret", float(pick["ret"]) * 100)
-        sel = {"tag": id(front), "x": x}
+        sel = {"tag": front.tag, "x": x}
         st.session_state["mk_sel"] = sel
         _show(_point(front, sp, x))
     p = _point(front, sp, sel["x"])
@@ -1259,19 +1258,17 @@ def _results():
     kind = _kind(front, sp, p)
     with chart_area:
         (x0, x1), (y0, y1) = chart_extent(front, names)
-        # new result: zoom back to the full chart (a fresh key; id() could be reused)
-        tag = st.session_state.get("mk_frontier", {}).get("tag", id(front))
-        z1, z2 = st.columns(2)
+        z1, z2 = st.columns(2)             # a new result (tag): zoom back to the full chart
         zx = z1.slider("Zoom: estimated annual volatility (%)", 0.0, round(x1 * 100, 1),
-                       (0.0, round(x1 * 100, 1)), step=0.1, key=f"mk_zoom_x_{tag}",
+                       (0.0, round(x1 * 100, 1)), step=0.1, key=f"mk_zoom_x_{front.tag}",
                        help="Range of the x axis; drag both ends to zoom in. Volatility "
                             "never goes below 0.")
         zy = z2.slider("Zoom: estimated annual return (%)", round(y0 * 100, 1),
                        round(y1 * 100, 1), (round(y0 * 100, 1), round(y1 * 100, 1)),
-                       step=0.1, key=f"mk_zoom_y_{tag}", help="Range of the y axis.")
+                       step=0.1, key=f"mk_zoom_y_{front.tag}", help="Range of the y axis.")
         from charts import show_remembered
         x_dom, y_dom = (zx[0] / 100, zx[1] / 100), (zy[0] / 100, zy[1] / 100)
-        show_remembered("mk_frontier", (tag, id(front), _chart_point(p),
+        show_remembered("mk_frontier", (front.tag, _chart_point(p),
                                         tuple(sorted(names.items())), x_dom, y_dom),
                         lambda: frontier_chart(front, 0, names, p, x_dom=x_dom, y_dom=y_dom))
         flat = fr.near_riskless(front.mu, front.sigma)
@@ -1530,7 +1527,7 @@ def analytics_block(res: dict, p, names: dict, prefix="mk"):
     panel, front = res["panel"], res["frontier"]
     sigma = front.sigma
     w = p.weights.reindex(sigma.index).fillna(0.0)
-    key = (prefix, id(front), tuple(np.round(w.to_numpy(float), 12)),
+    key = (front.tag, tuple(np.round(w.to_numpy(float), 12)),
            round(float(getattr(p, "cash", 0.0) or 0.0), 12))
     with exp:
         rc = pa.risk_contributions(w, sigma)
@@ -1561,7 +1558,7 @@ def analytics_block(res: dict, p, names: dict, prefix="mk"):
                        "(unreadable cells).")
         elif len(sigma) >= 2:
             st.markdown("**Correlations of the covariance used**")
-            show_remembered(f"{prefix}_corr", (prefix, id(front)),
+            show_remembered(f"{prefix}_corr", (front.tag, tuple(names.items())),
                             lambda: correlation_heatmap(pa.implied_correlation(sigma), names))
             st.caption("ρᵢⱼ = Σᵢⱼ / (σᵢσⱼ) of the estimated covariance the optimiser used "
                        "(after shrinkage or the index model, when chosen), not of raw daily "
