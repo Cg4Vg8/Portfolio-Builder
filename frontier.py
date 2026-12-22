@@ -686,7 +686,8 @@ class Frontier:
     limits: object = None              # constraints.Limits (None: long-only engine)
     path: object = None                # critical_line.Path: exact frontier (None: point-by-point solvers)
     # what a page remembers of this result (id() is given again to a later one)
-    tag: str = field(default_factory=lambda: uuid.uuid4().hex, compare=False, repr=False)
+    tag: str = field(default_factory=lambda: uuid.uuid4().hex, init=False, compare=False,
+                     repr=False)
 
     @property
     def gmv(self) -> Point:

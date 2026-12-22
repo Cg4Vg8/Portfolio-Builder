@@ -4,6 +4,7 @@ against the fake Yahoo of conftest.py: no network. Synthetic data.
 """
 import datetime as dt
 import json
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -73,6 +74,12 @@ def frontier_chart_data(at) -> dict:
              if "Estimated annual volatility" in c.proto.spec)
     frames = [pa.ipc.open_stream(bytes(d.data.data)).read_pandas() for d in c.proto.datasets]
     return {"spec": json.loads(c.proto.spec), "frames": frames}
+
+
+def charts_sent(at) -> list:
+    """What the browser receives of every chart: (drawing, {table: its bytes})."""
+    return [(c.proto.spec, {d.name: bytes(d.data.data) for d in c.proto.datasets})
+            for c in at.get("vega_lite_chart")]
 
 
 def chart_markers(at) -> list:
@@ -715,6 +722,30 @@ def test_a_new_result_shows_nothing_remembered_of_the_previous_one(app, monkeypa
         assert set(cells["row"]) == set(cells["col"]) == set(titles)
         assert selected(app).alpha == 1.0                       # its own optimum
         check_point(app, selected(app))
+
+
+def test_another_target_sends_the_same_drawings_with_new_tables(app):
+    """Each chart is drawn once per result, the slow part. Another portfolio only
+    replaces its tables, and they must be those of a page that remembers nothing."""
+    calculate(ready(app))
+    app.session_state["mk_analytics_open"] = True
+    app.run()
+    optimum = charts_sent(app)
+    assert len(optimum) == 6                 # frontier, the 4 of the analytics, VaR
+    for drawing, tables in optimum:          # a table without its data is an empty chart
+        assert set(re.findall(r'"data": *{ *"name": *"([^"]+)"', drawing)) == set(tables)
+    front = app.session_state["mk_frontier"]["frontier"]
+    lent, most = front.tangency.vol / 2, app.number_input(key="mk_vol_num").max / 100
+    for vol in (lent, (front.tangency.vol + most) / 2):                 # then with a debt
+        typed(app, "mk_vol_num", round(vol * 100, 4))
+        moved = charts_sent(app)
+        assert [drawing for drawing, _ in moved] == [drawing for drawing, _ in optimum]
+        same = [i for i, (a, b) in enumerate(zip(moved, optimum)) if a[1] == b[1]]
+        assert len(same) == 1 and '"rho"' in moved[same[0]][0]          # the correlations
+        for chart in ("frontier", "risk_split", "corr", "track", "drawdown", "var"):
+            del app.session_state[f"_chart_spec_mk_{chart}"]
+        app.run()
+        assert charts_sent(app) == moved
 
 
 def test_eligibility_reused_until_inputs_or_stored_data_change(yahoo, monkeypatch):

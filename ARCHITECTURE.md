@@ -22,22 +22,24 @@ optimisation; they are never rewritten by later data updates.
 ```
 ohlcv_app ─┬─ (housekeeping) ────────── workspace, cache_store; backup (pending restore)
            ├─ tab_download (Catalog) ── catalog, cache_store, csv_import, frontier, fx, indices, ui
-           ├─ tab_cache ─────────────── cache_store, market_update, table_tools, analyses, watchlists,
-           │                            indices, backup, ui
+           ├─ tab_cache ─────────────── cache_store, market_update, table_tools, saved_portfolios,
+           │                            watchlists, indices, backup, ui
            ├─ tab_watchlists ────────── watchlists, catalog, cache_store, market_update, tab_markowitz, ui
-           ├─ tab_markowitz ─────────── frontier, constraints, allocation, risk, charts, analyses, catalog,
-           │                            watchlists, indices, fx, cache_store, ui
-           ├─ tab_saved ─────────────── analyses, tab_markowitz, ui
+           ├─ tab_markowitz ─────────── frontier, constraints, allocation, risk, charts, saved_portfolios,
+           │                            catalog, watchlists, indices, fx, cache_store, ui
+           ├─ tab_saved ─────────────── saved_portfolios, tab_markowitz, ui
            └─ tab_readme
 
 frontier ── constraints, allocation, fx, rates, cache_store        (quantitative engine)
 constraints ── frontier                                             (Clarabel QP + KKT)
 catalog ── cache_store, indices          watchlists ── workspace, cache_store
+table_tools ── catalog, indices
 market_update ── cache_store, indices, workspace      rates ── cache_store
 cache_store ── indices, rates, workspace              ui ── cache_store, catalog, watchlists
-analyses ── workspace, cache_store       backup ── workspace, cache_store, analyses, watchlists
+saved_portfolios ── workspace, cache_store
+backup ── workspace, cache_store, saved_portfolios, watchlists
 workspace: no project imports (the only place that resolves the user and private paths)
-fx, risk, allocation (fx), analyses, indices, table_tools, charts: no project imports
+fx, risk, allocation (fx), indices, charts, portfolio_analytics: no project imports
 ```
 
 Tabs are imported only while open (`ohlcv_app.py`); the engine (`frontier`,
@@ -412,8 +414,42 @@ small file, identical frame); `pd.to_datetime` on metadata strings →
 `pd.Timestamp`; the layer of each dataset probed ~6 times per asset →
 once per calculation (`cache_store.snapshot`).
 
+### 2026-12-22 — charts drawn once per result (before = 51d3bed)
+
+40 assets, 10 years, real cache, AppTest; before and after run alternately, four
+times, medians. "Results block": the fragment the browser reruns when the target
+moves (`tab_markowitz._results`), without the rest of the page.
+
+| Results block | Before | After |
+|---|---|---|
+| Move the target | 344 ms | 76 ms |
+| Move the target, out-of-sample check open | 406 ms | 146 ms |
+| Move the target, analytics open | 708 ms | 152 ms |
+| Change the VaR confidence | 113 ms | 74 ms |
+| First display after a calculation | 417 ms | 287 ms |
+
+In the browser, from Enter to the last change of the page (78 assets, medians of 5
+moves): frontier chart 427 → 216 ms, VaR chart 705 → 351 ms.
+
+Where the time went: Altair builds and validates a chart in tens to hundreds of
+milliseconds, and did so at every move. A chart is now a drawing on tables it knows
+by name, remembered per result (`charts.show_remembered`; the risk split is drawn
+again when the order of the assets by risk changes), plus the tables of the selected
+portfolio. Checked against the previous version on 116 charts sent by the
+server and, in a real browser, on every chart in 12 states of the page (lending,
+borrowing, zero volatility, back to the optimum, log scale, zoom, another
+universe): the same elements.
+
+First page of a new server process: 2.83 → 2.90 s (medians of 8), because it now
+loads the holiday calendars (`rates`), once. First opening of the Markowitz tab: 480
+→ 469 ms. The other pages: no difference beyond the spread between the rounds.
+
 ### Extension points
 
+- A chart that follows the selected portfolio: `*_chart` (the drawing) and `*_data`
+  (its tables) in `charts.py`, shown by `show_remembered`, whose `inputs` must
+  identify everything the drawing shows. What is remembered of a result goes under
+  `Frontier.tag`, never under `id()`: Python gives the address again.
 - A new expected-return or covariance estimator: `capm.py` / `covariance.py`
   return μ or Σ; the solver (`frontier.compute_frontier`, or
   `constraints.compute` with weight limits) only needs (μ, Σ, r_f).

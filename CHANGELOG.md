@@ -13,6 +13,12 @@
   result now carries its own tag.
 - Black-Litterman: the frontier chart wrote *(selected)* next to the minimum
   variance portfolio whatever the objective; it now marks the chosen portfolio.
+- Moving the target in the Markowitz tab: each chart is drawn once per result and
+  only its numbers are sent again. The server needs 76 ms instead of 344 (40
+  assets, 10 years), 152 instead of 708 with the analytics open; in the browser
+  (78 assets) the frontier chart follows in 0.22 s instead of 0.43. The charts are
+  the same, compared element by element. The first page after a start of the server
+  takes 2.90 s instead of 2.83: it loads the new calendars, once.
 
 ## 2026-12-22 — The week in progress is not a complete week
 

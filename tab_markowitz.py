@@ -803,10 +803,16 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
 
 # --- 2-3. frontier and selected portfolio ---------------------------------------------------------
 def chart_frames(front: fr.Frontier, k: int, names: dict, sel=None) -> tuple:
-    """(titles, efficient branch, markers, capital market line) for the chart.
-    sel: the selected portfolio on the capital market line (a CMLPoint); without
-    it, k is the index of the selected point among the computed frontier points.
-    Values are decimals; the branch is split where a point failed."""
+    """(titles, efficient branch, markers, capital market line) for the chart
+    (chart_lines, chart_marks)."""
+    titles, line, cml = chart_lines(front, names)
+    return titles, line, chart_marks(front, k, sel), cml
+
+
+def chart_lines(front: fr.Frontier, names: dict) -> tuple:
+    """(titles, efficient branch, capital market line): what does not depend on
+    the selected portfolio. Values are decimals; the branch is split where a
+    point failed."""
     vol = np.sqrt(np.diag(front.sigma.to_numpy(float)))
     titles = pd.DataFrame({"Asset": list(front.mu.index),
                            "Name": [names.get(t, t) for t in front.mu.index],
@@ -820,6 +826,21 @@ def chart_frames(front: fr.Frontier, k: int, names: dict, sel=None) -> tuple:
         rows.append({"Volatility": p.vol, "Return": p.ret, "Target": p.target,
                      "Segment": seg, "Kind": "Efficient frontier"})
     line = pd.DataFrame(rows, columns=["Volatility", "Return", "Target", "Segment", "Kind"])
+    cml = pd.DataFrame(columns=["Volatility", "Return", "Kind"])
+    bounds = fr.cml_bounds(front)                    # the single source of the line's extent
+    if bounds is not None and bounds[1] > 1e-12:
+        a_max, t_vol, t_ret = bounds
+        end = fr.cml_point(front, a_max)
+        cml = pd.DataFrame({"Volatility": [0.0, t_vol, end.vol],
+                            "Return": [front.rf, t_ret, end.ret],
+                            "Kind": "Capital market line"})
+    return titles, line, cml
+
+
+def chart_marks(front: fr.Frontier, k: int, sel=None) -> pd.DataFrame:
+    """The markers: r_f, minimum variance, max Sharpe and the selected portfolio
+    `sel`; without it, k is the index of the selected point among the computed
+    frontier points."""
     pts, ti = front.ok_points, front.tangency_index
     if sel is not None and hasattr(sel, "alpha"):    # selection on the capital market line
         kind = ("rf" if abs(sel.alpha) <= 1e-9 else
@@ -849,15 +870,7 @@ def chart_frames(front: fr.Frontier, k: int, names: dict, sel=None) -> tuple:
     if kind == "other":
         marks.append({"Label": "Selected portfolio", "Kind": SEL_KIND,
                       "Volatility": xy[0], "Return": xy[1]})
-    cml = pd.DataFrame(columns=["Volatility", "Return", "Kind"])
-    bounds = fr.cml_bounds(front)                    # the single source of the line's extent
-    if bounds is not None and bounds[1] > 1e-12:
-        a_max, t_vol, t_ret = bounds
-        end = fr.cml_point(front, a_max)
-        cml = pd.DataFrame({"Volatility": [0.0, t_vol, end.vol],
-                            "Return": [front.rf, t_ret, end.ret],
-                            "Kind": "Capital market line"})
-    return titles, line, pd.DataFrame(marks), cml
+    return pd.DataFrame(marks)
 
 
 def chart_extent(front: fr.Frontier, names: dict) -> tuple:
@@ -872,20 +885,28 @@ def chart_extent(front: fr.Frontier, names: dict) -> tuple:
     return (0.0, x_hi * 1.05), (y_lo - pad, y_hi + pad)
 
 
-def _chart_point(p) -> tuple | None:
-    """What the frontier chart shows of the selected portfolio `p`."""
-    if p is None:
-        return None
-    return (type(p).__name__, round(float(p.vol), 12), round(float(p.ret), 12),
-            round(float(getattr(p, "alpha", 0.0) or 0.0), 12))
+def show_frontier(key: str, front: fr.Frontier, names: dict, p, x_dom=None, y_dom=None):
+    """The frontier chart with the selected portfolio `p`: drawn once per result
+    and zoom, another portfolio only moves its markers."""
+    from charts import show_remembered
+    marks = chart_marks(front, 0, p)
+    # labels in the right half of the plot are written to the left of their
+    # point, so a long one ("Max Sharpe (optimal) (selected)") is never cut off
+    lo, hi = x_dom or (0.0, max(float(np.sqrt(np.diag(front.sigma.to_numpy(float))).max()), 0.01))
+    show_remembered(key, (front.tag, tuple(sorted(names.items())), x_dom, y_dom),
+                    lambda: frontier_chart(front, names, x_dom, y_dom),
+                    {"marks": marks.assign(Right=marks["Volatility"] > (lo + hi) / 2)})
 
 
-def frontier_chart(front: fr.Frontier, k: int, names: dict, sel=None, x_dom=None, y_dom=None):
-    """x_dom / y_dom: zoomed axis ranges (decimals); marks outside are clipped."""
+def frontier_chart(front: fr.Frontier, names: dict, x_dom=None, y_dom=None):
+    """The frontier, its titles and the capital market line; the markers are the
+    table "marks" (show_frontier). x_dom / y_dom: zoomed axis ranges (decimals);
+    marks outside are clipped."""
     import altair as alt
 
     from charts import _white, halo_text
-    titles, line, marks, cml = chart_frames(front, k, names, sel)
+    titles, line, cml = chart_lines(front, names)
+    marks = alt.NamedData("marks")
     color = alt.Color("Kind:N", scale=alt.Scale(domain=KINDS, range=COLORS),
                       legend=alt.Legend(title=None, orient="bottom", columns=alt.ExprRef(
                           # as many columns as the chart width holds (phones: 1-2)
@@ -917,11 +938,6 @@ def frontier_chart(front: fr.Frontier, k: int, names: dict, sel=None, x_dom=None
                 domain=list(SHAPES), range=list(SHAPES.values()))),
             tooltip=["Label:N", *tip]),
     ]
-    # labels in the right half of the plot are written to the left of their
-    # point, so a long one ("Max Sharpe (optimal) (selected)") is never cut off
-    x_hi = x_dom[1] if x_dom else max(float(titles["Volatility"].max()), 0.01)
-    x_lo = x_dom[0] if x_dom else 0.0
-    marks = marks.assign(Right=marks["Volatility"] > (x_lo + x_hi) / 2)
     label = alt.Chart(marks).encode(x=x, y=y, text="Label:N")
     under, over = halo_text(label, align=alt.ExprRef("datum.Right ? 'right' : 'left'"),
                             dx=alt.ExprRef("datum.Right ? -14 : 12"), dy=-12, fontSize=12,
@@ -1266,11 +1282,8 @@ def _results():
         zy = z2.slider("Zoom: estimated annual return (%)", round(y0 * 100, 1),
                        round(y1 * 100, 1), (round(y0 * 100, 1), round(y1 * 100, 1)),
                        step=0.1, key=f"mk_zoom_y_{front.tag}", help="Range of the y axis.")
-        from charts import show_remembered
-        x_dom, y_dom = (zx[0] / 100, zx[1] / 100), (zy[0] / 100, zy[1] / 100)
-        show_remembered("mk_frontier", (front.tag, _chart_point(p),
-                                        tuple(sorted(names.items())), x_dom, y_dom),
-                        lambda: frontier_chart(front, 0, names, p, x_dom=x_dom, y_dom=y_dom))
+        show_frontier("mk_frontier", front, names, p, x_dom=(zx[0] / 100, zx[1] / 100),
+                      y_dom=(zy[0] / 100, zy[1] / 100))
         flat = fr.near_riskless(front.mu, front.sigma)
         if flat:
             st.info("Almost riskless asset(s): " + ", ".join(
@@ -1523,12 +1536,17 @@ def analytics_block(res: dict, p, names: dict, prefix="mk"):
     if not exp.open:
         return
     import portfolio_analytics as pa
-    from charts import correlation_heatmap, risk_split_chart, show_remembered, track_chart
+    from charts import (
+        correlation_heatmap,
+        risk_split_chart,
+        risk_split_data,
+        show_remembered,
+        track_chart,
+        track_data,
+    )
     panel, front = res["panel"], res["frontier"]
     sigma = front.sigma
     w = p.weights.reindex(sigma.index).fillna(0.0)
-    key = (front.tag, tuple(np.round(w.to_numpy(float), 12)),
-           round(float(getattr(p, "cash", 0.0) or 0.0), 12))
     with exp:
         rc = pa.risk_contributions(w, sigma)
         risky = w[np.abs(w) > 1e-9]
@@ -1547,8 +1565,9 @@ def analytics_block(res: dict, p, names: dict, prefix="mk"):
                 ("Largest share of risk", f"{top['Share of risk']:.1%}",
                  f"{names.get(top['Ticker'], top['Ticker'])}: weight {top['Weight']:.1%}.")])
             st.markdown("**Where the risk comes from**")
-            show_remembered(f"{prefix}_risk_split", key + (tuple(names.items()),),
-                            lambda: risk_split_chart(rc, names))
+            held = list(rc["Ticker"])                          # the largest risk first
+            show_remembered(f"{prefix}_risk_split", tuple(held), lambda: risk_split_chart(held),
+                            risk_split_data(rc, names))
             st.caption("Share of risk = wᵢ(Σw)ᵢ / σp², the Euler split of the estimated "
                        "volatility: the shares add up to exactly 100% (cash adds none). A "
                        "red bar longer than the blue one: the asset brings more risk than "
@@ -1574,11 +1593,10 @@ def analytics_block(res: dict, p, names: dict, prefix="mk"):
         log = st.toggle("Log scale", key=f"{prefix}_track_log",
                         help="Equal distances = equal percentage changes: long samples "
                              "read better.")
-        span = (len(r), str(r.index[-1]))
-        show_remembered(f"{prefix}_track", key + (log,) + span,
-                        lambda: track_chart(track.curves, log))
-        show_remembered(f"{prefix}_drawdown", key + span,
-                        lambda: track_chart(track.curves, drawdown=True))
+        series, curves = list(track.stats["Series"]), track_data(track.curves)
+        show_remembered(f"{prefix}_track", (*series, log), lambda: track_chart(series, log), curves)
+        show_remembered(f"{prefix}_drawdown", tuple(series),
+                        lambda: track_chart(series, drawdown=True), curves)
         show_df(track.stats, hide_index=True, width="stretch", column_config={
             c: pct_col() for c in ("Total return", "Annualised return",
                                    "Annualised volatility", "Max drawdown", "Worst day")})
@@ -1595,7 +1613,7 @@ def _var_block(res: dict, p, capital: float, prefix="mk", oos=None):
     """VaR and CVaR of the selected portfolio (historical or parametric normal).
     oos: optional callable -> (out-of-sample daily returns, description)."""
     import risk
-    from charts import show, var_histogram
+    from charts import show_remembered, var_chart, var_data
     st.subheader("VaR and CVaR")
     base = res["panel"].base
     v1, v2, v3, v4 = st.columns([1.3, 0.8, 0.8, 1.4])
@@ -1630,7 +1648,8 @@ def _var_block(res: dict, p, capital: float, prefix="mk", oos=None):
                 (f"CVaR amount ({base})", f"{v.cvar * capital:,.2f}")])
     for n in v.notes:
         st.warning(n)
-    show(var_histogram(v.returns, v.threshold, lbl))
+    show_remembered(f"{prefix}_var", (lbl,), lambda: var_chart(lbl),
+                    var_data(v.returns, v.threshold))
     st.caption(f"{method} on {v.n_obs} {lbl} returns"
                + (f" (≈{v.n_independent} non-overlapping)" if h > 1 and hm == "overlapping"
                   else "")

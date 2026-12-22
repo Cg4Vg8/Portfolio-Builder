@@ -67,10 +67,14 @@ def test_charts_build_for_any_ticker_names(cov):
     d = pd.bdate_range("2021-01-04", periods=50)
     t = pa.track_record({"P": pd.Series(0.001, index=d), "1/n": pd.Series(0.0, index=d)},
                         d[0] - pd.Timedelta(days=1))
-    for c in (charts.risk_split_chart(rc, {"A": "Agilent"}),
+    series = list(t.stats["Series"])
+    for c in (charts.risk_split_chart(list(rc["Ticker"])),
               charts.correlation_heatmap(pa.implied_correlation(cov), {}),
-              charts.track_chart(t.curves, log=True), charts.track_chart(t.curves, drawdown=True)):
+              charts.track_chart(series, log=True), charts.track_chart(series, drawdown=True)):
         assert c.to_dict()
+    split = charts.risk_split_data(rc, {"A": "Agilent"})["split"]
+    assert set(split["Ticker"]) == set(cov.index)
+    assert set(split.loc[split["Ticker"] == "A", "Asset"]) == {"Agilent"}
 
 
 def test_long_tracks_are_thinned_but_keep_the_worst_fall():
@@ -86,7 +90,8 @@ def test_long_tracks_are_thinned_but_keep_the_worst_fall():
         assert c["Drawdown"].min() == pytest.approx(s["Max drawdown"])        # drawn exactly
         assert pd.Timestamp(s["Peak"]) in set(c["Date"])
     assert thin["Date"].iloc[-1] == d[-1]
-    assert charts.track_chart(t.curves).to_dict()                            # under the limit
+    drawn = charts.track_data(t.curves)["curves"]
+    assert len(drawn) == len(thin) and drawn["Date"].iloc[-1] == f"{d[-1]:%Y-%m-%d}T00:00:00"
 
 
 def _analytics_charts(at):

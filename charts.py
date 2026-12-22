@@ -1,7 +1,13 @@
 """
-Charts of the portfolio optimizer (Altair): the VaR histogram and the white
-background with visible axes shared by every chart, independent of the
-Streamlit theme (show them with theme=None).
+Charts of the portfolio optimizer (Altair): the VaR histogram, the analytics and
+the white background with visible axes shared by every chart, independent of the
+Streamlit theme.
+
+A chart whose values follow the selected portfolio is made of two functions:
+*_chart draws it on tables it only knows by name (alt.NamedData) and *_data gives
+those tables. The first is slow (Altair builds and validates the drawing) and runs
+again only when the drawing changes, the second is fast and runs at every move of
+the target (show_remembered).
 """
 from __future__ import annotations
 
@@ -13,20 +19,24 @@ import streamlit as st
 AXIS_COLOR = "#222222"
 
 
-def var_histogram(returns: pd.Series, threshold: float, label: str, height: int = 320):
+def var_chart(label: str, height: int = 320):
     """Histogram of portfolio returns (%) with the VaR threshold and the loss tail
-    used for the CVaR highlighted."""
-    df = pd.DataFrame({"Return (%)": returns.to_numpy(float) * 100})
-    df["Part"] = np.where(df["Return (%)"] <= threshold * 100, "Tail (CVaR)", "Other")
-    bars = alt.Chart(df).mark_bar(opacity=0.85).encode(
+    used for the CVaR highlighted (var_data)."""
+    bars = alt.Chart(alt.NamedData("returns")).mark_bar(opacity=0.85).encode(
         x=alt.X("Return (%):Q", bin=alt.Bin(maxbins=60), title=f"{label} return (%)"),
         y=alt.Y("count():Q", title="Days"),
         color=alt.Color("Part:N", scale=alt.Scale(domain=["Other", "Tail (CVaR)"],
                                                   range=["#9ecae1", "#d62728"]),
                         legend=alt.Legend(title=None, orient="bottom")))
-    rule = alt.Chart(pd.DataFrame({"x": [threshold * 100]})).mark_rule(
+    rule = alt.Chart(alt.NamedData("threshold")).mark_rule(
         color="#d62728", strokeDash=[6, 4], strokeWidth=2).encode(x="x:Q")
     return _white(alt.layer(bars, rule).properties(height=height))
+
+
+def var_data(returns: pd.Series, threshold: float) -> dict:
+    df = pd.DataFrame({"Return (%)": returns.to_numpy(float) * 100})
+    df["Part"] = np.where(df["Return (%)"] <= threshold * 100, "Tail (CVaR)", "Other")
+    return {"returns": df, "threshold": pd.DataFrame({"x": [threshold * 100]})}
 
 
 def _white(chart):
@@ -51,21 +61,21 @@ def halo_text(chart, **text):
             chart.mark_text(**text)]
 
 
-def show(chart):
-    st.altair_chart(chart, width="stretch", theme=None)
-
-
-def show_remembered(key: str, inputs: tuple, build):
+def show_remembered(key: str, inputs: tuple, build, data: dict | None = None):
     """Show the Altair chart `build()` and remember its Vega-Lite spec in the
-    session for these `inputs`: an unchanged chart (a rerun for another widget)
-    is not built and validated again, which takes a few hundred milliseconds
-    for the frontier chart. `inputs` must identify everything the chart shows."""
+    session for these `inputs`: it is not built and validated again, which takes a
+    few hundred milliseconds for the frontier chart. `inputs` must identify
+    everything the chart shows, except `data`: the tables {name: DataFrame} it
+    takes by name, sent as they are now."""
     slot = f"_chart_spec_{key}"
     kept = st.session_state.get(slot)
     if kept is None or kept[0] != inputs:
         kept = (inputs, build().to_dict())
         st.session_state[slot] = kept
-    st.vega_lite_chart(kept[1], width="stretch", theme=None)
+    spec = kept[1]
+    if data:
+        spec = {**spec, "datasets": {**spec.get("datasets", {}), **data}}
+    st.vega_lite_chart(spec, width="stretch", theme=None)
 
 
 # --- analytics of the selected portfolio (portfolio_analytics) ---------------------------
@@ -73,17 +83,13 @@ WEIGHT_COLOR, RISK_COLOR = "#1f5fbf", "#d1495b"
 SERIES_COLORS = ["#1f5fbf", "#8a8f98"]          # the portfolio, then 1/n
 
 
-def risk_split_chart(rc: pd.DataFrame, names: dict):
-    """Weight and share of risk of each title, side by side (horizontal bars,
-    in %): a title whose red bar is longer than its blue one adds more risk
-    than capital."""
-    df = rc.assign(Asset=[names.get(t, t) for t in rc["Ticker"]])
-    long = df.melt(id_vars=["Asset", "Ticker"], value_vars=["Weight", "Share of risk"],
-                   var_name="Measure", value_name="v")
-    long["%"] = long["v"] * 100
-    order = list(df["Ticker"])
-    bars = alt.Chart(long).mark_bar(cornerRadiusEnd=3, height={"band": 0.8}).encode(
-        y=alt.Y("Ticker:N", sort=order, title=None, axis=alt.Axis(labelLimit=160)),
+def risk_split_chart(tickers: list):
+    """Weight and share of risk of each title, side by side (horizontal bars, in
+    %), in the order of `tickers`: a title whose red bar is longer than its blue
+    one adds more risk than capital (risk_split_data)."""
+    bars = alt.Chart(alt.NamedData("split")).mark_bar(
+        cornerRadiusEnd=3, height={"band": 0.8}).encode(
+        y=alt.Y("Ticker:N", sort=tickers, title=None, axis=alt.Axis(labelLimit=160)),
         yOffset=alt.YOffset("Measure:N", sort=["Weight", "Share of risk"]),
         x=alt.X("%:Q", title="% of the capital / % of the portfolio volatility"),
         color=alt.Color("Measure:N", scale=alt.Scale(domain=["Weight", "Share of risk"],
@@ -92,7 +98,16 @@ def risk_split_chart(rc: pd.DataFrame, names: dict):
         tooltip=[alt.Tooltip("Asset:N"), alt.Tooltip("Measure:N"),
                  alt.Tooltip("%:Q", format=".2f", title="%")])
     zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color=AXIS_COLOR).encode(x="x:Q")
-    return _white(alt.layer(bars, zero).properties(height=max(160, 34 * len(df))))
+    return _white(alt.layer(bars, zero).properties(height=max(160, 34 * len(tickers))))
+
+
+def risk_split_data(rc: pd.DataFrame, names: dict) -> dict:
+    """`rc`: portfolio_analytics.risk_contributions."""
+    df = rc.assign(Asset=[names.get(t, t) for t in rc["Ticker"]])
+    long = df.melt(id_vars=["Asset", "Ticker"], value_vars=["Weight", "Share of risk"],
+                   var_name="Measure", value_name="v")
+    long["%"] = long["v"] * 100
+    return {"split": long}
 
 
 def correlation_heatmap(corr: pd.DataFrame, names: dict):
@@ -141,18 +156,24 @@ def thin_track(curves: pd.DataFrame, most: int = TRACK_POINTS) -> pd.DataFrame:
     return curves[curves["Date"].isin(keep)].reset_index(drop=True)
 
 
-def track_chart(curves: pd.DataFrame, log: bool = False, drawdown: bool = False):
-    """Growth of 1 of each series (hover shows the values of the day), or with
-    `drawdown` its fall from the running peak (two charts, each as wide as
-    the page)."""
-    curves = thin_track(curves)
-    labels = list(dict.fromkeys(curves["Series"]))
+def track_data(curves: pd.DataFrame) -> dict:
+    """The thinned curves, with the dates as text: midnight in the time zone of the
+    browser, whatever it is."""
+    df = thin_track(curves)
+    days = np.datetime_as_string(df["Date"].to_numpy("datetime64[s]"))
+    return {"curves": df.assign(Date=days)}
+
+
+def track_chart(labels: list, log: bool = False, drawdown: bool = False):
+    """Growth of 1 of each series of `labels` (hover shows the values of the day),
+    or with `drawdown` its fall from the running peak (two charts, each as wide
+    as the page): track_data."""
     scale = alt.Scale(domain=labels, range=SERIES_COLORS[:len(labels)])
     color = alt.Color("Series:N", scale=scale, legend=alt.Legend(title=None, orient="bottom"))
     hover = alt.selection_point(fields=["Date"], nearest=True, on="pointerover",
                                 empty=False, clear="pointerout")
     x = alt.X("Date:T", title=None)
-    base = alt.Chart(curves)
+    base = alt.Chart(alt.NamedData("curves"))
     growth = base.mark_line(strokeWidth=2).encode(
         x=x, y=alt.Y("Growth:Q", title="Growth of 1",
                      scale=alt.Scale(type="log" if log else "linear", zero=False,
