@@ -95,6 +95,12 @@ def _cached_stock(yahoo, monkeypatch, ticker="AAPL", rec=None, info=None):
     cs.get_data(ticker)
 
 
+def _recent_report():
+    """A shares report date in use for the last Close whatever today is (a fixed
+    one is discarded after shares.MAX_AGE_DAYS, and the test with it)."""
+    return str((cs.expected_last_session("AAPL") - pd.Timedelta(days=90)).date())
+
+
 def _close_on(ticker, end):
     close = cs.load_column(ticker, "Close")
     return float(close[close.index <= pd.Timestamp(end)].iloc[-1])
@@ -159,12 +165,13 @@ def test_current_yahoo_caps_stand_only_for_an_end_date_of_today(monkeypatch):
 
 
 def test_every_save_of_a_stock_stores_its_market_cap_in_the_cache(yahoo, monkeypatch):
-    _cached_stock(yahoo, monkeypatch, rec={"history": [["2026-01-02", 1.5e10]], "splits": []})
+    at = _recent_report()
+    _cached_stock(yahoo, monkeypatch, rec={"history": [[at, 1.5e10]], "splits": []})
     meta = cs._read_meta_ro("AAPL")
     cap = meta["market_cap"]
     assert cap["value"] == pytest.approx(1.5e10 * meta["last_close"])
     assert cap["currency"] == "USD" and cap["date"] == meta["to"]
-    assert cap["basis"].startswith("Shares 2026-01-02 × Close")
+    assert cap["basis"].startswith(f"Shares {at} × Close")
     row = cs.cache_overview().set_index("Ticker").loc["AAPL"]
     assert row["Market cap (bn)"] == pytest.approx(cap["value"] / 1e9)
     assert row["Market cap currency"] == "USD"
@@ -179,7 +186,7 @@ def test_a_stock_outside_the_catalog_gets_its_shares_once_with_its_first_downloa
                                                      "name": "Zed plc"})
     monkeypatch.setattr(shares, "_shipped", lambda: {})
     calls = []
-    rec = {"history": [["2026-01-02", 2.0e9]], "splits": [], "checked": "2026-12-12"}
+    rec = {"history": [[_recent_report(), 2.0e9]], "splits": [], "checked": "2026-12-12"}
     monkeypatch.setattr(shares, "fetch", lambda t: calls.append(t) or rec)
     cs.get_data("ZZZ")
     cs.get_data("ZZZ", force=True)
@@ -189,31 +196,31 @@ def test_a_stock_outside_the_catalog_gets_its_shares_once_with_its_first_downloa
     assert meta["market_cap"]["value"] == pytest.approx(2.0e9 * meta["last_close"] / 100)
 
 
-FUND = {"assets": 8.0e9, "currency": "EUR", "date": "2026-06-30", "source": "test"}
-
-
 def test_etf_capitalization_is_the_fund_size_moved_with_the_price(yahoo, monkeypatch):
     import tab_black_litterman as tb
+    last = cs.expected_last_session("EXS1.DE")      # relative to today: a size expires too
+    size, before, after, old = ((last - pd.Timedelta(days=n)).date() for n in (175, 266, 83, 900))
+    fund = {"assets": 8.0e9, "currency": "EUR", "date": str(size), "source": "test"}
     monkeypatch.setattr(cs, "fetch_info", lambda t: {"currency": "EUR", "type": "ETF",
                                                      "name": "Test ETF EUR (Acc)"})
-    monkeypatch.setattr(shares, "_shipped_funds", lambda: {"EXS1.DE": FUND})
+    monkeypatch.setattr(shares, "_shipped_funds", lambda: {"EXS1.DE": fund})
     cs.get_data("EXS1.DE")
     meta = cs._read_meta_ro("EXS1.DE")
     close = cs.load_column("EXS1.DE", "Close")
-    ref = float(close[close.index <= "2026-06-30"].iloc[-1])
+    ref = _close_on("EXS1.DE", size)
     assert meta["market_cap"]["value"] == pytest.approx(8.0e9 * meta["last_close"] / ref)
     assert meta["market_cap"]["currency"] == "EUR"
     # the Cache may move a later size back with the prices (intentional)...
-    c = float(close[close.index <= "2026-03-31"].iloc[-1])
-    cap, why = shares.cap_at("EXS1.DE", "2026-03-31", close, meta, "EUR")
+    c = _close_on("EXS1.DE", before)
+    cap, why = shares.cap_at("EXS1.DE", before, close, meta, "EUR")
     assert why is None and cap["value"] == pytest.approx(8.0e9 * c / ref)
     assert "flows ignored" in cap["basis"]
-    assert shares.cap_at("EXS1.DE", "2024-06-28", close, meta, "EUR")[0] is None  # over a year
+    assert shares.cap_at("EXS1.DE", old, close, meta, "EUR")[0] is None         # over a year
     # ...Black-Litterman uses only what was known at the end date
-    row, why = tb._cap_from_cache("EXS1.DE", dt.date(2026, 3, 31))
-    assert row is None and "after 2026-03-31" in why
-    row, why = tb._cap_from_cache("EXS1.DE", dt.date(2026, 9, 30))
-    c = float(close[close.index <= "2026-09-30"].iloc[-1])
+    row, why = tb._cap_from_cache("EXS1.DE", before)
+    assert row is None and f"after {before}" in why
+    row, why = tb._cap_from_cache("EXS1.DE", after)
+    c = _close_on("EXS1.DE", after)
     assert why is None and row["Amount"] == pytest.approx(8.0e9 * c / ref)
 
 
