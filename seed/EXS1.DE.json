@@ -7,13 +7,13 @@
   "country": "Germany"
  },
  "schema": 3,
- "last_checked": "2026-12-21 23:05:31",
+ "last_checked": "2026-12-22 21:32:24",
  "last_full_download": "2026-12-07 21:22:39",
  "full_download_reason": "new ticker",
- "rows": 4817,
+ "rows": 4818,
  "from": "2008-01-02",
- "to": "2026-12-18",
- "last_close": 209.85000610351562,
+ "to": "2026-12-22",
+ "last_close": 213.75,
  "columns": [
   "Open",
   "High",
@@ -23,17 +23,13 @@
   "Volume",
   "Dividends"
  ],
- "digest": "17e034f9941bc8f3",
- "saved": "2026-12-18T20:36:32.609315Z",
+ "digest": "b9f408b7e05ff6e9",
+ "saved": "2026-12-22T21:32:24.393869Z",
  "market_cap": {
-  "value": 8671386687.043522,
+  "value": 8773615495.497263,
   "currency": "EUR",
-  "date": "2026-12-18",
-  "basis": "Fund size 2026-12-12 (Yahoo Finance total assets) \u00d7 Close 2026-12-18 / Close 2026-12-11, flows ignored",
+  "date": "2026-12-22",
+  "basis": "Fund size 2026-12-19 (Yahoo Finance total assets) \u00d7 Close 2026-12-22 / Close 2026-12-18, flows ignored",
   "v": 2
- },
- "empty_check": {
-  "session": "2026-12-21",
-  "at": "2026-12-21 23:05:30.649086+00:00"
  }
 }
