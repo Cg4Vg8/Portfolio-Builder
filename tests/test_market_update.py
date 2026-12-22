@@ -8,7 +8,7 @@ import datetime as dt
 from pathlib import Path
 
 import pandas as pd
-from conftest import open_tab
+from conftest import make_history, open_tab
 from streamlit.testing.v1 import AppTest
 
 import cache_store as cs
@@ -163,6 +163,24 @@ def test_evening_slot_after_the_new_york_close():
         assert not mu.is_due(evening, {"started": evening.isoformat(), "status": "ok"})
     for t in ("EURUSD=X", "^IRX"):                                       # New York close
         assert cs.expected_last_session(t, pd.Timestamp("2026-12-07 21:45", tz="UTC")) ==             pd.Timestamp("2026-12-07")
+
+
+def test_on_a_european_holiday_closed_markets_are_not_requested(yahoo, monkeypatch):
+    """Evening run of 24 December 2026: no session in Milan and Frankfurt (they were
+    requested, and stale from the next morning), a short one in London."""
+    held = pd.Timestamp("2026-12-23 23:00", tz="UTC")
+    for t in ("ENI.MI", "SAP.DE", "AZN.L"):
+        yahoo.data[t] = make_history("2020-01-01", "2026-12-23")
+        cs.get_data(t, now=held, extras=True)
+    yahoo.calls.clear()
+    now, real = pd.Timestamp("2026-12-24 21:45", tz="UTC"), cs._utc              # 22:45 in Rome
+    monkeypatch.setattr(cs, "_utc", lambda n=None: real(now if n is None else n))
+    s = mu.update(["ENI.MI", "SAP.DE", "AZN.L"], sleep=lambda x: None)
+    assert s["market_closed"] == ["ENI.MI", "SAP.DE"] and s["awaiting"] == ["AZN.L"]
+    assert {t for t, _ in yahoo.calls} == {"AZN.L"} and s["status"] == "ok"
+    now = pd.Timestamp("2026-12-28 09:00", tz="UTC")       # Monday: open, not closed yet
+    last = pd.Timestamp("2026-12-23")
+    assert mu.classify("ENI.MI", last, last) == "up_to_date"
 
 
 def test_failed_download_with_cached_fallback_is_a_failure(yahoo, monkeypatch):

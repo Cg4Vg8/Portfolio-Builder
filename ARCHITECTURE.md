@@ -260,7 +260,8 @@ stops on an unexpected error (`failed_status`; the workflow commits it with
 session today) · *Awaiting publication* (the last session is due since less than 12
 hours: provider delay) · *Stale* · *Failed*; a failed history is shown as *Update
 failed* until an update succeeds. €STR of day D is published on D+1 (TARGET2 days),
-SONIA on D+1 (London): weekends are not flagged as stale.
+SONIA on D+1 (London): weekends and holidays are not flagged as stale. The holidays
+known (`cache_store.is_session_day`): New York, London, Frankfurt, Milan, TARGET.
 
 Rules for every update: incremental (only missing sessions), today's session only
 after its exchange closed (Europe 18:00 Rome, London 17:00 local = 18:00 Rome), weekends and

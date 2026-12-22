@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-22 (b) — European holidays, charts that match their result, faster targets
+
+- The app knows the holidays of Milan, Frankfurt and London, from the official
+  calendars of 2026 and 2027: on those days their histories are neither
+  requested nor marked *Stale*. From 24 December to 4 January, 24 checks out of
+  36 of a Milan or Frankfurt history asked for a session that did not exist, and
+  16 showed it as stale; now none. From 2027 Milan trades on 24 and 31 December.
+
 ## 2026-12-22 — The week in progress is not a complete week
 
 - Weekly covariances and weekly or monthly CAPM betas ending *today* counted the

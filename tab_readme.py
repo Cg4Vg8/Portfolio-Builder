@@ -305,8 +305,8 @@ matter**. Names are case-insensitive:
 
 **When data is downloaded again** (any tab, also the Portfolio)
 - **Up to date** (holds the last *completed* session of its exchange) → read from
-  disk, no download. Exchange close times are taken into account; US tickers
-  also skip NYSE holidays.
+  disk, no download. Exchange close times are taken into account, and the
+  holidays of New York, London, Frankfurt and Milan.
 - **Missing sessions** → only those days are downloaded and appended.
 - **Yahoo re-adjusted the history** (a split, or a dividend for Adj Close): the
   last 10 stored sessions are compared and, if any changed, the whole history is

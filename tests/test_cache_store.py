@@ -206,9 +206,34 @@ def test_normalize_tickers():
     ("AAPL", "2026-11-25 22:00", "2026-11-25"),     # after the close
     ("ENI.MI", "2026-11-26 18:00", "2026-11-26"),   # US holiday not applied in Milan
     ("ENI.MI", "2026-11-26 15:00", "2026-11-25"),   # Milan intraday
+    ("ENI.MI", "2026-12-24 20:00", "2026-12-23"),   # Christmas Eve: Milan closed in 2026
+    ("ENI.MI", "2027-12-24 20:00", "2027-12-24"),   # and open from 2027
+    ("SAP.DE", "2026-12-28 10:00", "2026-12-23"),   # nothing from Thursday to Sunday
+    ("SAP.DE", "2027-12-24 20:00", "2027-12-23"),
+    ("AZN.L", "2026-12-24 20:00", "2026-12-24"),    # a half day is a session
+    ("AZN.L", "2026-12-28 20:00", "2026-12-24"),    # Boxing Day substitute
+    ("AAPL", "2026-12-28 10:00", "2026-12-24"),
+    ("MC.PA", "2026-12-25 20:00", "2026-12-25"),    # no calendar: weekends only
 ])
 def test_expected_last_session(ticker, now, expected):
     assert cs.expected_last_session(ticker, ts(now)) == pd.Timestamp(expected)
+
+
+@pytest.mark.parametrize("market, year, official", [
+    # Borsa Italiana, "Calendario delle negoziazioni" (After Hours closures excluded)
+    ("MI", 2026, "01-01 04-03 04-06 05-01 12-24 12-25 12-31"),
+    ("MI", 2027, "01-01 03-26 03-29"),
+    # Deutsche Börse, trading calendar of Xetra and Börse Frankfurt
+    ("DE", 2026, "01-01 04-03 04-06 05-01 12-24 12-25 12-31"),
+    ("DE", 2027, "01-01 03-26 03-29 12-24 12-31"),
+    # London Stock Exchange, business days (the bank holidays of gov.uk)
+    ("L", 2026, "01-01 04-03 04-06 05-04 05-25 08-31 12-25 12-28"),
+    ("L", 2027, "01-01 03-26 03-29 05-03 05-31 08-30 12-27 12-28"),
+])
+def test_closed_weekdays_are_those_of_the_official_calendars(market, year, official):
+    days = pd.bdate_range(f"{year}-01-01", f"{year}-12-31")
+    closed = [f"{d:%m-%d}" for d in days if not cs.is_session_day(f"X.{market}", d.date())]
+    assert closed == official.split()
 
 
 # --------------------------------------------------------------------------------

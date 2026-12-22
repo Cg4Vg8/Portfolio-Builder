@@ -202,17 +202,41 @@ def _exchange(ticker: str):
 ECB_EXPECTED_AFTER = datetime.time(16, 0)   # Frankfurt; before the 18:15 Rome update
 
 
+# market -> provider with the same holidays (rates.publication_holidays)
+_HOLIDAYS_OF = {"ESTR": "ESTR", "DE": "ESTR", "MI": "ESTR", "SONIA": "SONIA", "L": "SONIA"}
+
+
+def _market(ticker: str) -> str:
+    """Whose calendar `ticker` follows: a series of CB_SERIES or an exchange."""
+    return ticker if ticker in CB_SERIES else _exchange(ticker)[0]
+
+
+@functools.lru_cache(maxsize=256)
+def _closed_weekdays(market: str, year: int) -> frozenset:
+    """Weekdays of `year` without a session of `market` (central-bank series:
+    without a publication). From the official calendars of 2026 and 2027:
+    Frankfurt closes on the TARGET holidays and on 24 and 31 December; Milan did
+    the same, and on 15 August, until 2026 and trades on those days from 2027;
+    London closes on its bank holidays (half days are sessions). The other
+    exchanges have no entry: a closure taken for a session costs one request, a
+    session taken for a closure would arrive a day late."""
+    if market == "US":
+        return frozenset(d for d in _NYSE_HOLIDAYS if d.year == year)
+    if market not in _HOLIDAYS_OF:
+        return frozenset()
+    import rates
+    days = set(rates.publication_holidays(_HOLIDAYS_OF[market], year, year).tolist())
+    if market == "DE" or (market == "MI" and year <= 2026):
+        days |= {datetime.date(year, 12, 24), datetime.date(year, 12, 31)}
+    if market == "MI" and year <= 2026:
+        days.add(datetime.date(year, 8, 15))
+    return frozenset(days)
+
+
 def is_session_day(ticker: str, day: datetime.date) -> bool:
-    """The exchange of `ticker` has a session on `day` (central-bank series: a
-    publication day of the provider, the calendar behind r_f). Weekends and the
-    known holidays have none."""
-    if day.weekday() >= 5:
-        return False
-    if ticker in CB_SERIES:
-        import rates
-        return bool(np.is_busday(day, holidays=rates.publication_holidays(
-            ticker, day.year - 1, day.year)))
-    return not (_exchange(ticker)[0] == "US" and day in _NYSE_HOLIDAYS)
+    """The market of `ticker` has a session (a central bank: a publication) on
+    `day`: neither a weekend nor a known holiday."""
+    return day.weekday() < 5 and day not in _closed_weekdays(_market(ticker), day.year)
 
 
 _SESSION_MEMO: dict = {}
@@ -224,8 +248,7 @@ def expected_last_session(ticker: str, now=None) -> pd.Timestamp:
     once per exchange). Session closes and publication times are whole
     minutes, so the minute is exact."""
     t = _utc(now).floor("min")
-    kind = ticker if ticker == "SONIA" or ticker in CB_SERIES else _exchange(ticker)
-    key = (kind, t.value)
+    key = (_market(ticker), t.value)
     hit = _SESSION_MEMO.get(key)
     if hit is None:
         if len(_SESSION_MEMO) > 4096:
@@ -263,7 +286,7 @@ def _expected_last_session(ticker: str, now=None) -> pd.Timestamp:
         (tz, due), back = _exchange(ticker)[1], 1
     local = _utc(now).tz_convert(tz)
     today = local.date()
-    return before(today if local.time() < due else today + one, back)     # `due`: today counts
+    return before(today + one if local.time() >= due else today, back)    # from `due`: today too
 
 
 # --- Files -----------------------------------------------------------------------
