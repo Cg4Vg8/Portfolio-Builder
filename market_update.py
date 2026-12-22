@@ -87,10 +87,7 @@ def market_closed_today(ticker: str, now=None) -> bool:
         tz = "Europe/London" if ticker == "SONIA" else "Europe/Berlin"
     else:
         tz = cs._exchange(ticker)[1][0]
-    day = now.tz_convert(tz).date()
-    market = cs._exchange(ticker)[0]
-    return day.weekday() >= 5 or (market == "US" and ticker not in cs.CB_SERIES
-                                  and day in cs._NYSE_HOLIDAYS)
+    return not cs.is_session_day(ticker, now.tz_convert(tz).date())
 
 
 def classify(ticker: str, before, after, now=None) -> str:

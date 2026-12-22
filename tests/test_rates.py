@@ -116,6 +116,28 @@ def test_estr_expected_value_on_weekends():
         assert cs.expected_last_session("ESTR", now) == pd.Timestamp(want), now
 
 
+def test_expected_values_follow_the_publication_calendars():
+    # no ECB publication on 25 and 26 December: Thursday 24's €STR comes out on
+    # Monday 28; London is also closed on the 28th (Boxing Day substitute)
+    for key, now, want in [("ESTR", "2026-12-24 15:00", "2026-12-23"),
+                           ("ESTR", "2026-12-25 15:30", "2026-12-23"),
+                           ("ESTR", "2026-12-28 10:00", "2026-12-23"),
+                           ("ESTR", "2026-12-28 15:00", "2026-12-24"),
+                           ("ESTR", "2027-01-01 15:30", "2026-12-30"),
+                           ("ESTR", "2027-03-29 15:30", "2027-03-24"),     # Easter Monday
+                           ("SONIA", "2026-12-28 12:00", "2026-12-22"),
+                           ("SONIA", "2026-12-29 12:00", "2026-12-22"),
+                           ("SONIA", "2026-12-16 12:00", "2026-12-11")]:
+        got = cs.expected_last_session(key, now)
+        assert got == pd.Timestamp(want), (key, now, got)
+        # never a value the provider has not published yet: the rule behind r_f
+        assert rates.publication_dates(key, pd.DatetimeIndex([got]))[0] <= pd.Timestamp(now)
+    import market_update as mu
+    assert mu.market_closed_today("ESTR", "2026-12-25 12:00")
+    assert not mu.market_closed_today("ESTR", "2026-12-28 12:00")
+    assert mu.market_closed_today("SONIA", "2026-12-28 12:00")
+
+
 def test_estr_release_follows_the_target_calendar():
     observed = pd.to_datetime(["2026-04-01", "2026-04-02"])
     released = pd.to_datetime(["2026-04-02", "2026-04-07"])

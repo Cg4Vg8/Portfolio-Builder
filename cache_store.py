@@ -202,6 +202,19 @@ def _exchange(ticker: str):
 ECB_EXPECTED_AFTER = datetime.time(16, 0)   # Frankfurt; before the 18:15 Rome update
 
 
+def is_session_day(ticker: str, day: datetime.date) -> bool:
+    """The exchange of `ticker` has a session on `day` (central-bank series: a
+    publication day of the provider, the calendar behind r_f). Weekends and the
+    known holidays have none."""
+    if day.weekday() >= 5:
+        return False
+    if ticker in CB_SERIES:
+        import rates
+        return bool(np.is_busday(day, holidays=rates.publication_holidays(
+            ticker, day.year - 1, day.year)))
+    return not (_exchange(ticker)[0] == "US" and day in _NYSE_HOLIDAYS)
+
+
 _SESSION_MEMO: dict = {}
 
 
@@ -224,42 +237,33 @@ def expected_last_session(ticker: str, now=None) -> pd.Timestamp:
 def _expected_last_session(ticker: str, now=None) -> pd.Timestamp:
     """
     Date of the most recent session of the ticker's exchange that has already
-    closed (weekends skipped; NYSE holidays skipped for US tickers). €STR for a
-    day is published by the ECB the next business day at 08:00 CET, but its
-    data API can lag several hours (2026-12-08: Monday's value still missing at
-    13:07 CET): it is expected from ECB_EXPECTED_AFTER, Frankfurt time.
+    closed (days without a session: see is_session_day). €STR for a day is
+    published by the ECB the next TARGET day at 08:00 CET, but its data API can
+    lag several hours (2026-12-08: Monday's value still missing at 13:07 CET):
+    it is expected from ECB_EXPECTED_AFTER, Frankfurt time.
     """
+    one = datetime.timedelta(days=1)
+
+    def before(day, sessions=1):              # the n-th session before `day`
+        for _ in range(sessions):
+            day -= one
+            while not is_session_day(ticker, day):
+                day -= one
+        return pd.Timestamp(day)
+
     if ticker == "SONIA":
         # published by the Bank of England the next London business day; its
         # database lags a few days more: three business days back
-        d = _utc(now).tz_convert("Europe/London").date()
-        for _ in range(3):
-            d -= datetime.timedelta(days=1)
-            while d.weekday() >= 5:
-                d -= datetime.timedelta(days=1)
-        return pd.Timestamp(d)
+        return before(_utc(now).tz_convert("Europe/London").date(), 3)
     if ticker in CB_SERIES:
-        # last publication day (a business day, from ECB_EXPECTED_AFTER Frankfurt)
-        # carries the value of the business day before: on a weekend the latest
-        # is Thursday's (Friday's value is published on Monday)
-        local = _utc(now).tz_convert("Europe/Berlin")
-        d = local.date()
-        if d.weekday() < 5 and local.time() < ECB_EXPECTED_AFTER:
-            d -= datetime.timedelta(days=1)
-        while d.weekday() >= 5:
-            d -= datetime.timedelta(days=1)
-        d -= datetime.timedelta(days=1)
-        while d.weekday() >= 5:
-            d -= datetime.timedelta(days=1)
-        return pd.Timestamp(d)
-    market, (tz, close_time) = _exchange(ticker)
+        # the last publication day carries the value of the business day before:
+        # on a weekend the latest is Thursday's (Friday's comes out on Monday)
+        tz, due, back = "Europe/Berlin", ECB_EXPECTED_AFTER, 2
+    else:
+        (tz, due), back = _exchange(ticker)[1], 1
     local = _utc(now).tz_convert(tz)
-    d = local.date()
-    if local.time() < close_time:
-        d -= datetime.timedelta(days=1)       # today's session not closed yet
-    while d.weekday() >= 5 or (market == "US" and d in _NYSE_HOLIDAYS):
-        d -= datetime.timedelta(days=1)
-    return pd.Timestamp(d)
+    today = local.date()
+    return before(today if local.time() < due else today + one, back)     # `due`: today counts
 
 
 # --- Files -----------------------------------------------------------------------

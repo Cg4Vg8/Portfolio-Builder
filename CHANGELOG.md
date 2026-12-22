@@ -11,6 +11,14 @@
 - This is why two Ledoit–Wolf tests failed on GitHub on Friday 18 December and
   passed on the other days. They now use the end date of the analysis, and new
   tests fix the clock on a Friday, on a holiday and on the last day of a month.
+- The expected last value of €STR and SONIA follows the calendars of the ECB
+  (TARGET) and of London, the ones already behind r_f: around Christmas, New
+  Year, Easter and bank holidays these series are no longer marked *Stale* or
+  requested before a new value exists (a third test would have failed on
+  26 December).
+- Three market-cap tests used a fixed report date, which the app discards after
+  400 days: they would have failed from February and from August 2027. Their
+  dates now follow today's.
 
 ## 2026-12-14 (e) — Clearer wording and a README for reviewers
 

@@ -83,7 +83,9 @@ class _LondonCalendar(AbstractHolidayCalendar):
 
 
 @lru_cache(maxsize=32)
-def _publication_holidays(key: str, first_year: int, last_year: int) -> np.ndarray:
+def publication_holidays(key: str, first_year: int, last_year: int) -> np.ndarray:
+    """Weekdays without a publication of the provider (TARGET for €STR, London
+    for SONIA) from `first_year` to the first days after `last_year`."""
     calendar = _TargetCalendar() if key == "ESTR" else _LondonCalendar()
     holidays = calendar.holidays(f"{first_year}-01-01", f"{last_year + 1}-01-10")
     if key == "SONIA":
@@ -114,7 +116,7 @@ def publication_dates(key: str, observation_dates: pd.DatetimeIndex) -> pd.Datet
         lag = 1
     else:
         lag = np.where(values < np.datetime64("2018-04-23"), 1, 2)
-    holidays = _publication_holidays(key, int(dates.year.min()), int(dates.year.max()))
+    holidays = publication_holidays(key, int(dates.year.min()), int(dates.year.max()))
     available = np.busday_offset(values, lag, roll="backward", holidays=holidays)
     return pd.DatetimeIndex(available, name=dates.name)
 
