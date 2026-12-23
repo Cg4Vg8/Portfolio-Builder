@@ -553,9 +553,10 @@ def render():
     if arrived:
         ui.set_selection('bl_uni',{*ss.get('bl_uni_sel',()),*arrived})
     missing=(ss.get('bl_missing') or {}).get('tickers')
-    selected=ui.pick(mk._universe_table(titles),'bl_uni',filters=('Index','Country','Currency','Sector','Type','Coverage','Data'),height=240)
+    selected=ui.pick(mk._universe_table(titles),'bl_uni',filters=('Index','Country','Currency','Sector','Type','Coverage','Data'),height=240,
+                     filter_defaults={'Coverage':list(mk.MIN_5Y)})       # as in Markowitz
     today=dt.date.today(); c1,c2,c3=st.columns(3)
-    start=c1.date_input('Start date',value=(pd.Timestamp(today)-pd.DateOffset(years=10)).date(),min_value=dt.date(1900,1,1),max_value=today,key='bl_start',format='YYYY-MM-DD')
+    start=c1.date_input('Start date',value=(pd.Timestamp(today)-pd.DateOffset(years=mk.DEFAULT_YEARS)).date(),min_value=dt.date(1900,1,1),max_value=today,key='bl_start',format='YYYY-MM-DD')
     end=c2.date_input('End date',value=today,min_value=dt.date(1900,1,1),max_value=today,key='bl_end',format='YYYY-MM-DD')
     base=c3.selectbox('Analysis currency',fx.BASE_CURRENCIES,key='bl_base')
     adj_only=st.checkbox(mk.ADJ_ONLY_LABEL,value=True,key='bl_adj_only',help=mk.ADJ_ONLY_HELP)

@@ -71,7 +71,6 @@ def test_catalog_scales_to_thousands(monkeypatch, tmp_path):
 def test_catalog_tab_group_selection_persists_and_downloads(app, yahoo):
     open_tab(app, "Catalog")
     app.multiselect(key="cat_f_Index").set_value(["S&P 100"]).run()
-    assert not app.session_state["cat_sel"]                               # a filter only
     app.button(key="btn_cat_all").click().run()
     assert app.session_state["cat_sel"] == set(indices.SP100)
     app.multiselect(key="cat_f_Country").set_value(["Germany"]).run()     # filter: kept

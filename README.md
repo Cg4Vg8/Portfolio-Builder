@@ -17,8 +17,9 @@ alt="Efficient frontier, capital market line, global minimum variance and maximu
 
 ## How to use it
 
-1. **Catalog** — tick some of the 294 instruments, or add any Yahoo Finance ticker
-   or your own CSV files, and press *Add to my cache*.
+1. **Catalog** — the 294 instruments start selected: filter them, or clear the
+   selection and tick the ones you want, and press *Add to my cache*. You can also
+   add any Yahoo Finance ticker or your own CSV files.
 2. **Markowitz** — select the assets and press *Calculate frontier*. Move the target
    return or volatility along the frontier.
 3. **Black-Litterman** — press *Calculate market-implied returns*, then write only

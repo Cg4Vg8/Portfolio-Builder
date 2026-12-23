@@ -621,6 +621,16 @@ def set_selection(key: str, tickers):
     ss = st.session_state
     ss[key + "_sel"] = set(tickers)
     ss[key + "_ver"] = ss.get(key + "_ver", 0) + 1
+    ss.pop(key + "_followed", None)                      # chosen: no longer the filters' one
+
+
+def _follow_filters(key: str, tickers):
+    """Select what the filters show, as *Select all filtered* would, until the selection
+    is touched (a tick, a button, another tab): then it is kept when they change."""
+    ss, now = st.session_state, frozenset(tickers)
+    if ss.get(key + "_followed") == selection(key) != now:
+        set_selection(key, now)
+        ss[key + "_followed"] = now
 
 
 def _add_selection(key: str, tickers):
@@ -628,18 +638,22 @@ def _add_selection(key: str, tickers):
 
 
 def pick(df: pd.DataFrame, key: str, filters=PICK_FILTERS, initial=None,
-         height: int = 300, label: str = "selected", columns=None, search_text=None, filter_defaults=None) -> list:
+         height: int = 300, label: str = "selected", columns=None, search_text=None, filter_defaults=None,
+         start_full: bool = False) -> list:
     """The asset selection table: search (ticker or name), multiselect filters
     on the given columns (empty by default = no restriction; any of the values
     within a filter, all the filters together), a Select tick per row, *Select all filtered* (the
     rows matching the filters only) and *Clear selection*. Changing a filter
     keeps the selection. Returns the selection in table order. Works on
     metadata only: nothing is read or downloaded here. `columns`: the columns
-    shown (default: all)."""
+    shown (default: all). `start_full`: every filtered row starts selected
+    (_follow_filters)."""
     import catalog
     ss = st.session_state
     if key + "_sel" not in ss:
         set_selection(key, initial or [])
+        if start_full:
+            ss[key + "_followed"] = frozenset(selection(key))
     cols = [c for c in filters if c in df.columns]
     text = (st.text_input("Search ticker or name", key=key + "_text")
             if search_text is None else search_text)
@@ -658,6 +672,8 @@ def pick(df: pd.DataFrame, key: str, filters=PICK_FILTERS, initial=None,
         chosen[c] = place.multiselect(c, opts, default=defaults or None, key=f"{key}_f_{c}",   # in the Cache filters
                                       placeholder="All")
     view = catalog.filter_frame(df, text, **chosen)
+    if start_full:
+        _follow_filters(key, view["Ticker"])
     return pick_table(view, df, key, height=height, label=label, columns=columns)
 
 

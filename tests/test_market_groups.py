@@ -66,16 +66,16 @@ def test_catalog_groups_filter_only_and_reset(app, yahoo):
     box = app.multiselect(key="cat_f_Index")
     assert box.label == catalog.GROUP_LABEL and box.value == [] and box.options == GROUPS
     total = len(catalog.load())
-    assert shown(app, "cat") == (0, total, total)                         # empty: all
+    assert shown(app, "cat") == (total, total, total)                     # empty: all, selected
     yahoo.calls.clear()
     box.set_value(["S&P 100"]).run()
-    assert shown(app, "cat") == (0, len(indices.SP100), total)            # single
+    assert shown(app, "cat") == (len(indices.SP100), len(indices.SP100), total)       # single
     app.multiselect(key="cat_f_Index").set_value(["S&P 100", "FTSE 100"]).run()
     assert shown(app, "cat")[1] == len(indices.SP100) + len(indices.FTSE100)  # union
     app.multiselect(key="cat_f_Index").set_value(GROUPS).run()
     assert shown(app, "cat")[1] == len(catalog.filter_frame(catalog.load(), "", Index=GROUPS))
-    # choosing groups selected, downloaded and added nothing
-    assert not app.session_state["cat_sel"] and not yahoo.calls
+    # choosing groups downloaded and added nothing
+    assert not yahoo.calls
     assert "MSFT" not in cs.cached_tickers()
     # explicit selection, kept when a group is removed or the filter is cleared
     app.multiselect(key="cat_f_Index").set_value(["DAX 40"]).run()
@@ -186,4 +186,4 @@ def test_no_single_group_selector_and_empty_filters_in_any_tab(app):
         "Index", "Country", "Sector", "Currency", "Asset class", "Cache"]
     assert all(m.placeholder == "All" for m in app.multiselect
                if m.key and m.key.startswith("cat_f_"))
-    assert not app.session_state["cat_sel"]                               # nothing selected
+    assert app.session_state["cat_sel"] == set(catalog.load()["Ticker"])  # all, at the start

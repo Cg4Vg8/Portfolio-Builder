@@ -33,9 +33,11 @@ _LOG = al.get("download")
 KB_PER_YEAR = 7.0     # ZSTD-3 Parquet + metadata per instrument-year (measured ~9.8 with Snappy)
 
 
-def fx_needs(currencies) -> dict:
+@cs.cached_table
+def fx_needs(currencies: list) -> dict:
     """{currency of the selection: [analysis currencies it cannot be converted
-    to with the exchange rates in the cache]}. Only the core FX series are read."""
+    to with the exchange rates in the cache]}. Only the core FX series are read, and
+    remembered until the stored data change."""
     import frontier as fr
     import fx
     out = {}
@@ -52,20 +54,21 @@ def _catalog_block(start, end, period: str, search_text=None):
     from ui import PICK_FILTERS, pick
     cat = catalog.with_status(start=start, end=end).rename(columns={"Type": "Asset class"})
     filters = tuple("Asset class" if f == "Type" else f for f in PICK_FILTERS)
-    picked = pick(cat, "cat", filters=filters, search_text=search_text)
+    picked = pick(cat, "cat", filters=filters, search_text=search_text, start_full=True)
     need = []
     if picked:
-        info = cat.set_index("Ticker").loc[picked]
-        need = [t for t in picked if catalog.needs_download(t, info.at[t, "Cache"])]
-        mine = [t for t in picked if info.at[t, "Cache"] in catalog.MINE]
-        more = [t for t in picked if info.at[t, "Cache"] == "More history needed"]
-        shared = [t for t in picked if info.at[t, "Cache"] == "Available (shared)"
-                  and t not in need]
+        state = dict(zip(cat["Ticker"], cat["Cache"]))
+        need = [t for t in picked if catalog.needs_download(t, state[t])]
+        asked = set(need)
+        mine = [t for t in picked if state[t] in catalog.MINE]
+        more = [t for t in picked if state[t] == "More history needed"]
+        shared = [t for t in picked if state[t] == "Available (shared)" and t not in asked]
         yrs = (cs.HISTORY_PERIODS.get(period) or 25) if period in cs.HISTORY_PERIODS else (
             ((end or pd.Timestamp.today()) - start).days / 365.25 if start is not None else 10)
-        needs = {c: b for c, b in fx_needs(info["Currency"]).items() if b}
+        needs = {c: b for c, b in fx_needs(
+            sorted(set(cat.loc[cat["Ticker"].isin(picked), "Currency"].dropna()))).items() if b}
         # a history already long enough only lacks its latest sessions
-        full = [t for t in need if info.at[t, "Cache"] in catalog.WHOLE_HISTORY]
+        full = [t for t in need if state[t] in catalog.WHOLE_HISTORY]
         what = ([f"{period}, ≈ {len(full) * yrs * KB_PER_YEAR / 1024:.1f} MB"] if full else []) \
             + ([f"{len(need) - len(full)} for the latest sessions only"]
                if len(need) > len(full) else [])

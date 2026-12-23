@@ -20,7 +20,8 @@ PORTFOLIO OPTIMIZER
 │   │   ├── Status: Not downloaded · Available in shared storage · In my cache
 │   │   │   · More history needed · Imported (private) · Partially available
 │   │   │   · Update due · No data yet · Stale · Update failed
-│   │   ├── Table with a Select tick (kept across filters)
+│   │   ├── Table with a Select tick: at the start all the rows shown,
+│   │   │   then your choice (kept across filters)
 │   │   ├── Select all filtered · Clear selection · N selected
 │   │   │   · network requests
 │   │   ├── Historical coverage: 1 · 3 · 5 · 10 (default) · 20 years
@@ -151,7 +152,8 @@ def render():
     st.write("## 📖 README")
     st.info(
         """**Start here**
-1. **Catalog** — tick some assets and press *Add to my cache*.
+1. **Catalog** — every asset shown starts selected: filter the table, or press *Clear selection* and tick
+   the ones you want, then *Add to my cache*.
 2. **Markowitz optimization** — select them and press *Calculate frontier*: the best portfolio on past data.
 3. **Black-Litterman optimization** — start from the market instead, and write only what you disagree with.
 4. **Save** the portfolio, and keep a copy of your work with **Cache → Workspace Backup & Restore**: on the
@@ -194,10 +196,11 @@ empty = the whole catalog. **Index** holds the market groups S&P 100, DAX 40,
 FTSE MIB and FTSE 100, the same filter in Catalog, Cache, Watchlists and
 Markowitz: none chosen = no restriction; S&P 100 + DAX 40 + sector Technology =
 the technology stocks of the two indices (an instrument in two groups is listed
-once). Each value can be removed on its own, or all at once. Filters only change
-what is shown: they select, download or compute nothing. Tick rows or press
-*Select all filtered* (the only bulk selection); nothing is selected by default
-and the selection is kept when the filters change. Before downloading
+once). Each value can be removed on its own, or all at once. Filters never download
+or compute anything. When the app opens every asset shown is selected, and the
+selection follows the filters (DAX 40 = its 40 stocks) until you touch it: tick or
+untick a row, or press *Clear selection* or *Select all filtered*. From then on it is
+yours, and is kept when the filters change. Before downloading
 the tab shows how many are selected, already cached and to download, the
 approximate size and the currencies that the cached exchange rates cannot
 convert. *Add to my cache* fetches only the missing histories (default 10

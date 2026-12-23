@@ -24,6 +24,7 @@ import csv_import
 import frontier as fr
 import fx
 import index_groups
+import indices
 import market_update as mu
 import rates
 import saved_portfolios as sp
@@ -1238,3 +1239,43 @@ def test_the_documents_shown_in_the_app_fit_in_its_guide(app):
     root = Path(APP).parent
     assert all((root / link.rsplit("/", 1)[1]).exists() for link in links)
     assert any("Start here" in i.value for i in app.info)
+
+
+def test_the_catalog_starts_with_everything_it_shows_selected(app, yahoo):
+    """And with a filter the selection is what is shown, not the whole catalog, until it
+    is touched."""
+    open_tab(app, "Catalog")
+    every = set(catalog.load()["Ticker"])
+    assert app.session_state["cat_sel"] == every and not yahoo.calls
+    group = lambda v: app.multiselect(key="cat_f_Index").set_value(v).run()  # noqa: E731
+    group(["DAX 40"])
+    assert app.session_state["cat_sel"] == set(indices.DAX40)
+    assert app.button(key="btn_cat_dl").label == f"Add to my cache ({len(indices.DAX40)})"
+    open_tab(app, "README")
+    open_tab(app, "Catalog")
+    group([])
+    assert app.session_state["cat_sel"] == every
+    app.button(key="btn_cat_clear").click().run()                     # touched: it stays so
+    group(["DAX 40"])
+    assert not app.session_state["cat_sel"]
+    app.button(key="btn_cat_all").click().run()
+    group([])
+    assert app.session_state["cat_sel"] == set(indices.DAX40) and not app.exception
+
+
+def test_a_tick_ends_the_automatic_selection(app):
+    open_tab(app, "Catalog")
+    app.session_state["cat_sel"].discard("AAPL")                      # what a tick of the table does
+    app.multiselect(key="cat_f_Index").set_value(["DAX 40"]).run()
+    kept = app.session_state["cat_sel"]
+    assert "MSFT" in kept and "AAPL" not in kept
+
+
+def test_both_optimizations_start_with_the_same_coverage(bl_app):  # noqa: F811
+    import tab_markowitz as mk
+    at = bl_app
+    bl_start, bl_end = (at.date_input(key=k).value for k in ("bl_start", "bl_end"))
+    bl_shown = at.multiselect(key="bl_uni_f_Coverage").value
+    open_tab(at, "Markowitz")
+    assert bl_shown == at.multiselect(key="mk_uni_f_Coverage").value == list(mk.MIN_5Y)
+    assert (bl_start, bl_end) == tuple(at.date_input(key=k).value for k in ("mk_start", "mk_end"))

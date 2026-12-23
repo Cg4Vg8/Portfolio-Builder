@@ -4,7 +4,7 @@ The model starts from the returns that would make today's market the best portfo
 
 ## Workflow
 
-1. **Investment universe.** Choose the assets, the dates, the analysis currency and the risk-free rate.
+1. **Investment universe.** Choose the assets, the dates, the analysis currency and the risk-free rate. As in Markowitz, the period starts from the last 5 years and the table shows the assets with at least 5 years of history (*Coverage*).
 2. **Market equilibrium.** Check the market capitalizations and press *Calculate market-implied returns*. *Model settings* (closed) holds the market risk aversion δ (2.5), the prior uncertainty τ (0.05) and the covariance: the defaults suit most cases.
 3. **Investor views.** Write only what you disagree with. An *absolute* view is the expected annual return of one asset, a *relative* view the difference between two. A row is used once all its cells are filled.
 4. **Portfolio optimization.** The portfolio follows the views as you type: there is no second button. Choose the objective and, if needed, the limits. The table and the chart start from the largest changes against the market.

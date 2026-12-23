@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-23 — Catalog selected at the start, same coverage in both optimizations
+
+- **Catalog**: when the app opens every asset shown is selected, as with *Select all
+  filtered*. The selection follows the filters (DAX 40: its 40 stocks) until a row is
+  ticked or a button of the selection pressed; then it is kept, as before.
+- **Black-Litterman** starts with the coverage of Markowitz: the last 5 years (they were
+  10) and, in the table, the assets with at least 5 years of history. Saved portfolios
+  keep their own dates.
+
 ## 2026-12-23 — Black-Litterman: simpler, and it says what your views do
 
 - **One button instead of two.** After *Calculate market-implied returns* the portfolio
