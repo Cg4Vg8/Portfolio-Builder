@@ -76,7 +76,7 @@ def _apply_saved(ss, settings: dict, titles):
     for key in INPUT_KEYS:
         ss.pop(key, None)
     ui.set_selection('bl_uni', [t for t in assets if t in titles])
-    ss['bl_missing'] = [t for t in assets if t not in titles]
+    ss['bl_missing'] = {'source': 'the saved portfolio', 'tickers': [t for t in assets if t not in titles]}
     ss['bl_source'] = 'Manual selection'
     saved_inputs = settings.get('bl_inputs') or {}
     for key in _ACTIVE_INPUTS:
@@ -210,7 +210,7 @@ def _cap_from_cache(ticker, end):
             if current_caps_allowed(end) and live.get('retrieved') == str(end) and live.get('row'):
                 return dict(live['row']), None
             return None, why
-        row = {'Ticker': ticker, 'Amount': cap['value'], 'Currency': cap['currency'],
+        row = {'Ticker': ticker, 'Amount': round(cap['value'], 0), 'Currency': cap['currency'],
                'Issuer': str(info.get('name') or ticker), 'Source': cap['basis']}
         if is_fund:
             return row, None
@@ -331,7 +331,7 @@ def _market_cap_inputs(ss, selected, end, base):
     table = pd.DataFrame(seed)
     table['Amount'] = pd.to_numeric(table['Amount'], errors='coerce')
     caps = st.data_editor(
-        table, hide_index=True, disabled=['Ticker', 'Source'], width='stretch',
+        table, hide_index=True, disabled=['Ticker', 'Source'], width='stretch', placeholder='',
         key='bl_ref_editor_' + _sig(scope, ss.get('bl_form_revision', 0), seed)[:16],
         column_config={'Amount': st.column_config.NumberColumn('Market cap or fund size', format='localized')},
     ).to_dict('records')
@@ -340,11 +340,18 @@ def _market_cap_inputs(ss, selected, end, base):
                 row[key] != original.get(key) for key in ('Amount', 'Currency')):
             row['Source'] = 'Manual entry'
     missing = [row['Ticker'] for row in caps if not _positive_cap(row.get('Amount'))]
-    st.caption(f'{len(caps) - len(missing)} of {len(caps)} capitalizations available for {end}.')
-    if missing:
-        st.warning('Missing capitalization for ' + ', '.join(missing) + '. Fetch it or enter an amount and currency.')
+    typed = [row['Ticker'] for row in caps if row['Source'] == 'Manual entry']    # the table still shows the old source
+    st.caption(f'{len(caps) - len(missing)} of {len(caps)} capitalizations available for {end}.'
+               + (f" Entered by hand: {', '.join(typed)}." if typed else ''))
     fetchable = [t for t in missing if not cs.is_private(t)
                  and (cs.asset_info(t).get('type') == 'Stock' or current_caps_allowed(end))]
+    manual = [t for t in missing if t not in fetchable]
+    if missing:
+        st.warning(' '.join(
+            (['Missing capitalization for ' + ', '.join(fetchable)
+              + ': fetch it, or enter an amount and a currency.'] if fetchable else [])
+            + (['Enter the capitalization (amount and currency) of ' + ', '.join(manual)
+                + ' in the table: it cannot be fetched.'] if manual else [])))
     if fetchable and st.button('Fetch missing market capitalizations', key='btn_bl_caps'):
         with st.spinner('Fetching missing market capitalizations…'):
             errors = _fetch_missing(fetchable, end)
@@ -376,13 +383,13 @@ def _view_editor(kind, titles, seed_rows, columns, config, tag):
     frame = pd.DataFrame(rows, columns=columns).astype(
         {c: ('float64' if c in (ABS_RETURN, REL_SPREAD, VIEW_ERROR) else 'string') for c in columns})
     return st.data_editor(
-        frame, num_rows='dynamic', hide_index=True, width='stretch', column_config=config,
+        frame, num_rows='dynamic', hide_index=True, width='stretch', placeholder='', column_config=config,
         key=f'bl_view_editor_{tag}_' + _sig(titles, BAYESIAN, st.session_state.get('bl_form_revision', 0))[:12])
 
 
 def _uncertainty_rows(titles):
-    st.caption('Leave both tables empty to use market-implied returns. '
-               'A view with lower uncertainty has more influence on '
+    st.caption('Leave both tables empty to use market-implied returns. A row is used once all '
+               'its cells are filled. A view with lower uncertainty has more influence on '
                'expected returns.')
     seed = [dict(r) for r in st.session_state.get('bl_seed_rows') or []]
     for r in seed:                                   # saved rows use the generic value column
@@ -390,31 +397,30 @@ def _uncertainty_rows(titles):
             r[ABS_RETURN] = r.get(VIEW_VALUE)
         elif r.get('Type') == 'Relative':
             r[REL_SPREAD] = r.get(VIEW_VALUE)
+    # no `step` in these columns: it cuts what is typed (8.25 became 8.2)
     error = st.column_config.NumberColumn(
-        VIEW_ERROR, min_value=MIN_VIEW_ERROR, default=DEFAULT_VIEW_ERROR, step=0.1, required=True,
+        VIEW_ERROR, min_value=MIN_VIEW_ERROR, default=DEFAULT_VIEW_ERROR, required=True,
         help='Enter one standard error in percentage points. For a view of 8%, an uncertainty of 3 '
              'places 5% and 11% one standard error from the estimate.')
-    c1, c2 = st.columns(2)
-    with c1:
-        st.markdown('**Absolute views** · the expected annual return of one asset')
-        absolute = _view_editor('Absolute', titles, seed, ['Asset', ABS_RETURN, VIEW_ERROR], {
-            'Asset': st.column_config.SelectboxColumn(options=titles, required=True),
-            ABS_RETURN: st.column_config.NumberColumn(
-                step=0.1, required=True, help='Enter the expected annual total return as a percentage, for example 8 for 8%.'),
-            VIEW_ERROR: error}, 'abs')
-    with c2:
-        st.markdown('**Relative views** · one asset against another')
-        relative = _view_editor('Relative', titles, seed,
-                                ['Asset', 'Versus', REL_SPREAD, VIEW_ERROR], {
-            'Asset': st.column_config.SelectboxColumn(
-                options=titles, required=True, help='Choose the asset whose expected return you want to compare.'),
-            'Versus': st.column_config.SelectboxColumn(
-                'Versus', options=titles, required=True, help='Choose the comparison asset.'),
-            REL_SPREAD: st.column_config.NumberColumn(
-                step=0.1, required=True,
-                help='Expected annual return of the first asset minus that of the comparison asset, in percentage points. '
-                     'Enter a negative value if you expect the first asset to underperform.'),
-            VIEW_ERROR: error}, 'rel')
+    # one under the other: side by side the uncertainty column was out of sight
+    st.markdown('**Absolute views** · the expected annual return of one asset')
+    absolute = _view_editor('Absolute', titles, seed, ['Asset', ABS_RETURN, VIEW_ERROR], {
+        'Asset': st.column_config.SelectboxColumn(options=titles, required=True),
+        ABS_RETURN: st.column_config.NumberColumn(
+            required=True, help='Enter the expected annual total return as a percentage, for example 8 for 8%.'),
+        VIEW_ERROR: error}, 'abs')
+    st.markdown('**Relative views** · one asset against another')
+    relative = _view_editor('Relative', titles, seed,
+                            ['Asset', 'Versus', REL_SPREAD, VIEW_ERROR], {
+        'Asset': st.column_config.SelectboxColumn(
+            options=titles, required=True, help='Choose the asset whose expected return you want to compare.'),
+        'Versus': st.column_config.SelectboxColumn(
+            'Versus', options=titles, required=True, help='Choose the comparison asset.'),
+        REL_SPREAD: st.column_config.NumberColumn(
+            required=True,
+            help='Expected annual return of the first asset minus that of the comparison asset, in percentage points. '
+                 'Enter a negative value if you expect the first asset to underperform.'),
+        VIEW_ERROR: error}, 'rel')
     tau = st.number_input(
         'Prior uncertainty (τ)', min_value=.000001, value=.05, step=.01, format='%.6f', key='bl_tau',
         help='Scales uncertainty about equilibrium returns. With view uncertainty fixed, a higher τ gives views more influence.',
@@ -468,9 +474,11 @@ def render():
     if len(titles)<2:
         st.info('Download at least two investable assets in Catalog first.'); return
     saved_inputs=ss.pop('_bl_load_settings',None)
+    saved_name=ss.pop('_bl_load_name','')
     if saved_inputs is not None:
         try:
             _apply_saved(ss,saved_inputs,titles)
+            ss['bl_loaded']=saved_name
             ss.pop('_bl_load_assets',None)
         except (ValueError,TypeError,ArithmeticError) as e:
             st.error('Saved Black-Litterman settings not loaded: '+str(e))
@@ -478,7 +486,15 @@ def render():
     pending=ss.pop('_bl_load_assets',None)
     if pending is not None:
         _reset_editors(ss)
-        ui.set_selection('bl_uni', [t for t in pending if t in titles]); ss['bl_missing']=[t for t in pending if t not in titles]
+        ui.set_selection('bl_uni', [t for t in pending if t in titles])
+        ss['bl_missing']={'source':'the selected source','tickers':[t for t in pending if t not in titles]}
+        ss.pop('bl_loaded',None)
+    if ss.get('bl_prior') is not None:
+        ss.pop('bl_loaded',None)
+    if ss.get('bl_loaded'):
+        st.info(f"Assets, period, currency, risk-free choice, capitalizations, views and objective loaded from the saved portfolio "
+                f"'{ss['bl_loaded']}'. Press *Calculate market-implied returns*, then *Calculate Black-Litterman portfolio*: "
+                "the results use the current data.")
     st.markdown('### 1. Investment universe')
     source=st.radio('Asset selection',['Manual selection','Saved watchlist','Saved portfolio'],key='bl_source',horizontal=True)
     if source!='Manual selection':
@@ -489,15 +505,14 @@ def render():
             data=watchlists.load(selected_source) if source=='Saved watchlist' else saved_portfolios.load_allocation(selected_source)
             ss['_bl_load_assets']=data.get('tickers',data.get('assets',list(data.get('weights',{}))))
             st.rerun()
-    missing=ss.get('bl_missing',[])
-    if missing:
-        st.warning('Missing from your investable cache: '+', '.join(missing))
-        if st.button('Use available assets only',key='btn_bl_skip'):
-            ss.pop('bl_missing',None); st.rerun()
+    arrived=mk.missing_block('bl',titles)
+    if arrived:
+        ui.set_selection('bl_uni',{*ss.get('bl_uni_sel',()),*arrived})
+    missing=(ss.get('bl_missing') or {}).get('tickers')
     selected=ui.pick(mk._universe_table(titles),'bl_uni',filters=('Index','Country','Currency','Sector','Type','Coverage','Data'),height=240)
     today=dt.date.today(); c1,c2,c3=st.columns(3)
-    start=c1.date_input('Start date',value=(pd.Timestamp(today)-pd.DateOffset(years=10)).date(),min_value=dt.date(1900,1,1),max_value=today,key='bl_start')
-    end=c2.date_input('End date',value=today,min_value=dt.date(1900,1,1),max_value=today,key='bl_end')
+    start=c1.date_input('Start date',value=(pd.Timestamp(today)-pd.DateOffset(years=10)).date(),min_value=dt.date(1900,1,1),max_value=today,key='bl_start',format='YYYY-MM-DD')
+    end=c2.date_input('End date',value=today,min_value=dt.date(1900,1,1),max_value=today,key='bl_end',format='YYYY-MM-DD')
     base=c3.selectbox('Analysis currency',fx.BASE_CURRENCIES,key='bl_base')
     adj_only=st.checkbox(mk.ADJ_ONLY_LABEL,value=True,key='bl_adj_only',help=mk.ADJ_ONLY_HELP)
     previous_rf=ss.get('bl_rf_sel') if ss.get('bl_rf_base')==base else None
@@ -506,8 +521,14 @@ def render():
         st.warning('The previous risk-free series is unavailable. Review the current selection before calculating.')
     st.markdown('### 2. Market equilibrium')
     st.caption('Market weights reflect each stock’s market capitalization or each fund’s size on the analysis date.')
-    if len(selected)<2 or missing or start>=end or rf is None:
-        st.info('Choose at least two eligible assets, resolve missing assets and choose a valid period and risk-free rate.'); return
+    todo = [text for needed, text in (
+        (len(selected) < 2, f'choose at least two assets ({len(selected)} selected)'),
+        (missing, 'download the missing assets, or press *Use the available ones only*'),
+        (start >= end, 'choose a start date before the end date'),
+        (rf is None, 'choose a risk-free rate, or a custom one')) if needed]
+    if todo:
+        st.info('To continue: ' + '; '.join(todo) + '.')
+        return
     stat=fr.universe_status(selected,start,end,base,adj_only); bad=stat[stat['Status']=='Excluded']
     if not bad.empty:  # the same eligibility rules as Markowitz (frontier.universe_status)
         st.warning('Not eligible for this period and currency: '+'; '.join(f'{r.Ticker}: {r.Reason}' for r in bad.itertuples()))
@@ -518,7 +539,7 @@ def render():
     caps = _market_cap_inputs(ss, selected, end, base)
     caps, dropped = _representative_caps(caps, base, end)
     if dropped:
-        st.info(f'The market portfolio uses {len(caps)} issuers from {len(selected)} selected tickers. '
+        st.info(f"The market portfolio uses {ui.count(len(caps), 'issuer')} from {len(selected)} selected tickers. "
                 'Skipped listings and their representatives: '
                 + ', '.join(f'{ticker} → {representative}' for ticker, representative in dropped.items()) + '.')
         selected = [row['Ticker'] for row in caps]
@@ -631,7 +652,9 @@ def render():
     market_return = float(w @ front.mu.to_numpy())
     market_vol = float(np.sqrt(max(0.0, w @ front.sigma.to_numpy() @ w)))
     market_sharpe = f'{(market_return - rf.rate) / market_vol:.3f}' if market_vol > 1e-12 else 'Undefined'
-    st.caption(f'Market benchmark on the same estimates · expected return {market_return:.2%} '
+    views = len(out['result'].P)                 # a row with an empty cell never gets here
+    st.caption(f'{ui.count(views, "view") if views else "No view"} used. '
+               f'Market benchmark on the same estimates · expected return {market_return:.2%} '
                f'· volatility {market_vol:.2%} · Sharpe {market_sharpe}')
     optimized = p.weights.reindex(selected).fillna(0).to_numpy()
     allocation = pd.DataFrame({'Ticker': selected, 'Market weight': w,
@@ -676,8 +699,6 @@ def render():
     mk._var_block({'panel':panel,'frontier':front},p,cap,prefix='bl')
     name=st.text_input('Save portfolio as',key='bl_save_name')
     if st.button('Save Black-Litterman portfolio',disabled=not name.strip(),key='btn_bl_save'):
-        import workspace
-        # Hold the user lock across the collision check and save.
         if len(name.strip())>120: st.error('Use a name of at most 120 characters.'); return
         estimates = r['estimates']
         rep = {
@@ -731,10 +752,7 @@ def render():
         # JSON must not contain NaN; missing capitalization editor values are not accepted in cap mode.
         try:
             json.dumps(rep,allow_nan=False)
-            with workspace.user_lock():
-                if any(saved_portfolios.summary(i)['name'].casefold()==name.strip().casefold() for i in saved_portfolios.list_allocations()):
-                    raise ValueError('Choose a new name (existing portfolio preserved).')
-                saved_portfolios.validate(dict(rep,name=name.strip()))
-                saved_portfolios.save_allocation(name.strip(),rep)
-            st.success('Saved.')
+            saved_portfolios.validate(dict(rep,name=name.strip()))
+            saved_portfolios.save_new(name,rep)
+            st.success(f"Saved '{name.strip()}': see the Saved portfolios tab.")
         except (ValueError,TypeError,TimeoutError) as e: st.error(str(e))

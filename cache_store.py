@@ -199,7 +199,7 @@ def _exchange(ticker: str):
     return suffix, _EXCHANGES.get(suffix, _DEFAULT_EXCHANGE)
 
 
-ECB_EXPECTED_AFTER = datetime.time(16, 0)   # Frankfurt; before the 18:15 Rome update
+CB_EXPECTED_AFTER = datetime.time(16, 0)    # Frankfurt, London; before the 18:15 Rome update
 
 
 # market -> provider with the same holidays (rates.publication_holidays)
@@ -240,21 +240,36 @@ def is_session_day(ticker: str, day: datetime.date) -> bool:
 
 
 _SESSION_MEMO: dict = {}
+_ONE_DAY = datetime.timedelta(days=1)
 
 
-def expected_last_session(ticker: str, now=None) -> pd.Timestamp:
-    """_expected_last_session, remembered per market and minute: every ticker
-    of one exchange has the same answer (a table of hundreds of titles asks
-    once per exchange). Session closes and publication times are whole
+def _per_minute(ticker: str, t: pd.Timestamp, compute, *of):
+    """compute(), remembered per market, minute of `t` (UTC) and `of`: every
+    ticker of one exchange has the same answer (a table of hundreds of titles
+    asks once per exchange). Session closes and publication times are whole
     minutes, so the minute is exact."""
-    t = _utc(now).floor("min")
-    key = (_market(ticker), t.value)
+    key = (_market(ticker), t.value // 60_000_000_000, *of)       # t.floor() takes 18 µs
     hit = _SESSION_MEMO.get(key)
     if hit is None:
         if len(_SESSION_MEMO) > 4096:
             _SESSION_MEMO.clear()
-        hit = _SESSION_MEMO[key] = _expected_last_session(ticker, t)
+        hit = _SESSION_MEMO[key] = compute()
     return hit
+
+
+def expected_last_session(ticker: str, now=None) -> pd.Timestamp:
+    """_expected_last_session, computed once per market and minute."""
+    t = _utc(now)
+    return _per_minute(ticker, t, lambda: _expected_last_session(ticker, t))
+
+
+def _session_before(ticker: str, day: datetime.date, sessions: int = 1) -> datetime.date:
+    """The n-th session of the ticker's market before `day`."""
+    for _ in range(sessions):
+        day -= _ONE_DAY
+        while not is_session_day(ticker, day):
+            day -= _ONE_DAY
+    return day
 
 
 def _expected_last_session(ticker: str, now=None) -> pd.Timestamp:
@@ -263,30 +278,78 @@ def _expected_last_session(ticker: str, now=None) -> pd.Timestamp:
     closed (days without a session: see is_session_day). €STR for a day is
     published by the ECB the next TARGET day at 08:00 CET, but its data API can
     lag several hours (2026-12-08: Monday's value still missing at 13:07 CET):
-    it is expected from ECB_EXPECTED_AFTER, Frankfurt time.
+    it is expected from CB_EXPECTED_AFTER, Frankfurt time. SONIA for a day is
+    published by the Bank of England the next London business day and reaches
+    its database a few days later: the value of three business days before is
+    expected from CB_EXPECTED_AFTER, London time.
     """
-    one = datetime.timedelta(days=1)
-
-    def before(day, sessions=1):              # the n-th session before `day`
-        for _ in range(sessions):
-            day -= one
-            while not is_session_day(ticker, day):
-                day -= one
-        return pd.Timestamp(day)
-
-    if ticker == "SONIA":
-        # published by the Bank of England the next London business day; its
-        # database lags a few days more: three business days back
-        return before(_utc(now).tz_convert("Europe/London").date(), 3)
-    if ticker in CB_SERIES:
+    if ticker == "SONIA":                               # counted from the day itself
+        tz, due, back = "Europe/London", CB_EXPECTED_AFTER, 3
+    elif ticker in CB_SERIES:
         # the last publication day carries the value of the business day before:
         # on a weekend the latest is Thursday's (Friday's comes out on Monday)
-        tz, due, back = "Europe/Berlin", ECB_EXPECTED_AFTER, 2
+        tz, due, back = "Europe/Berlin", CB_EXPECTED_AFTER, 2
     else:
         (tz, due), back = _exchange(ticker)[1], 1
     local = _utc(now).tz_convert(tz)
-    today = local.date()
-    return before(today + one if local.time() >= due else today, back)    # from `due`: today too
+    day = local.date() if local.time() >= due else local.date() - _ONE_DAY     # the last one due
+    return pd.Timestamp(_session_before(
+        ticker, day if ticker == "SONIA" else day + _ONE_DAY, back))
+
+
+AWAIT_HOURS = 12        # a session closed since less than this: the next update brings it
+MISSING_OK = 2          # sessions the source may lack before the history is Stale
+NOT_CURRENT = ("Update due", "No data yet", "Stale", "Update failed")   # without the last session
+
+
+def behind(ticker: str, to, asked=None, now=None) -> str:
+    """Where a public history that ends on `to` stands; `asked`: the last
+    session its source was asked for and did not have (meta["empty_check"]).
+      ""             it holds the last expected session
+      "Update due"   that session closed (or was published) less than AWAIT_HOURS
+                     ago and nothing older is missing: the next update brings it
+      "No data yet"  the source was asked for it and had no price
+      "Stale"        an update is late, or the source has had nothing for more
+                     than MISSING_OK sessions."""
+    to, asked, t = as_date(to), as_date(asked), _utc(now)
+    if pd.isna(to):
+        return "Stale"
+    exp = expected_last_session(ticker, t)
+    if to >= exp:
+        return ""
+    return _per_minute(ticker, t, lambda: _behind(ticker, to, asked, exp, t), to, asked, exp)
+
+
+def _behind(ticker: str, to, asked, exp, now) -> str:
+    if to < pd.Timestamp(_session_before(ticker, exp.date(), MISSING_OK)):
+        return "Stale"
+    if pd.notna(asked) and asked >= exp:
+        return "No data yet"
+    complete = to if pd.isna(asked) else max(to, asked)       # up to there nothing is late
+    recent = expected_last_session(ticker, now - pd.Timedelta(hours=AWAIT_HOURS)) < exp
+    return ("Update due" if recent and complete >= pd.Timestamp(_session_before(ticker, exp.date()))
+            else "Stale")
+
+
+GAP_DAYS = 30
+
+
+def recent_gaps(ticker: str, index: pd.DatetimeIndex) -> list:
+    """Sessions of the last GAP_DAYS days of a history without a price: the
+    source had none (Yahoo sometimes sends an empty bar). Stocks, ETFs and funds
+    of the markets whose holidays are known: New York, London, Frankfurt, Milan."""
+    if (_market(ticker) not in ("US", "L", "DE", "MI") or ticker.startswith("^")
+            or "=" in ticker or re.search(r"-[A-Z]{3}$", ticker) or len(index) < 2):
+        return []                                      # BTC-USD, EURUSD=X, ^IRX: other calendars
+    day, first = index.max().date(), index.min().date()
+    first = max(first, day - datetime.timedelta(days=GAP_DAYS))
+    have = set(index[-2 * GAP_DAYS:].date)
+    out = []
+    while day > first:
+        if day not in have and is_session_day(ticker, day):
+            out.append(str(day))
+        day -= _ONE_DAY
+    return out[::-1]
 
 
 # --- Files -----------------------------------------------------------------------
@@ -360,7 +423,7 @@ def is_core(ticker: str) -> bool:
 # metadata (rows, from, to, digest, ...), which only save_cache writes, together
 # with its Parquet file.
 STRUCTURAL = ("schema", "rows", "from", "to", "last_close", "columns", "digest", "saved",
-              "imported")
+              "imported", "gaps")
 STATE_SUFFIX = ".state.json"
 
 
@@ -608,6 +671,8 @@ def _layer_meta(pq: Path, js: Path) -> dict:
                          "to": str(idx.max().date()) if rows else None,
                          "last_close": float(close["Close"].iloc[-1])
                          if rows and "Close" in close else None,
+                         "gaps": recent_gaps(ticker_of(pq.stem), idx)
+                         if rows and not meta.get("imported") else [],
                          "meta_rebuilt": True})
             if gen is not None:
                 meta["digest"] = gen
@@ -715,10 +780,18 @@ def _read_meta_now(ticker: str) -> dict:
         if layer == "seed":
             state = _memo_read(_state_path(ticker), _json_reader)
             if isinstance(state, dict) and state:
-                return {**meta, **{k: v for k, v in state.items() if k not in STRUCTURAL}}
+                over = {k: v for k, v in state.items() if k not in STRUCTURAL}
+                if _asked(meta) > _asked(over):        # the daily job asked after this server
+                    over.pop("empty_check", None)
+                return {**meta, **over}
         return meta
     except Exception:                                                # noqa: BLE001
         return {}
+
+
+def _asked(meta: dict) -> str:
+    """The last session (ISO date) the source was asked for in vain ("": none)."""
+    return str((meta.get("empty_check") or {}).get("session") or "")
 
 
 def _json_reader(q):
@@ -966,6 +1039,7 @@ def _save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
         "from": str(df.index.min().date()) if len(df) else None,
         "to": str(df.index.max().date()) if len(df) else None,
         "last_close": float(df["Close"].iloc[-1]) if len(df) else None,
+        "gaps": [] if layer == "private" else recent_gaps(ticker, df.index),
         "columns": list(df.columns),
         "digest": f"{int(pd.util.hash_pandas_object(df).sum()) & (2**64 - 1):016x}",
         "saved": pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%dT%H:%M:%S.%fZ"),   # UTC: comparable across machines
@@ -989,10 +1063,13 @@ def _save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
 def data_notes(ticker: str) -> dict:
     """What the user should know about a cached ticker:
     euro_start  -> "2002-01-01" for euro-area tickers downloaded from Yahoo
-                   (history requested from that date), else None;
+                   whose history is cut there (it begins in the first days of
+                   2002: a shorter one loses nothing), else None;
     ignored_dividends -> dividends ignored as implausible."""
     meta = _read_meta(ticker)
     euro = None if meta.get("imported") else euro_cutoff(ticker)
+    if euro is not None and as_date(meta.get("from")) > euro + pd.Timedelta(days=10):
+        euro = None
     return {"euro_start": str(euro.date()) if euro is not None else None,
             "ignored_dividends": meta.get("ignored_dividends", [])}
 
@@ -1043,6 +1120,17 @@ _STEMS: dict = {}
 def seed_tickers() -> set:
     d = _seed_dir()
     return set() if d is None else {ticker_of(s) for s in _stems(d, ("parquet",))}
+
+
+def shared_bytes() -> int:
+    """Size of the shared histories on this server, all users together."""
+    total = 0
+    with os.scandir(CACHE_DIR) as files:             # one read of the folder, sizes included
+        for f in files:
+            if f.name.endswith(".parquet"):
+                with contextlib.suppress(OSError):   # deleted a moment ago
+                    total += f.stat().st_size
+    return total
 
 
 def shared_tickers() -> list:
@@ -1847,24 +1935,57 @@ def covers(ticker: str, start, end=None) -> bool:
     return True
 
 
+def _keep_stored(ticker: str, new: pd.DataFrame, stored: pd.DataFrame) -> pd.DataFrame:
+    """`new`, a history downloaded again, plus the stored sessions the source no
+    longer sends: Yahoo sometimes empties bars it had sent (on 23 December 2026
+    the last sessions of the European ETFs, there the evening before). A session
+    is kept only if its prices are on the basis of the new ones: the same Close
+    on the sessions around it (no split), and one ratio for Adj Close, applied to
+    it (a later dividend changes every earlier day in the same proportion). After
+    the last common session nothing may have changed. A bar on a day without a
+    session is not kept: the source has corrected it."""
+    if not set(new.columns) <= set(stored.columns):       # Adj Close asked for the first time
+        return new
+    common, lost = stored.index.intersection(new.index), stored.index.difference(new.index)
+    lost = lost[lost > new.index.min()]
+    lost = lost[[is_session_day(ticker, d.date()) for d in lost]] if len(lost) else lost
+    if not len(lost) or not len(common):
+        return new
+    out, at = stored.loc[lost, list(new.columns)].copy(), common.searchsorted(lost)
+    same = np.ones(len(lost), dtype=bool)
+    for col in ("Close", "Adj Close"):
+        if col in new.columns:
+            with np.errstate(divide="ignore", invalid="ignore"):
+                r = new.loc[common, col].to_numpy(float) / stored.loc[common, col].to_numpy(float)
+            r = np.r_[r[0], r, 1.0]                      # the ratio before and after each session
+            same &= np.isclose(r[at], r[at + 1], rtol=ADJ_RTOL, atol=0)
+            if col == "Close":
+                same &= np.isclose(r[at], 1.0, rtol=ADJ_RTOL, atol=0)
+            else:
+                out[col] *= r[at]
+    return pd.concat([new, out[same]]).sort_index() if same.any() else new
+
+
 def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None, info_hint=None,
-                   previous: pd.DataFrame | None = None):
+                   stored: pd.DataFrame | None = None, whole: bool = False):
     """The whole history from meta["history_start"] (none: everything the
     provider has) to meta["history_end"] (none: the last completed session).
     One download, so Adjusted Close is on a single adjustment basis.
-    `previous`: the stored history it replaces; a replacement that starts
-    later or ends earlier than it (truncated answer) is rejected (None)."""
+    `stored`: the history it replaces, whose sessions are not lost when the
+    provider no longer sends them (_keep_stored). `whole`: a replacement that
+    starts later or ends earlier than it (truncated answer) is rejected (None)."""
     start, end = meta.get("history_start"), meta.get("history_end")
     new = download(ticker, start=start, now=now, extras=extras, end=end)
     if new.empty:
         return None
-    if previous is not None and len(previous) and (
-            new.index.min() > previous.index.min() + pd.Timedelta(days=7)
-            or new.index.max() < previous.index.max()):
-        _errs()[ticker] = ("truncated", (
-            f"replacement {new.index.min().date()} – {new.index.max().date()} shorter "
-            f"than the stored {previous.index.min().date()} – {previous.index.max().date()}"))
-        return None
+    if stored is not None and len(stored):
+        new = _keep_stored(ticker, new, stored)
+        if whole and (new.index.min() > stored.index.min() + pd.Timedelta(days=7)
+                      or new.index.max() < stored.index.max()):
+            _errs()[ticker] = ("truncated", (
+                f"replacement {new.index.min().date()} – {new.index.max().date()} shorter "
+                f"than the stored {stored.index.min().date()} – {stored.index.max().date()}"))
+            return None
     # The catalog describes public instruments only. Prefer existing provider
     # metadata when present; explicit forced refresh still consults Yahoo.
     info = ({**info_hint, **(meta.get("info") or {})}
@@ -1879,6 +2000,9 @@ def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None,
     meta.update(shares.ensure(ticker, meta))  # outside the catalog: once, with the first download
     meta.update({"schema": SCHEMA_VERSION, "last_checked": _now_str(),
                  "last_full_download": _now_str(), "full_download_reason": reason})
+    expected = expected_last_session(ticker, now)
+    if not end and new.index.max() < expected:           # asked: the source does not have it
+        meta["empty_check"] = {"session": str(expected.date()), "at": str(_utc(now))}
     return save_cache(ticker, new, meta)
 
 
@@ -2101,7 +2225,8 @@ def _get_data(ticker, force, extras, now, start, end, info_hint=None):
                   else "history extended" if longer
                   else "pre-2002 history from an older version" if pre_euro
                   else "Adj Close & Dividends requested")
-        new = _full_download(ticker, meta, reason, keep_extras, now, info_hint)
+        new = _full_download(ticker, meta, reason, keep_extras, now, info_hint,
+                             stored=None if pre_euro else df)
         if new is None:
             return (df, "cache") if cached else (None, "empty")
         if cached and not force and not pre_euro:
@@ -2137,18 +2262,23 @@ def _get_data(ticker, force, extras, now, start, end, info_hint=None):
     # re-adjustment is detected on several overlapping observations
     new = download(ticker, start=last_cached - pd.Timedelta(days=OVERLAP_DAYS), now=now,
                    extras=keep_extras, end=meta.get("history_end"))
+    if new.empty and _errs().get(ticker, ("",))[0] in ("error", "rate_limited"):
+        return df, "cache"             # no answer: nothing is known, so nothing is noted (the
+                                       # error is reported and the request can be repeated)
     meta["last_checked"] = _now_str()
-    if new.empty or new.index.max() <= last_cached:
+    if new.empty or new.index.max() < expected:      # asked: the source does not have it
         meta["empty_check"] = {"session": str(expected.date()), "at": str(now_utc)}
+    else:
+        meta.pop("empty_check", None)
+    if new.empty or new.index.max() <= last_cached:
         _update_meta(ticker, {"last_checked": meta["last_checked"],
                               "empty_check": meta["empty_check"],
                               "history_end": meta.get("history_end")})
         return df, "cache"
-    meta.pop("empty_check", None)
 
     if _adjusted_since_cache(df, new):
         full = _full_download(ticker, meta, "split/dividend adjustment", keep_extras, now,
-                              info_hint, previous=df)
+                              info_hint, stored=df, whole=True)
         if full is not None:
             return full, "redownloaded"
         # The replacement failed: never append prices of a new adjustment basis
@@ -2188,32 +2318,38 @@ def _parse_date(value: str) -> pd.Timestamp:
         return pd.NaT
 
 
-def as_date(value, utc_naive: bool = False):
+def as_date(value, local: bool = False):
     """A stored date (ISO text, as the metadata keep them) as a Timestamp; NaT
     when missing or unreadable. Remembered per text: pd.to_datetime guesses the
     format of every single value (about 1 ms each), which made tables of a few
-    hundred titles slow. `utc_naive`: an aware time in UTC, without the zone."""
+    hundred titles slow. `local`: a time stored with its zone (UTC), on the
+    clock of this server, without the zone (as "last_checked")."""
     if value is None or value == "":
         return pd.NaT
-    ts = _parse_date(str(value))
-    if utc_naive and ts is not pd.NaT and ts.tzinfo is not None:
-        ts = ts.tz_convert("UTC").tz_localize(None)
+    ts = value if isinstance(value, pd.Timestamp) else _parse_date(str(value))
+    if local and ts is not pd.NaT and ts.tzinfo is not None:
+        ts = pd.Timestamp(ts.to_pydatetime().astimezone().replace(tzinfo=None))
     return ts
 
 
 def freshness(ticker: str, meta: dict, now=None) -> str:
-    """Up to date · Stale · Update failed · Range end (custom range) · Imported."""
+    """Up to date · Update due · No data yet · Stale (see behind) · Update failed
+    · Range end (custom range) · Imported."""
     if meta.get("imported"):
         return "Imported"
     to = as_date(meta.get("to"))
     if meta.get("history_end"):
         return "Range end" if pd.notna(to) else "Stale"
-    stale = pd.isna(to) or to < expected_last_session(ticker, now) or (
-        euro_cutoff(ticker) is not None and pd.notna(as_date(meta.get("from")))
-        and as_date(meta.get("from")) < EURO_START)
-    if not stale:
+    pre_euro = (euro_cutoff(ticker) is not None and pd.notna(as_date(meta.get("from")))
+                and as_date(meta.get("from")) < EURO_START)
+    state = "Stale" if pre_euro else behind(ticker, to, _asked(meta) or None, now)
+    if not state:
         return "Up to date"
-    return "Update failed" if meta.get("last_failure") else "Stale"
+    failure = meta.get("last_failure")
+    # a failure of a session that has arrived since (the daily job) is over
+    if failure and not (failure.get("session") and to >= as_date(failure["session"])):
+        return "Update failed"
+    return state
 
 
 def note_failure(ticker: str, why):
@@ -2222,11 +2358,13 @@ def note_failure(ticker: str, why):
     succeeds. Only the shared copy actually read is touched (never seed/ from
     the app, never an import)."""
     meta = _read_meta_ro(ticker)
-    old = (meta.get("last_failure") or {}).get("why")
-    new = str(why)[:300] if why else None
-    if not meta or meta.get("imported") or old == new:
+    old = meta.get("last_failure") or {}
+    new = {"why": str(why)[:300], "session": str(expected_last_session(ticker).date())
+           } if why else {}
+    if not meta or meta.get("imported") or all(old.get(k) == new.get(k)
+                                               for k in ("why", "session")):
         return
-    _update_meta(ticker, {"last_failure": {"at": _now_str(), "why": new} if new else None})
+    _update_meta(ticker, {"last_failure": {"at": _now_str(), **new} if new else None})
 
 
 @ws.consistent_read
@@ -2290,13 +2428,14 @@ def cache_overview(now=None) -> pd.DataFrame:
                 "Stored range": coverage_label(meta),
                 "Size (KB)": round(pq.stat().st_size / 1024, 1),
                 "Last update": as_date(meta.get("saved") or meta.get("last_full_download"),
-                                       utc_naive=True),
+                                       local=True),
                 "Auto update": tk in core or auto_update_enabled(tk),
                 "Last close": meta.get("last_close"),
                 **_cap_columns(tk, meta),
                 "Adj Close": "Adj Close" in cols,
                 "Dividends": "Dividends" in cols,
                 "Freshness": fresh,
+                "Missing sessions": ", ".join(meta.get("gaps") or []),
                 "Stale": fresh in ("Stale", "Update failed"),
                 "Last checked": as_date(meta.get("last_checked")),
                 "Error": "",
@@ -2311,7 +2450,7 @@ def cache_overview(now=None) -> pd.DataFrame:
                 "To": pd.NaT, "Rows": 0, "Last close": float("nan"),
                 "Market cap (bn)": float("nan"), "Market cap currency": "",
                 "Market cap date": pd.NaT,
-                "Adj Close": False, "Dividends": False, "Freshness": "",
+                "Adj Close": False, "Dividends": False, "Freshness": "", "Missing sessions": "",
                 "Stale": False, "Last checked": pd.NaT, "Error": str(e),
             })
     return pd.DataFrame(rows)
@@ -2353,7 +2492,8 @@ def _inferred_info(ticker: str) -> dict:
 @ws.consistent_read
 def asset_info(ticker: str, auto_only: bool = False) -> dict:
     """Effective name, type, currency, sector, industry of a cached ticker.
-    Priority: the user's values (Cache tab) > Yahoo's > guessed from the symbol.
+    Priority: the user's values (Cache tab) > Yahoo's (the catalog's country when
+    it has none) > guessed from the symbol.
     auto_only=True ignores the user's values (what Yahoo / the symbol say)."""
     meta = _read_meta_ro(ticker)                         # read only: new dicts built below
     import indices
@@ -2364,6 +2504,9 @@ def asset_info(ticker: str, auto_only: bool = False) -> dict:
         yahoo.setdefault("currency", currency)
     elif ticker == "ACWI":
         yahoo["country"] = "WORLD"
+    elif not yahoo.get("country"):               # downloaded before the app kept it
+        import catalog
+        yahoo["country"] = catalog.country(ticker)
     if meta.get("currency"):                             # stored by older versions
         yahoo.setdefault("currency", meta["currency"])
     if auto_only:

@@ -33,8 +33,16 @@ def load() -> pd.DataFrame:
         return pd.DataFrame(columns=COLUMNS)
     if _MEMO.get("stamp") != stamp:
         df = pd.read_csv(CATALOG, keep_default_na=False, dtype=str)
-        _MEMO.update(stamp=stamp, df=df[COLUMNS])
+        _MEMO.update(stamp=stamp, df=df[COLUMNS],
+                     country=dict(zip(df["Ticker"], df["Country"])))
     return _MEMO["df"]
+
+
+def country(ticker: str) -> str:
+    """The country of a catalog instrument ("" outside the catalog)."""
+    if "country" not in _MEMO:
+        load()
+    return _MEMO.get("country", {}).get(ticker, "")
 
 
 def bulk_download_info(tickers):
@@ -60,7 +68,8 @@ def status_of(ticker: str, mine: set, shared: set, core: set, start=None, end=No
       More history needed  in my cache, but the stored history does not cover
                            the requested range (a longer period, Full history,
                            an earlier custom start): one download extends it
-      Stale / Update failed  in my cache, behind the last session
+      Update due / No data yet / Stale / Update failed  in my cache, without the
+                           last session (cache_store.freshness)
       In my cache          in my cache, covering the request, up to date
       Available (shared) / Partially available  on the server (another user
                            downloaded it), covering / not covering the request
@@ -76,7 +85,7 @@ def status_of(ticker: str, mine: set, shared: set, core: set, start=None, end=No
         if start is not None and not cs.covers(ticker, start, end):
             return "More history needed"
         f = cs.freshness(ticker, cs._read_meta_ro(ticker))
-        return f if f in ("Stale", "Update failed") else "In my cache"
+        return f if f in cs.NOT_CURRENT else "In my cache"
     if ticker in shared:
         return ("Available (shared)" if start is None or cs.covers(ticker, start, end)
                 else "Partially available")
@@ -84,15 +93,16 @@ def status_of(ticker: str, mine: set, shared: set, core: set, start=None, end=No
 
 
 @cs.cached_table
-def with_status(df: pd.DataFrame | None = None, start=None, end=None) -> pd.DataFrame:
+def with_status(df: pd.DataFrame | None = None, start=None, end=None, also=()) -> pd.DataFrame:
     """The catalog plus the instruments only in my cache (added by me), with a
-    Cache column (Core · In my cache · More history needed · Stale · Update
-    failed · Imported (private) · Available (shared) · Partially available · Not
-    downloaded). Only file names and metadata are read: no
-    history."""
+    Cache column (Core · In my cache · More history needed · Update due · No data
+    yet · Stale · Update failed · Imported (private) · Available (shared) ·
+    Partially available · Not downloaded). `also`: other instruments to list, in
+    the catalog or not (those of a watchlist). Only file names and metadata are
+    read: no history."""
     cat = load() if df is None else df
     cached = set(cs.cached_tickers())
-    extra = sorted(cached - set(cat["Ticker"]))
+    extra = sorted((cached | set(also)) - set(cat["Ticker"]))
     if extra:
         rows = []
         for t in extra:
@@ -120,11 +130,15 @@ def with_status(df: pd.DataFrame | None = None, start=None, end=None) -> pd.Data
     return out
 
 
+WHOLE_HISTORY = ("Not downloaded", "Partially available", "More history needed")
+
+
 def needs_download(ticker: str, status: str) -> bool:
     """A network request is needed to add the instrument to my cache (or bring
-    it up to date): not on the server, shorter than requested, or stale."""
-    if status in ("Not downloaded", "Partially available", "More history needed", "Stale",
-                  "Update failed"):
+    it up to date): not on the server, shorter than requested (WHOLE_HISTORY:
+    the whole requested range is downloaded), or without the last session
+    (latest sessions only)."""
+    if status in (*WHOLE_HISTORY, *cs.NOT_CURRENT):
         return True
     if status == "Available (shared)":
         return cs.freshness(ticker, cs._read_meta_ro(ticker)) != "Up to date"

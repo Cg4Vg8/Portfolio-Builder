@@ -15,8 +15,8 @@ import catalog
 import ui
 from csv_import import (
     detect_csv_extras,
-    import_history_csv,
     parse_ticker_list,
+    read_history_csv,
     ticker_from_filename,
 )
 from ui import (
@@ -64,12 +64,16 @@ def _catalog_block(start, end, period: str, search_text=None):
         yrs = (cs.HISTORY_PERIODS.get(period) or 25) if period in cs.HISTORY_PERIODS else (
             ((end or pd.Timestamp.today()) - start).days / 365.25 if start is not None else 10)
         needs = {c: b for c, b in fx_needs(info["Currency"]).items() if b}
+        # a history already long enough only lacks its latest sessions
+        full = [t for t in need if info.at[t, "Cache"] in catalog.WHOLE_HISTORY]
+        what = ([f"{period}, ≈ {len(full) * yrs * KB_PER_YEAR / 1024:.1f} MB"] if full else []) \
+            + ([f"{len(need) - len(full)} for the latest sessions only"]
+               if len(need) > len(full) else [])
         st.caption(
             f"**{len(picked)}** selected · {len(mine)} already in my cache · "
             + (f"{len(more)} in my cache with a shorter history (extended) · " if more else "")
             + f"{len(shared)} from the shared storage (no download) · **{len(need)} network "
-            f"request{'s' if len(need) != 1 else ''}** ({period}, ≈ "
-            f"{len(need) * yrs * KB_PER_YEAR / 1024:.1f} MB)"
+            f"request{'s' if len(need) != 1 else ''}**" + (f" ({'; '.join(what)})" if what else "")
             + (" · no exchange rate in the cache for: "
                + "; ".join(f"{c} → {', '.join(b)}" for c, b in needs.items())
                + " (download the pair, e.g. " + next(
@@ -124,15 +128,18 @@ def render():
             key="multi_file",
             help="First column = tickers (a header such as Ticker / Symbol is "
                  "skipped). Merged with the tickers typed on the left, duplicates removed.")
+        file_tickers, file_invalid = [], []
         if list_file is not None:
             file_tickers, file_invalid = parse_ticker_list(list_file.getvalue())
-            c_csv.caption(f"From the file: **{len(file_tickers)}** tickers"
+            c_csv.caption(f"From the file: **{len(file_tickers)}** "
+                          f"ticker{'s' if len(file_tickers) != 1 else ''}"
                           + (f" ({', '.join(file_tickers[:15])}"
                              + (", …" if len(file_tickers) > 15 else "") + ")"
                              if file_tickers else "")
-                          + (f" · {len(file_invalid)} not valid" if file_invalid else ""))
-            # the file's tickers are simply appended to the typed text
-            ticker_text = "\n".join([ticker_text] + file_tickers + file_invalid)
+                          + (f" · {len(file_invalid)} not valid ("
+                             + ", ".join(f"'{t[:25]}'" for t in file_invalid[:5])
+                             + (", …" if len(file_invalid) > 5 else "") + ")"
+                             if file_invalid else ""))
         ck = ui.flow_row("medium")
         want_ext = ck.checkbox(
             "Also download Adj Close & Dividends", value=True, key="single_ext",
@@ -150,9 +157,12 @@ def render():
     cat_load = st.session_state.pop("_cat_load", None)
     if cat_load:
         load_clicked, ticker_text = True, " ".join(cat_load)
+        file_tickers, file_invalid = [], []
         want_ext = bool(st.session_state.get("cat_ext", True))   # the catalog's own option
-    if load_clicked and ticker_text.strip():
+    if load_clicked and (ticker_text.strip() or file_tickers or file_invalid):
         tickers_in, invalid = cs.normalize_tickers(ticker_text)
+        tickers_in = list(dict.fromkeys(tickers_in + file_tickers))    # the file after the typed
+        invalid = list(dict.fromkeys(invalid + file_invalid))          # ones, no duplicates
         results = []                                      # (ticker, source)
         failed = [(t, FAIL_REASONS["invalid"]) for t in invalid]   # (ticker, why)
         t0 = time.perf_counter()
@@ -177,10 +187,11 @@ def render():
         for r in fetched:
             if r.rows:
                 results.append((r.ticker, r.source))
-            elif r.error and r.error[0] == "not_attempted":
-                failed.append((r.ticker, NOT_ATTEMPTED))
-            else:
-                failed.append((r.ticker, fail_reason(r.ticker, r.error)))
+            if not r.ok:                          # also with a stored history, which is used
+                why = (NOT_ATTEMPTED if r.error and r.error[0] == "not_attempted"
+                       else fail_reason(r.ticker, r.error))
+                failed.append((r.ticker, f"stored history shown, not updated: {why}"
+                               if r.rows else why))
         status.empty()
         if bar is not None:
             bar.empty()
@@ -204,7 +215,7 @@ def render():
     _loaded = [(t, None, "imported" if cs.is_private(t) else src)   # (ticker, lazy, source)
                for t, src in _results if t in have]
 
-    if len(_loaded) + len(_failed) > 1:
+    if len({t for t, *_ in _loaded + _failed}) > 1:
         render_download_summary(_loaded, _failed, want_ext, key="single")
     else:
         for t, why in _failed:
@@ -276,13 +287,25 @@ def _compact_summary(results: list, failed: list, seconds):
         st.caption(" · ".join(f"**{t}**: {why}" for t, why in failed))
 
 
+def _how_read(tickers: list):
+    """How each imported file was read (dates, order of day and month, decimal
+    comma) and the rows left out, to be checked against the file."""
+    read = st.session_state.get("imp_read", {})
+    lines = [f"**{t}**: " + " · ".join(read[t]) for t in tickers if read.get(t)]
+    if lines:
+        left_out = any("left out" in x for x in lines)
+        (st.warning if left_out else st.caption)("  \n".join(lines))
+
+
 def _render_csv_import(want_ext: bool):
     """Fallback: import histories from CSV for instruments not on Yahoo Finance."""
-    with st.expander("📥 Instrument not on Yahoo Finance? Import CSV histories"):
+    with st.expander("📥 Instrument not on Yahoo Finance? Import CSV histories",
+                     key="dl_import_open", on_change="rerun"):
         st.caption(
             "Upload one or more CSV histories: a date column plus OHLCV columns or "
             "a single price column (treated as Close), optionally with Adj Close "
-            "and/or Dividends. Each file is stored in the cache under the ticker "
+            "and/or Dividends; separated by commas or semicolons, with a decimal point or "
+            "comma. Each file is stored in the cache under the ticker "
             "you choose below and becomes usable everywhere, like a downloaded "
             "ticker. See the README for the accepted column names."
         )
@@ -319,7 +342,7 @@ def _render_csv_import(want_ext: bool):
                                        "overwritten; choose another name, e.g. 'X-CSV'.")
             if st.button(f"Import {len(imp_files)} file(s) into cache", key="btn_import",
                          type="primary"):
-                loaded, failed = [], []
+                loaded, failed, read = [], [], {}
                 t0 = time.perf_counter()
                 import workspace as ws
                 mine = set(cs.private_tickers()) | set(ws.assets())
@@ -344,13 +367,12 @@ def _render_csv_import(want_ext: bool):
                     try:
                         fobj = by_name[fname]
                         fobj.seek(0)
-                        hist = import_history_csv(fobj, has_adj=bool(row["Adj Close"]),
-                                                  has_div=bool(row["Dividends"]))
-                        if hist.empty:
-                            failed.append((fname, "no valid rows found"))
-                            continue
+                        hist, notes = read_history_csv(fobj, has_adj=bool(row["Adj Close"]),
+                                                       has_div=bool(row["Dividends"]))
                         cs.save_imported(tk, hist)
                         loaded.append(tk)
+                        read[tk] = [f"{ui.count(len(hist), 'row')}, {hist.index.min().date()} → "
+                                    f"{hist.index.max().date()}", *notes]
                     except ValueError as e:
                         failed.append((fname, str(e)))
                     except Exception as e:
@@ -358,6 +380,7 @@ def _render_csv_import(want_ext: bool):
                 # kept across reruns, like the Yahoo download summary
                 st.session_state["imp_results"] = loaded
                 st.session_state["imp_failed"] = failed
+                st.session_state["imp_read"] = read
                 st.session_state["imp_time"] = time.perf_counter() - t0
 
         imp_failed = st.session_state.get("imp_failed", [])
@@ -370,6 +393,7 @@ def _render_csv_import(want_ext: bool):
                                 f"{st.session_state.get('imp_time') or 0:.1f} s")])
                 if imp_failed:
                     st.caption(" · ".join(f"**{f}**: {why}" for f, why in imp_failed))
+                _how_read(imp_ok)
             if imp_ok:
                 st.write("**My labels of the imported files: name, type, currency, country, sector, industry**")
                 st.caption("Not on Yahoo Finance, so set them here (the currency is needed "
@@ -389,9 +413,10 @@ def _render_csv_import(want_ext: bool):
                 df = cs.load_cache(t)[0]
                 if df is None:
                     continue
-                st.success(f"Imported '{t}' — {len(df)} rows, "
+                st.success(f"Imported '{t}' — {ui.count(len(df), 'row')}, "
                            f"{df.index.min().date()} → {df.index.max().date()}.")
                 show_ticker(t, df, src, extended=want_ext, key="imp")
+        _how_read([t for t, _, _ in imp_loaded])
         if imp_loaded:
             st.write("**My labels of the imported files: name, type, currency, country, sector, industry**")
             st.caption("Not on Yahoo Finance, so set them here (the currency is needed for "

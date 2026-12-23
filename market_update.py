@@ -3,9 +3,9 @@ Daily market-data update: the shipped histories (indices, exchange rates,
 risk-free rates) brought up to the last COMPLETED session.
 
 Used by
-  - tools/update_seed.py, run by GitHub Actions every day at 18:15 and 22:45
-    Europe/Rome (.github/workflows/update-data.yml): updates seed/ and commits
-    it with the status file;
+  - tools/update_seed.py, run by GitHub Actions twice a day, after 18:15 and
+    22:45 Europe/Rome (.github/workflows/update-data.yml): updates seed/ and
+    commits it with the status file;
   - the "Update market data now" button of the Cache tab: updates cache/.
 Nothing runs at app startup and there is no scheduler inside the app.
 
@@ -62,23 +62,6 @@ def _last_date(ticker: str):
     return None if d is None or len(d) == 0 else d.max()
 
 
-AWAIT_HOURS = 12        # a session missing less than this after its expected publication
-
-
-def published_since(ticker: str, now=None) -> dt.timedelta:
-    """How long the last expected session of `ticker` has been due (its market
-    closed, or the central bank published it): the time since
-    cache_store.expected_last_session last moved forward (30-minute steps)."""
-    now = cs._utc(now)
-    exp = cs.expected_last_session(ticker, now)
-    t = now
-    for _ in range(4 * 24 * 2):                    # at most 4 days back
-        t = t - dt.timedelta(minutes=30)
-        if cs.expected_last_session(ticker, t) < exp:
-            return now - t
-    return dt.timedelta(days=4)
-
-
 def market_closed_today(ticker: str, now=None) -> bool:
     """No session of the ticker's market today (weekend or exchange holiday;
     central-bank series: no publication today)."""
@@ -93,8 +76,8 @@ def market_closed_today(ticker: str, now=None) -> bool:
 def classify(ticker: str, before, after, now=None) -> str:
     """Outcome of one history after an update without errors:
     updated · up_to_date · market_closed (nothing new, the market had no
-    session today) · awaiting (the last session is due since less than
-    AWAIT_HOURS: provider publication delay) · stale."""
+    session today) · awaiting (the source does not have the last session yet) ·
+    stale (nothing for longer: see cache_store.behind, as in the Cache tab)."""
     exp = cs.expected_last_session(ticker, now)
     end = cs.stored_range(ticker)[1]
     if end is not None:                              # custom range: not updated after it
@@ -103,9 +86,8 @@ def classify(ticker: str, before, after, now=None) -> str:
         if before is None or after > before:
             return "updated"
         return "market_closed" if market_closed_today(ticker, now) else "up_to_date"
-    if after is not None and published_since(ticker, now) < dt.timedelta(hours=AWAIT_HOURS):
-        return "awaiting"
-    return "stale"
+    state = cs.behind(ticker, after, cs._asked(cs._read_meta_ro(ticker)) or None, now)
+    return "awaiting" if state in ("Update due", "No data yet") else "stale"
 
 
 OUTCOMES = {"updated": "Updated", "up_to_date": "Up to date", "market_closed": "Market closed",

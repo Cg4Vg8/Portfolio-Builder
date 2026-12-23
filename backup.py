@@ -610,9 +610,12 @@ def render():
             st.error(f"Not restored: {e}")
     rep = ss.get("_bk_report")
     if rep:
-        st.success(f"Restored: {len(rep['watchlists'])} watchlists, {len(rep['portfolios'])} "
-                   f"portfolios, {len(rep['imported'])} imported histories, "
-                   f"{len(rep['available'])} cache assets available on the server, settings.")
+        from ui import count, failed_text
+        st.success(f"Restored: {count(len(rep['watchlists']), 'watchlist')}, "
+                   f"{count(len(rep['portfolios']), 'portfolio')}, "
+                   f"{count(len(rep['imported']), 'imported history', 'imported histories')}, "
+                   f"{count(len(rep['available']), 'cache asset')} available on the server, "
+                   "settings.")
         for s in rep.get("renamed", []):
             st.caption(f"Renamed (a name already in use): {s}")
         for s in rep["skipped"]:
@@ -621,11 +624,16 @@ def render():
             st.warning("CSV imports not in this backup (restore a ZIP with data, or import "
                        "the files again): " + ", ".join(rep["missing_imports"]))
         if rep["missing"]:
-            st.warning(f"To download ({len(rep['missing'])}): " + ", ".join(rep["missing"]))
+            st.warning(f"To download ({len(rep['missing'])}): " + ", ".join(rep["missing"])
+                       + (". Not downloaded: " + failed_text(rep["failed"]) + "."
+                          if rep.get("failed") else ""))
             if st.button(f"⬇️ Download missing data ({len(rep['missing'])})",
                          key="btn_bk_missing"):
                 bar = st.progress(0.0, text="Downloading...")
                 stt = mu.update(rep["missing"], start=cs.history_start(cs.DEFAULT_PERIOD),
                                 progress=lambda q, t: bar.progress(q, text=f"Downloading {t}"))
-                rep["missing"] = sorted(stt["failed"])
+                rep["missing"], rep["failed"] = sorted(stt["failed"]), stt["failed"]
                 st.rerun()
+        if st.button("✕ Close this report", key="btn_bk_close"):
+            ss.pop("_bk_report", None)
+            st.rerun()

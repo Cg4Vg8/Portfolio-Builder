@@ -16,7 +16,7 @@ PORTFOLIO OPTIMIZER
 │   │   │   class, cache status
 │   │   ├── Status: Not downloaded · Available in shared storage · In my cache
 │   │   │   · More history needed · Imported (private) · Partially available
-│   │   │   · Stale · Update failed
+│   │   │   · Update due · No data yet · Stale · Update failed
 │   │   ├── Table with a Select tick (kept across filters)
 │   │   ├── Select all filtered · Clear selection · N selected
 │   │   │   · network requests
@@ -26,7 +26,7 @@ PORTFOLIO OPTIMIZER
 │   │   ├── ☐ Show charts and detailed information after download/import
 │   │   │   (off by default)
 │   │   └── Add to my cache · ⭐ Add to watchlist
-│   ├── Add custom ticker(s): typed and/or a CSV list (one per row) · Load
+│   ├── Add custom ticker(s): typed and/or from a file (CSV or text) · Load
 │   │   ├── Off: progress bar, then downloaded · already available
 │   │   │   · failed · time
 │   │   └── On: last-day table; per ticker chart, dividends, history
@@ -35,7 +35,7 @@ PORTFOLIO OPTIMIZER
 │   └── Not on Yahoo Finance? Import CSV histories (private to you)
 │
 ├── 🗂️ CACHE (my cache: Core · Personal · Imported)
-│   ├── Metrics: assets · core / personal / imported · stale · auto-updated
+│   ├── Metrics: assets · core / personal / imported · not up to date · auto-updated
 │   │   · storage (mine) · storage (on the server)
 │   ├── Search · Reset · Sort (several levels) · Show only · Filter by column
 │   ├── Table (tick rows · Select all filtered · Clear selection)
@@ -95,6 +95,8 @@ PORTFOLIO OPTIMIZER
 │   │   ├── Table: asset | weight | amount | price | shares
 │   │   │   | actual amount | actual weight (assets held only, total)
 │   │   └── ⬇️ Download this table (CSV)
+│   ├── Portfolio analytics (built when opened): risk split
+│   │   · correlations · track record
 │   ├── VaR and CVaR of the selected portfolio
 │   │   ├── Historical / parametric normal · confidence · horizon (days)
 │   │   └── In % and in the analysis currency · loss distribution
@@ -102,6 +104,8 @@ PORTFOLIO OPTIMIZER
 │
 ├── 📈 BLACK-LITTERMAN OPTIMIZATION
 │   ├── Select assets, dates, currency and risk-free rate
+│   │   · missing data: ⬇️ Download missing data
+│   │   · Use the available ones only
 │   ├── Market capitalizations and market risk aversion δ
 │   ├── Calculate market-implied returns
 │   ├── Absolute and relative views with standard errors · prior uncertainty τ
@@ -150,7 +154,7 @@ def render():
    sector)
 5. [⭐ Watchlists — how it works](#readme-watchlists) — universes, storage,
    what survives a restart
-6. [📊 Markowitz optimization — how it works](#readme-markowitz) — the four
+6. [📊 Markowitz optimization — how it works](#readme-markowitz) — the seven
    blocks, returns and currency, estimates, the long-only frontier, checks, caveats
 7. [Black-Litterman — methodology](#readme-bl)
 """
@@ -163,7 +167,7 @@ def render():
     st.subheader("🔎 Catalog — how it works", anchor="readme-download")
     st.markdown(
         """
-**The catalog.** The app knows 290 instruments (`catalog/assets.csv`: ticker,
+**The catalog.** The app knows 294 instruments (`catalog/assets.csv`: ticker,
 name, type, index, sector, industry, country, exchange, currency, first date).
 The table is filtered on these metadata only: browsing never reads a price
 history nor contacts a provider. The filters (Index, Country, Sector,
@@ -179,13 +183,14 @@ what is shown: they select, download or compute nothing. Tick rows or press
 and the selection is kept when the filters change. Before downloading
 the tab shows how many are selected, already cached and to download, the
 approximate size and the currencies that the cached exchange rates cannot
-convert. *Download selected* fetches only the missing histories (default 10
+convert. *Add to my cache* fetches only the missing histories (default 10
 years; 1, 3, 5, 20 years or the full history), one request per ticker.
 
 **Downloading data**
 - Type one or more Yahoo tickers (e.g. `AAPL`, `ENI.MI`, `^GSPC`) separated by
-  commas, spaces or new lines, and/or upload a **CSV with one ticker per row** (first column; a header such as
-  `Ticker` or `Symbol` is skipped): both lists are merged, duplicates removed.
+  commas, spaces or new lines, and/or upload a file: a **CSV with one ticker per row** (with a `Ticker` or
+  `Symbol` header, only that column is read, so names and weights may stand next to it) or a text with
+  several tickers per row. Both lists are merged, duplicates removed.
   Press **Load**. With one ticker its detail is shown directly; with several, the summary lists the tickers downloaded and those **not downloaded, with the
   reason**: invalid symbol, unknown/delisted ticker, Yahoo rate limit, network
   error, no data since 2002 (euro-area tickers).
@@ -194,7 +199,8 @@ years; 1, 3, 5, 20 years or the full history), one request per ticker.
   are kept up to date. Unticked, only the base **OHLCV** data is downloaded/shown.
 
 **What you see**
-- Metrics of the last completed session: Open, High, Low, Close, Volume (+ Adj Close).
+- Metrics of the last stored session: Open, High, Low, Close, Volume (+ Adj Close) and,
+  when a later session has closed, why its price is not there.
 - Dividends of the last 12 months and number of payments in the history.
 - Chart: **Close** only, or **Close and Adj Close** (2 lines) when ticked.
 - Full history table and a **Download CSV** button.
@@ -213,26 +219,35 @@ so loading a ticker again is instant unless new sessions are available.
 **Euro-area tickers** (`.MI`, `.PA`, `.DE`, `.AS`, `.MC`, …)
 - Their history is requested from Yahoo **from 2002-01-01**: before the euro,
   Yahoo mixes old-currency dividends (e.g. lire) with euro prices, and Adj Close
-  would turn negative.
+  would turn negative. A note names the histories that start there for this reason.
 
 **CSV import** (instruments not on Yahoo Finance)
 
 Upload **one or more** files at once. A table lists them: the **Ticker** to save
 each one as (proposed from the file name, editable) and whether the file has
 **Adj Close** / **Dividends** (pre-ticked when found in the header). After
-**Import**, a summary lists the imported files and those that failed, with the reason.
+**Import**, a summary lists the imported files, how each was read (order of the
+dates, decimal comma, rows left out) and those that failed, with the reason.
 
 Columns are read **by name first**, so with recognised names the **order does not
 matter**. Names are case-insensitive:
 
 | Column | Accepted names |
 |---|---|
-| Date | `Date`, `Datetime`, `Time`, `Timestamp` (otherwise the first column) |
-| Close | `Close`, `Price` |
-| Open / High / Low / Volume | `Open`, `High`, `Low`, `Volume` |
-| Adj Close | `Adj Close`, `Adj_Close`, `AdjClose`, `Adj Price`, `Adjusted Close` |
-| Dividends | `Dividends`, `Dividend`, `Div` |
+| Date | `Date`, `Datetime`, `Time`, `Timestamp`, `Data` (otherwise the first column) |
+| Close | `Close`, `Price`, `Chiusura`, `Prezzo`, `Ultimo`, `NAV`, `Quota`, `Valore quota` |
+| Open / High / Low / Volume | `Open`, `High`, `Low`, `Volume`, or `Apertura`, `Massimo` (`Max`), `Minimo` (`Min`), `Volumi` |
+| Adj Close | `Adj Close`, `AdjClose`, `Adj_Close`, `Adj Price`, `Adj_Price`, `Adjusted Close`, `Adjusted_Close`, `Chiusura rettificata` |
+| Dividends | `Dividends`, `Dividend`, `Div`, `Dividendi`, `Dividendo` |
 
+- **Format**: columns separated by commas, semicolons, tabs or `|`; dates as
+  `2024-01-31`, `31/01/2024`, `01/31/2024` or `31 Jan 2024`; decimal point or
+  decimal comma, with or without a separator of the thousands. The order of day and
+  month and the decimal mark are read from the whole file. A file that can be read
+  in two ways (every day ≤ 12, or only numbers like `1.234`), or that mixes two ways,
+  is **refused with the reason**: nothing is guessed.
+- Rows without a valid date or price (totals, notes), with a price of zero or less,
+  or of a day already in the file are left out and counted in the summary.
 - Only the date and **Close** (or `Price`) are required. Missing Open/High/Low are
   set equal to Close, a missing Volume to 0. Columns with other names are ignored.
 - **No recognised names** (e.g. a header `A,B,C,...`): the **order** is used
@@ -245,6 +260,7 @@ matter**. Names are case-insensitive:
 - ⚠️ **Mixed headers**: if some columns have recognised names but Close does not
   (e.g. `Date,Close_EUR,Adj Close`), the order is **not** used as a fallback and the
   import fails with *"Could not find a 'Close' column"*: rename that column to `Close`.
+- An Excel workbook (`.xlsx`) is not a CSV: save the sheet as CSV first.
 """
     )
 
@@ -313,6 +329,9 @@ matter**. Names are case-insensitive:
   downloaded again; if that download fails or comes back truncated, the last valid
   history is kept (never a mix of two adjustment bases) and retried later.
 - **Force refresh** (Catalog tab, next to *Also download Adj Close & Dividends*, off by default) → the whole history of the tickers being loaded is downloaded again.
+- **A stored session that Yahoo no longer sends** stays when a history is
+  downloaded again (Yahoo sometimes empties a bar it had sent), as long as its
+  prices are on the basis of the new ones: not across a split, not on a holiday.
 - **Show charts and detailed information after download/import** (Catalog tab,
   off by default; also used by the CSV import) → off, a download or import only
   fetches, checks and saves the histories and shows a compact summary
@@ -332,8 +351,11 @@ matter**. Names are case-insensitive:
   not replace an instrument already in my cache unless *Replace* is ticked.
 - **Never refreshed**: CSV-imported histories (they are not on Yahoo).
 - A file that cannot be read (corrupt) is rebuilt with a fresh download.
-- If Yahoo has nothing new for a session (e.g. an unlisted holiday), it is not
-  asked again for an hour.
+- If Yahoo has nothing for a session (an unlisted holiday, or a bar it sends
+  empty), the history is *No data yet* and Yahoo is not asked again for an hour.
+- **A request that fails** (no network, a service that does not answer) is tried
+  three times; then the stored history is used, the reason is shown and the history
+  is *Update failed* until its session arrives.
 
 **The Cache tab**
 | Column | Meaning |
@@ -347,20 +369,24 @@ matter**. Names are case-insensitive:
 | Last close | last Close in the cache |
 | Adj Close / Dividends | ✓ if those optional columns are stored |
 | Stored range | coverage requested when downloading (e.g. 10 years, full, or a custom range) |
-| Freshness | *Up to date* · *Stale* (behind the last completed session) · *Update failed* (the last update failed) · *Range end* (custom range, not updated after its end) · *Imported* |
+| Freshness | *Up to date* · *Update due* (the last session closed less than 12 hours ago: the next update brings it) · *No data yet* (the source was asked and had no price for it) · *Stale* (an update is late, or the source has had nothing for more than two sessions) · *Update failed* (the last update failed) · *Range end* (custom range, not updated after its end) · *Imported* |
+| Missing sessions | shown when there are any: sessions of the last 30 days for which the source had no price (Yahoo sometimes sends an empty bar). No value is invented; an update fills them when the source has them |
 | Auto update | whether *Update my cache now* includes it |
 | Last checked | last time the ticker was checked against Yahoo |
 
 - **Search, sort, filters**: text search, several sort levels, *Show only*
-  (Stale, No Adj Close, Errors, Imported) and Excel-style column filters;
+  (Not up to date, No Adj Close, Errors, Imported) and Excel-style column filters;
   **Reset** restores the defaults.
 - Tick rows (or *Select all filtered*), then:
-  - **🔄 Update selected** — missing sessions only; CSV imports are skipped.
+  - **🔄 Update selected** — missing sessions only; CSV imports are skipped. The
+    message says which ones were updated, which were up to date already, which
+    have no price yet at the source and which failed, with the reason.
   - **📜 Download full history** / **📏 Extend history** — download the history
     again from an earlier start (never truncates).
   - **🗑️ Remove from my cache** — the instrument leaves *your* cache; the public
     history is deleted from the server only when no other user has it in theirs;
-    your CSV imports are deleted. Core data cannot be removed.
+    your CSV imports are deleted for good, and the dialog names them. Core data cannot
+    be removed.
   - **⭐ Add to watchlist**, **Enable / Disable auto update**.
   - **⬇️ Download Close / Adj Close / OHLCV + Adj + Div** — the file is built when
     you press the button: a wide CSV (Date + one column per ticker) or a ZIP with
@@ -386,7 +412,7 @@ matter**. Names are case-insensitive:
   download or of a CSV import, and here at any time.
 - **🧨 Clear my cache** removes every personal and imported history from your
   cache (asks for confirmation); core data are kept.
-- Euro-area tickers are flagged with a note (history from 2002-01-01).
+- A note names the euro-area histories that start on 2002-01-01 because of the euro.
 """
     )
 
@@ -412,7 +438,8 @@ published: ignored by git): which histories are in *my* cache, my labels,
 automatic-update preferences, CSV imports, watchlists, saved portfolios and the
 outcome of my *Update* runs. A signed-in viewer has a folder named by a hash
 of the e-mail (the e-mail is not stored); an anonymous visitor gets a random
-folder for the browser session only, deleted 3 days after its last change.
+folder for the browser session only (kept for an hour if the connection is lost),
+deleted 3 days after its last change.
 
 **Streamlit Community Cloud.** Its file system is not persistent: a restart or
 a redeploy empties `cache/` and `users/`. Keep your work with **💾 Workspace
@@ -429,7 +456,7 @@ back as it was if anything fails (also after a crash, at the next start). With
 *Replace* off nothing existing is overwritten or deleted: a name already in use
 (ignoring upper/lower case) is restored as "name (restored)", "name (restored
 2)"… (portfolios "name (2)"…), and your cache preferences and CSV imports are
-kept. With *Replace* on, the item with the same name is replaced. The daily GitHub Actions update (18:15 and 22:45 Rome) covers the core
+kept. With *Replace* on, the item with the same name is replaced. The daily GitHub Actions update (after 18:15 and 22:45 Rome) covers the core
 data in `seed/`; the histories you added are updated by the *Update* buttons —
 or, on a computer where `users/` persists, by `python tools/update_cache.py`.
 For a single-user local install set `OHLCV_USER_SPACE` (e.g. `local`) so your
@@ -457,7 +484,7 @@ Global benchmark (default ACWI, the iShares MSCI ACWI ETF in USD) or local bench
 portfolio has the lowest estimated risk, and how much more risk must you accept
 for a higher estimated return?
 
-**One page, four blocks**
+**One page, seven blocks**
 1. **Data** — start and end date (default: the last 5 years), the
    **Investment Universe** (empty by default; the cached assets in a filterable
    table: tick them, or filter by market groups and *Select all filtered*, or
@@ -483,7 +510,10 @@ for a higher estimated return?
    **Calculate frontier**, which estimates the parameters and computes the whole
    frontier and the optimal portfolio in one step. If the data cannot be used,
    the asset and the problem are shown right there.
-2. **Efficient frontier** — risk–return chart (x = estimated annual volatility,
+2. **Data and method** (collapsible) — effective period and number of common
+   returns, estimated return and volatility of each asset, annualised covariance
+   matrix, formulas and assumptions.
+3. **Efficient frontier** — risk–return chart (x = estimated annual volatility,
    y = estimated annual return, both in %): the single assets (name on hover),
    the efficient branch, $r_f$ and the **capital market line**, the global
    minimum-variance portfolio, the **optimal (maximum Sharpe ratio)** portfolio
@@ -497,12 +527,15 @@ for a higher estimated return?
    volatility below 1% (e.g. a money-market ETF) is flagged: it behaves almost
    like a risk-free asset, so the low end of the frontier looks like a straight
    line from it rather than a curve.
-3. **Selected portfolio** — estimated annual return, volatility and Sharpe
+4. **Selected portfolio** — estimated annual return, volatility and Sharpe
    ratio; table of the assets held (zero weights are not listed) and of the
    part at $r_f$, largest first, with the total: weight, amount for the capital
    (default 10,000 in the analysis currency), end-date price, shares (whole by
    default) and the actual amounts and weights they give; download it as CSV.
-5. **VaR and CVaR** — of the selected portfolio, on the daily
+5. **Portfolio analytics** (collapsible, built when opened) — share of the risk of
+   each asset, correlation map of the covariance used, growth and drawdown over
+   the sample next to an equal-weight portfolio.
+6. **VaR and CVaR** — of the selected portfolio, on the daily
    returns of the sample: historical simulation or parametric normal,
    confidence 90 / 95 / 99%, horizon in days (overlapping h-day returns or
    1-day × √h), in % and as an amount of the capital, with the loss
@@ -515,11 +548,9 @@ for a higher estimated return?
    obligation beyond the capital — and is flagged; an infinite return stops the
    calculation with a message. The daily returns are those of the Adjusted Close prices
    (dividends already included, never added again), plus the part at $r_f$,
-   minus the short borrow cost (cost / 252 a day on the short notional). **Save portfolio** (at the end) stores the selected
-   portfolio in *Saved portfolios*.
-4. **Data and method** (collapsible) — effective period and number of common
-   returns, estimated return and volatility of each asset, annualised covariance
-   matrix, formulas and assumptions.
+   minus the short borrow cost (cost / 252 a day on the short notional).
+7. **Save portfolio** — stores the selected portfolio in *Saved portfolios*. A name
+   already in use is refused and the saved portfolio is kept as it is.
 
 Changing assets, period, currency, weight limits or risk-free rate discards
 the frontier (press *Calculate frontier* again); so does any change of the
@@ -594,7 +625,7 @@ Moving the target only picks a point already computed.
     st.latex(r"r_{i,t} = \frac{P_{i,t}}{P_{i,t-1}} - 1")
     st.markdown(r"**Currency conversion.** A price in currency $c$ is converted with the "
                 r"daily rate $X_t$ (units of the analysis currency per 1 $c$, Yahoo symbol "
-                r"`cBASE=X`, e.g. `USDEUR=X`; else the inverse or a cross through USD), taken "
+                r"`cBASE=X`, e.g. `USDEUR=X`; else the inverse or a cross through USD or GBP), taken "
                 r"from the cache as of each date (latest past value, at most 7 days old), so "
                 r"the return includes the exchange-rate return:")
     st.latex(r"\begin{gathered}P^{base}_{i,t} = P_{i,t}\,X_t \\ \Downarrow \\ "
@@ -688,12 +719,12 @@ portfolio that an earlier version saved over its index file is recovered.
 
 **Data storage and speed.** Three layers. The **catalog**
 (`catalog/assets.csv`, metadata only: ticker, name, type, index, sector,
-industry, country, exchange, currency, first date) lists the 290 known
+industry, country, exchange, currency, first date) lists the 294 known
 instruments — the market groups S&P 100, DAX 40, FTSE MIB and FTSE 100 (all 100
 constituents) and the core series — and is browsed, filtered and
 selected in the **Catalog** tab without reading any history. The **core data**
 are 13 series: the exchange rates EURUSD, GBPUSD, GBPEUR, GBPCHF, GBPJPY
-(inverses and USD crosses are derived), the risk-free rates €STR, ^IRX,
+(inverses and crosses through USD or GBP are derived), the risk-free rates €STR, ^IRX,
 SONIA and the five beta benchmark ETFs (returns on Adjusted Close) ACWI, OEF, EXS1.DE,
 MIBA.MI, CUKX.L, read in place from the read-only
 `seed/` folder. No individual stock is shipped: select stocks in the Catalog and press *Add to
@@ -734,19 +765,22 @@ exceptions are saved with the portfolio and restored by *Load*. Short positions
 are theoretical: share quantities are computed only for long-only portfolios;
 long, short, net and gross exposures are shown.
 
-**Daily market-data update.** Every day (weekends included) at 18:15 and
-22:45 Europe/Rome — after the European and the New York close — a GitHub Actions job (`.github/workflows/update-data.yml`) brings
+**Daily market-data update.** Twice a day (weekends included), after 18:15 and
+22:45 Europe/Rome — the European and the New York close — a GitHub Actions job (`.github/workflows/update-data.yml`) brings
 the shipped histories, every other history stored in `seed/` and the public
 symbols listed in `seed/extra_tickers.txt` (never portfolios or personal data)
 up to the last completed session of each market — a history already up to date
 (e.g. on a weekend or holiday) is not requested and no observation is created —
 incremental, with retries and backoff, today's incomplete session never stored
-— and commits `seed/` and its status file. GitHub's cron is in UTC and can run
-late or drop runs, so the job is triggered at minutes 23 and 53 from 14:23 to 22:53 UTC and
-works only on the first trigger at or after each slot in Rome (CEST or CET)
-without a completed run since that slot; a failed run is retried at the next trigger. Each history ends as
-*updated*, *up to date*, *stale* (no error but the last session is missing) or
-*failed* (old data kept); the run is *ok*, *partial* or *failed*. The **Cache**
+— and commits `seed/` and its status file. GitHub starts scheduled jobs when it has
+room: in December 2026 about one trigger every three hours was served, so the data of
+the evening can arrive in the night. The job is therefore triggered every 15 minutes
+all day and works only on the first trigger at or after each slot in Rome (CEST or CET)
+without a completed run since that slot; a failed run is retried after an hour. Until
+the job has run, a core series is *Update due* for 12 hours, then *Stale*. Each history ends as
+*updated*, *up to date*, *market closed*, *awaiting publication* (the source has no price
+for the last session yet), *stale* or *failed* (old data kept); the run is *ok*, *partial* or
+*failed*. The **Cache**
 tab shows the last successful update, the last attempt, the next one and these
 counts (in a collapsible panel built only when opened), and has an *Update
 market data now* button, which also updates the instruments you added (CSV
@@ -760,8 +794,8 @@ all 100 constituents after the 1 October 2026 changes. The quarterly review
 announced 2 December takes effect 21 December 2026. London prices and dividends are mostly quoted in pence
 (GBp, 1 GBP = 100 GBp): they are divided by 100 once, when converted (returns,
 amounts and share quantities in GBP or any other currency); Compass and IHG are
-quoted in USD. Inverse pairs (EURGBP = 1 / GBPEUR) and crosses through USD are
-derived, never stored. A daily price change of 20× or more is reported as a
+quoted in USD. Inverse pairs (EURGBP = 1 / GBPEUR) and crosses through USD or GBP
+(EURCHF = EURGBP × GBPCHF) are derived, never stored. A daily price change of 20× or more is reported as a
 probable unit error of the source instead of being used. SONIA comes from the
 Bank of England database (series IUDSOIA, overnight, act/365: effective
 (1 + r/365)^365 − 1); its database lags a few business days. A session's bar is stored only

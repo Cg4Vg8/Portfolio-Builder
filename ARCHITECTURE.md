@@ -237,12 +237,14 @@ Streamlit secrets — not introduced without authorisation.
 * **Core data** — the 13 series of `indices.core_tickers()` (5 exchange rates, 3
   risk-free rates, five benchmark ETFs) plus the symbols listed in
   `seed/extra_tickers.txt` (empty by default). GitHub Actions
-  (`.github/workflows/update-data.yml`), every day at
-  18:15 and 22:45 Europe/Rome — after the European (18:00 Rome) and the New York
-  close (cron at :23 and :53, 16–22 UTC; `update_schedule.is_due` runs the first trigger
+  (`.github/workflows/update-data.yml`), every day after
+  18:15 and 22:45 Europe/Rome — the European (18:00 Rome) and the New York
+  close (cron every 15 minutes, all day, because GitHub serves only some of the
+  triggers: about one every three hours when measured, 17–21 December 2026;
+  `update_schedule.is_due` runs the first trigger
   at or after each slot, CET or CEST, decided by the dependency-free preflight
-  `tools/due.py` before anything is installed; a failed run is retried at the next
-  trigger; concurrency group against overlapping runs; an OS file lock, released
+  `tools/due.py` before anything is installed; a failed run is retried after an hour
+  (`RETRY_AFTER`); concurrency group against overlapping runs; an OS file lock, released
   if the process dies, against a manual run in the same checkout). It updates `seed/` and commits it with
   the status file (ok / partial / failed; each series updated, up to date, stale or
   failed). Independent of Streamlit.
@@ -255,15 +257,33 @@ Streamlit secrets — not introduced without authorisation.
 * **Inactive assets** — catalog-only instruments are never requested.
 
 Scheduling: a run started before a slot (e.g. by hand in the morning) does not
-count for that slot; a failed run is retried at the next trigger; CET/CEST is handled
+count for that slot; a failed run is retried after an hour; CET/CEST is handled
 by computing the slot in Europe/Rome. Every run writes a status report, also when it
 stops on an unexpected error (`failed_status`; the workflow commits it with
 `if: always()`). Outcome per series: *Updated* · *Up to date* · *Market closed* (no
-session today) · *Awaiting publication* (the last session is due since less than 12
-hours: provider delay) · *Stale* · *Failed*; a failed history is shown as *Update
-failed* until an update succeeds. €STR of day D is published on D+1 (TARGET2 days),
-SONIA on D+1 (London): weekends and holidays are not flagged as stale. The holidays
-known (`cache_store.is_session_day`): New York, London, Frankfurt, Milan, TARGET.
+session today) · *Awaiting publication* (*Update due* or *No data yet* below) ·
+*Stale* · *Failed*; a failed history is shown as *Update failed* until its session
+arrives. €STR of day D is published on D+1 (TARGET2 days), SONIA on D+1 (London) but
+in the Bank of England's database a few days later: its value of three business days
+before is expected from 16:00 London. Weekends and holidays are not flagged as stale.
+The holidays known (`cache_store.is_session_day`): New York, London, Frankfurt, Milan,
+TARGET.
+
+Is a history up to date? One rule for the app and for the job, `cache_store.behind`:
+* *Update due* — only the last session is missing and it closed less than
+  `AWAIT_HOURS` (12) ago: the next update brings it;
+* *No data yet* — the source was asked for that session (`empty_check` in the
+  metadata) and had no price; at most `MISSING_OK` (2) sessions;
+* *Stale* — anything older: an update is late, or the source has had nothing for long.
+
+Sessions missing inside a history (`recent_gaps`, last 30 days, only the markets whose
+holidays are known) are computed when a history is saved, stored in its metadata
+(`gaps`) and shown in the *Missing sessions* column: Yahoo sometimes sends a bar with
+no values. They are never filled with invented values. Yahoo may also withdraw a bar
+it had sent: when a whole history is downloaded again, the stored sessions it lacks are
+kept if they are on the basis of the new prices (`_keep_stored`: same Close around them,
+one ratio for Adj Close). A request that failed is never noted as a missing price: it
+is repeated, then reported.
 
 Rules for every update: incremental (only missing sessions), today's session only
 after its exchange closed (Europe 18:00 Rome, London 17:00 local = 18:00 Rome), weekends and
@@ -486,7 +506,7 @@ the 52 + 52 frontier points, max-Sharpe, CML, VaR / CVaR and KKT residuals
   user's names / notes stay (they are now *Downloaded* or *Imported*).
 * Saved portfolios load as before (settings, limits, risk-free choice).
 * To get back a history that was in the old seed: Catalog → select it (or *Select
-  whole index*) → *Download selected* (choose *Full history* for the whole series).
+  whole index*) → *Add to my cache* (choose *Full history* for the whole series).
 * Git history was not rewritten: old seed files remain in past commits.
 * 2026-12-06 (per-user storage): CSV imports left in the shared `cache/` by older
   versions are moved to `users/local/imported/` (never shown to visitors of a shared

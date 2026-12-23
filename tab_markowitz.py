@@ -25,7 +25,7 @@ import frontier as fr
 import cache_store as cs
 from cache_store import cached_tickers, display_name
 from fx import BASE_CURRENCIES
-from ui import metric_row, money_col, pct_col, show_df
+from ui import count, fail_reason, failed_text, metric_row, money_col, pct_col, show_df
 
 TAB_TITLE = "Markowitz optimization"
 DEFAULT_YEARS = 5
@@ -50,7 +50,7 @@ def assumptions(base: str) -> str:
             "returns and covariances estimated using the selected models on dates common to all "
             "assets: μ from daily returns ×252, Σ from daily returns ×252 or weekly returns ×52 "
             "(see *Covariance returns*) · optimal portfolio = maximum Sharpe ratio for the "
-            "risk-free rate below.")
+            "chosen risk-free rate.")
 
 
 def label(t: str) -> str:
@@ -99,9 +99,13 @@ def _apply_pending_load(titles: list):
         st.session_state["mk_limits_ver"] = st.session_state.get("mk_limits_ver", 0) + 1
     if isinstance(s.get("mk_rf"), (int, float)):
         st.session_state["mk_rf"] = float(s["mk_rf"])
-    st.session_state["mk_loaded"] = {"name": load.get("name", ""),
-                                     "point": bool(load.get("target")),
-                                     "missing": []}           # listed by the universe block
+    for k in ("mk_frontier", "mk_sel", "mk_error"):          # of the settings just replaced
+        st.session_state.pop(k, None)
+    st.session_state["mk_loaded"] = {
+        "name": load.get("name", ""), "point": bool(load.get("target")),
+        # a Black–Litterman portfolio has its own settings: only its assets are used here
+        "what": ("Assets, period, currency, risk-free choice and weight limits"
+                 if s.get("mk_start") else "Assets")}
     st.session_state["_mk_autocalc"] = load.get("target") or {}
 
 
@@ -113,6 +117,8 @@ def set_universe(tickers: list, source: str | None = None, titles=None):
     available ones only*, and the calculation waits for that choice."""
     from ui import set_selection
     ss = st.session_state
+    for k in ("mk_loaded", "_mk_autocalc"):          # a saved analysis still waiting for assets
+        ss.pop(k, None)
     have = set(cached_titles() if titles is None else titles)
     ss["mk_assets"] = [t for t in tickers if t in have]
     ss["mk_missing"] = {"source": source or "the selection",
@@ -142,8 +148,7 @@ def _universe_table(titles: list) -> pd.DataFrame:
     df["Coverage"] = pd.cut(yrs, [-1, 3, 5, 10, 20, 1e9],
                             labels=["< 3 years", "3-5 years", "5-10 years", "10-20 years",
                                     "20+ years"]).astype(str)
-    df["Data"] = ["Stale" if pd.notna(d) and d < cs.expected_last_session(t) else "Up to date"
-                  for t, d in zip(df["Ticker"], last)]
+    df["Data"] = [cs.freshness(t, cs._read_meta_ro(t)) for t in df["Ticker"]]
     return df.drop(columns=["Cache", "Industry", "Exchange"])
 
 
@@ -200,7 +205,9 @@ def _universe_block(titles: list, start, end, base: str) -> list:
     ss = st.session_state
     st.markdown("**Investment Universe**")
     _universe_source(titles)
-    _missing_block()
+    arrived = missing_block("mk", titles)
+    if arrived:
+        ss["mk_assets"] = [*ss.get("mk_assets", []), *arrived]
     # mk_assets set elsewhere (saved settings, a restored backup...) replaces the
     # table selection; otherwise the table (ticks, Select all, Clear) decides
     if "mk_uni_sel" not in ss or ss.get("_mk_uni_synced") != ss.get("mk_assets", []):
@@ -218,7 +225,7 @@ def _universe_block(titles: list, start, end, base: str) -> list:
         import watchlists as wl
         try:
             wl.save(wname, selected, overwrite=False)
-            st.success(f"Watchlist '{wname.strip()}' saved ({len(selected)} assets).")
+            st.success(f"Watchlist '{wname.strip()}' saved ({count(len(selected), 'asset')}).")
         except ValueError as e:
             st.error(str(e))
     missing = len((ss.get("mk_missing") or {}).get("tickers", []))
@@ -248,34 +255,46 @@ def _universe_block(titles: list, start, end, base: str) -> list:
     return ok
 
 
-def _missing_block():
+def missing_block(prefix: str, titles: list) -> list:
     """One compact warning for the instruments of a loaded universe that are not
-    in my cache: download them, or explicitly use the available ones only."""
+    in my cache: download them, or explicitly use the available ones only.
+    Returns the ones that have arrived since (this button, the Catalog tab...):
+    the caller adds them to its selection. Those that are no assets (exchange
+    rates, interest rates, indices of a watchlist) are left out, with a note.
+    Shared with Black–Litterman."""
     ss = st.session_state
-    miss = ss.get("mk_missing")
-    if not miss or not miss.get("tickers"):
-        return
-    t = miss["tickers"]
+    key = f"{prefix}_missing"
+    miss = ss.get(key)
+    if not miss:
+        return []
+    cached = set(cached_tickers())
+    arrived = [t for t in miss["tickers"] if t in titles]
+    out = miss["left_out"] = miss.get("left_out", []) + [
+        t for t in miss["tickers"] if t in cached and t not in titles]
+    t = miss["tickers"] = [x for x in miss["tickers"] if x not in cached]
+    if out:
+        st.caption(f"Left out: {', '.join(out)} of {miss['source']} (exchange rates, interest "
+                   "rates and indices are not assets to invest in).")
+    if not t:
+        if not out:
+            ss.pop(key)
+        return arrived
+    failed = failed_text({x: why for x, why in miss.get("failed", {}).items() if x in t})
     st.warning(f"**{len(t)}** asset{'s' if len(t) != 1 else ''} of {miss['source']} "
-               f"{'are' if len(t) != 1 else 'is'} not in your cache: {', '.join(t)}.")
+               f"{'are' if len(t) != 1 else 'is'} not in your cache: {', '.join(t)}."
+               + (f" Not downloaded: {failed}." if failed else ""))
     c1, c2, _ = st.columns([1.3, 1.3, 1.4])
-    if c1.button(f"⬇️ Download missing data ({len(t)})", key="btn_mk_missing",
+    if c1.button(f"⬇️ Download missing data ({len(t)})", key=f"btn_{prefix}_missing",
                  type="primary", width="stretch"):
-        import cache_store as cs
         import market_update as mu
         bar = st.progress(0.0, text="Downloading...")
-        stt = mu.update(t, start=cs.history_start(cs.DEFAULT_PERIOD),
-                        progress=lambda q, x: bar.progress(q, text=f"Downloading {x}"))
-        done = [x for x in t if x not in stt["failed"]]
-        from ui import set_selection
-        ss["mk_assets"] = list(ss.get("mk_assets", [])) + done
-        set_selection("mk_uni", ss["mk_assets"])
-        ss["mk_missing"]["tickers"] = sorted(stt["failed"])
-        if not ss["mk_missing"]["tickers"]:
-            ss.pop("mk_missing")
+        miss["failed"] = mu.update(
+            t, start=cs.history_start(cs.DEFAULT_PERIOD),
+            progress=lambda q, x: bar.progress(q, text=f"Downloading {x}"))["failed"]
         st.rerun()
-    c2.button("Use the available ones only", key="btn_mk_missing_skip", width="stretch",
-              on_click=lambda: ss.pop("mk_missing", None))
+    c2.button("Use the available ones only", key=f"btn_{prefix}_missing_skip", width="stretch",
+              on_click=lambda: ss.pop(key, None))
+    return arrived
 
 
 def _data_block(titles: list):
@@ -317,31 +336,29 @@ def _data_block(titles: list):
                rf.source if rf else None, round(rf.rate, 12) if rf else None, limits, repr(capm_settings), _CALC_VERSION)
         # a result or an error of other inputs is discarded
         res = st.session_state.get("mk_frontier")
-        changed = res is not None and res["sig"] != sig
-        if res is not None and not changed and data_changed(res):
-            changed = True                    # prices, rates or currencies rewritten since
-            st.info("The data of these assets, exchange rates or risk-free rate changed "
-                    "since the calculation: calculate the frontier again.")
-        if changed:
-            for k in ("mk_frontier", "mk_sel"):
+        stale = ""
+        if res is not None and res["sig"] != sig:
+            stale = "Assets, period, currency, estimator, weight limits or risk-free rate changed"
+        elif res is not None and data_changed(res):   # prices, rates or currencies rewritten
+            stale = ("The data of these assets, the exchange rates or the risk-free rate changed "
+                     "since the calculation")
+        if stale:
+            for k in ("mk_frontier", "mk_sel", "mk_loaded"):
                 st.session_state.pop(k, None)
         err = st.session_state.get("mk_error")
         if err is not None and err["sig"] != sig:
             st.session_state.pop("mk_error", None)
         loaded = st.session_state.get("mk_loaded")
-        if loaded:
-            st.info(f"Assets, period, currency, risk-free choice and weight limits loaded from the saved "
-                    f"analysis '{loaded['name']}'"
-                    + (f" (not in the cache: {', '.join(loaded['missing'])})"
-                       if loaded["missing"] else "")
-                    + "; the frontier is recalculated on the current data"
-                    + (" and the saved point is selected again." if loaded.get("point")
-                       else ". Its objective and constraints are not used here."))
-        auto = st.session_state.pop("_mk_autocalc", None)       # just loaded: compute now
+        if loaded and loaded.setdefault("inputs", sig[1:6]) != sig[1:6]:
+            for k in ("mk_loaded", "_mk_autocalc"):    # no longer the saved analysis
+                st.session_state.pop(k, None)
+        note = st.empty()                              # what a saved analysis brought back
         import constraints as cn
         infeasible = bool(limits is not None and selected and cn.feasibility(limits, selected))
         pending = bool((st.session_state.get("mk_missing") or {}).get("tickers"))
         blocked = len(selected) < 2 or rf is None or infeasible or pending or not capm_ready
+        # just loaded: compute now, or as soon as its missing assets are settled
+        auto = None if pending else st.session_state.pop("_mk_autocalc", None)
         if st.button("Calculate frontier", type="primary", key="btn_frontier",
                      disabled=blocked):
             st.session_state.pop("mk_loaded", None)
@@ -355,7 +372,19 @@ def _data_block(titles: list):
             _calculate(list(selected), start, end, base, rf, rf_txt, sig, limits, capm_settings)
             if auto and "mk_frontier" in st.session_state:
                 st.session_state["_mk_pick"] = auto                 # restore the saved point
-        if len(selected) < 2:
+        loaded = st.session_state.get("mk_loaded")
+        if loaded:
+            if "mk_frontier" in st.session_state:
+                then = "; the frontier is recalculated on the current data" + (
+                    " and the saved point is selected again." if loaded["point"]
+                    else ". The saved weights are not used here.")
+            else:
+                then = (": the frontier is recalculated once the missing assets are downloaded "
+                        "or left out (above)." if pending else ".")
+            note.info(f"{loaded['what']} loaded from the saved analysis '{loaded['name']}'{then}")
+        if start >= end:                                 # no asset is eligible then
+            st.caption("Choose a start date before the end date.")
+        elif len(selected) < 2:
             st.caption("Choose at least two eligible assets.")
         elif pending:
             st.caption("Some assets are missing: download them or use the available ones "
@@ -369,11 +398,12 @@ def _data_block(titles: list):
             st.error("**Frontier not calculated.** " + err["message"])
             for t, why in err["problems"].items():
                 st.markdown(f"- **{t}** — {why}")
-        elif changed:
-            st.info("Assets, period, currency, estimator, weight limits or risk-free rate changed: the "
-                    "previous frontier was discarded. Press **Calculate frontier**.")
+        elif stale and "mk_frontier" not in st.session_state:
+            st.info(f"{stale}: the previous frontier was discarded. Press **Calculate frontier**.")
 
 
+RETURN_LABELS = {"Historical": "Historical arithmetic mean", "CAPM": "CAPM",
+                 "Hybrid": "Hybrid Historical–CAPM"}
 COV_LABELS = {"Historical sample": "Historical sample",
               "Ledoit–Wolf": "Ledoit–Wolf shrinkage",
               "Index model (global)": "Index model · global index",
@@ -433,8 +463,8 @@ def _capm_block(selected, start, end):
     import capm
     import indices
     ss = st.session_state
-    method = st.selectbox("Expected returns estimation", ["Historical", "CAPM", "Hybrid"],
-                          key="mk_estimator", format_func=lambda x: {"Historical":"Historical arithmetic mean", "CAPM":"CAPM", "Hybrid":"Hybrid Historical–CAPM"}[x])
+    method = st.selectbox("Expected returns estimation", list(RETURN_LABELS),
+                          key="mk_estimator", format_func=RETURN_LABELS.get)
     if method == "Historical":
         ss.pop("mk_capm_mapping", None)
         ss.pop("mk_capm_premiums", None)
@@ -478,10 +508,14 @@ def _capm_block(selected, start, end):
                                     help="Default benchmark ETFs are shipped with the app. Use this to refresh data or fetch a custom benchmark."):
             for b in benchmarks:
                 try:
-                    with cs.own_job():
+                    with cs.own_job() as job:
                         df, src = cs.get_data(b, extras=True, start=pd.Timestamp(end)-pd.DateOffset(years=years), end=pd.Timestamp(end) if end < datetime.date.today() else None, add=False)
+                    why = fail_reason(b, job.errors[b]) if b in job.errors else ""
                     if df is None or df.empty or "Adj Close" not in df:
-                        st.error(f"{b}: adjusted history unavailable ({src})")
+                        st.error(f"{b}: adjusted history unavailable ({why or src})")
+                    elif why:
+                        st.warning(f"{b}: not updated ({why}); stored history "
+                                   f"{df.index.min().date()} – {df.index.max().date()}")
                     else:
                         st.write(f"{b}: {src}; {df.index.min().date()} – {df.index.max().date()}")
                 except Exception as e:
@@ -622,10 +656,10 @@ def _rf_block(base: str, end, prefix="mk"):
     manual = r2.number_input("Custom rate (% p.a., effective)", value=2.0, step=0.25,
                              min_value=-99.0, max_value=1000.0,
                              format="%.2f", key=f"{prefix}_rf", disabled=sel != fr.CUSTOM_RF)
-    if default is None:
-        st.warning(f"No {base} risk-free series with a value on or before the end date is "
-                   "available: choose another series or a custom rate.")
     if sel is None:
+        if default is None:                              # until one is chosen
+            st.warning(f"No {base} risk-free series with a value on or before the end date is "
+                       "available: choose another series or a custom rate.")
         return None, "", None, manual
     rf, txt = fr.risk_free_of(sel, base, end, manual / 100.0)
     if rf is None:
@@ -682,7 +716,7 @@ def _limits_block(selected: list, prefix="mk"):
                                  "Max (%)": [saved.get(t, (None, None))[1] for t in selected]})
             ed = st.data_editor(
                 base, key=f"{prefix}_limits_editor_{ss.get(prefix + '_limits_ver', 0)}", hide_index=True,
-                disabled=["Asset"], width="stretch", column_config={
+                disabled=["Asset"], width="stretch", placeholder="", column_config={
                     "Min (%)": st.column_config.NumberColumn(
                         min_value=-100.0 if short else 0.0, max_value=200.0),
                     "Max (%)": st.column_config.NumberColumn(min_value=-100.0,
@@ -707,15 +741,13 @@ def _limits_block(selected: list, prefix="mk"):
 
 def data_inputs(titles, currencies, base: str, rf_key) -> list:
     """Every cached series a result depends on: the titles, each exchange rate
-    the conversion may use (direct, inverse or through USD) and the risk-free
-    series (none for a custom rate)."""
+    the conversion may use (fx.rate_symbols) and the risk-free series (none for
+    a custom rate)."""
     import fx
     deps = set(titles)
     for ccy in {fx.major_currency(c)[0] for c in currencies if c}:
         if ccy and ccy != base:
-            for a, b in ((ccy, base), (ccy, "USD"), ("USD", base)):
-                if a != b:
-                    deps |= {fx.fx_symbol(a, b), fx.fx_symbol(b, a)}
+            deps |= fx.rate_symbols(ccy, base)
     if rf_key and rf_key != fr.CUSTOM_RF:
         deps.add(rf_key)
     return sorted(deps)
@@ -1012,11 +1044,16 @@ def weights_table(p, names: dict, capital: float | None = None, prices=None,
     return t.drop(columns="Ticker"), alloc, note
 
 
+ASSET_WIDTH = 220             # px, at most
+
+
 def table_config(tab: pd.DataFrame, whole: bool = True) -> dict:
     """Column formats of the selected-portfolio table (also used by the Saved tab)."""
     cfg = {c: money_col() for c in tab.columns
            if c.startswith(("Amount", "Actual amount", "Price"))}
     cfg["Weight"] = pct_col()
+    # a long name never pushes the weights out of sight (in full on a click)
+    cfg["Asset"] = st.column_config.TextColumn(width=ASSET_WIDTH)
     if "Actual weight" in tab:
         cfg["Actual weight"] = pct_col()
     if "Shares" in tab:
@@ -1412,10 +1449,12 @@ def _results():
         if not name.strip():
             st.warning("Enter a name first.")
         else:
-            stem = saved_portfolios.save_allocation(name.strip(), saved_report(
-                res, p, short_name(p, on_cml, kind), capital, alloc,
-                tab, whole))
-            st.success(f"Saved '{name.strip()}' ({stem}.json): see the Saved portfolios tab.")
+            try:
+                saved_portfolios.save_new(name, saved_report(
+                    res, p, short_name(p, on_cml, kind), capital, alloc, tab, whole))
+                st.success(f"Saved '{name.strip()}': see the Saved portfolios tab.")
+            except (ValueError, TimeoutError) as e:
+                st.error(str(e))
 
 
 def portfolio_daily_returns(R: pd.DataFrame, p, rf,
@@ -1778,7 +1817,7 @@ def render():
                "See the formulas in *Data and method* below "
                "and in the README tab.")
     titles = cached_titles()
-    if len(titles) < 2 and not st.session_state.get("mk_missing"):
+    if len(titles) < 2 and not (st.session_state.get("mk_missing") or {}).get("tickers"):
         st.info("At least two assets are needed in the cache: download them in the "
                 "*Catalog* tab first.")
         return

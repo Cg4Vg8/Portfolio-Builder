@@ -127,7 +127,8 @@ def test_expected_values_follow_the_publication_calendars():
                            ("ESTR", "2027-03-29 15:30", "2027-03-24"),     # Easter Monday
                            ("SONIA", "2026-12-28 12:00", "2026-12-22"),
                            ("SONIA", "2026-12-29 12:00", "2026-12-22"),
-                           ("SONIA", "2026-12-16 12:00", "2026-12-11")]:
+                           ("SONIA", "2026-12-16 15:59", "2026-12-10"),    # from 16:00 London
+                           ("SONIA", "2026-12-16 16:00", "2026-12-11")]:
         got = cs.expected_last_session(key, now)
         assert got == pd.Timestamp(want), (key, now, got)
         # never a value the provider has not published yet: the rule behind r_f

@@ -2,11 +2,15 @@
 # European closes, 18:00 Rome) and at 22:45 (after the New York close: US-quoted series, exchange
 # rates, ^IRX). Markets that are closed are not requested: no request, no
 # artificial observation. GitHub cron is in UTC, ignores daylight saving, may
-# start late and drops scheduled runs under load (above all those at minute
-# 0): the job is triggered at minutes 23 and 53 from 16:23 to 22:53 UTC and
-# the update runs only on the first trigger at or after each slot (CET or
-# CEST, update_schedule.py). A standard-library preflight (tools/due.py) decides
-# that before any dependency is installed: the other triggers end in seconds. Series updated:
+# start hours late and drops scheduled runs under load (above all those at
+# minute 0): with triggers at :23 and :53 from 16 to 22 UTC, a run started
+# about every three hours, the first one up to four hours after the first
+# trigger (17-21 December 2026). The job is therefore triggered every 15
+# minutes, all day: a run is never far from the slots, and a lost evening is
+# recovered in the night. The update runs only on the first trigger at or after
+# each slot (CET or CEST, update_schedule.py). A standard-library preflight
+# (tools/due.py) decides that before any dependency is installed: the other
+# triggers end in seconds (Actions are free for a public repository). Series updated:
 # the core series (indices.core_tickers) plus the symbols of
 # seed/extra_tickers.txt (one public symbol per line); another history in seed/
 # is not updated. Once a week also catalog/shares.json (shares outstanding of
@@ -16,7 +20,7 @@ name: Update market data
 
 on:
   schedule:
-    - cron: "23,53 16-22 * * *"
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch: {}
 
 concurrency:

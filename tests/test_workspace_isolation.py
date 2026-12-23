@@ -468,12 +468,13 @@ def test_a_failed_run_still_writes_a_report(tmp_path):
 
 
 def test_failed_update_is_shown_as_update_failed(yahoo):
-    cs.get_data("AAPL")
+    df = cs.get_data("AAPL")[0]
+    cs.save_cache("AAPL", df.iloc[:-3], cs._read_meta("AAPL"))
+    assert cs.freshness("AAPL", cs._read_meta_ro("AAPL")) == "Stale"
     cs.note_failure("AAPL", "HTTP 500")
-    meta = cs._read_meta_ro("AAPL")
+    assert cs.freshness("AAPL", cs._read_meta_ro("AAPL")) == "Update failed"
     later = pd.Timestamp.now(tz="UTC") + pd.Timedelta(days=10)
-    assert cs.freshness("AAPL", meta, later) == "Update failed"
-    yahoo.data["AAPL"] = yahoo.data["AAPL"]
+    assert cs.freshness("AAPL", cs._read_meta_ro("AAPL"), later) == "Update failed"
     cs.get_data("AAPL", force=True)                                   # a success clears it
     assert "last_failure" not in cs._read_meta_ro("AAPL")
 

@@ -140,10 +140,29 @@ def export_csv(name: str) -> bytes:
     return ("Ticker\n" + "\n".join((load(name) or {}).get("tickers", [])) + "\n").encode()
 
 
+def save_imported(name: str, tickers) -> dict:
+    """Save an imported watchlist. A name already in use (ignoring case) is
+    kept, and the import becomes "name (imported)", "name (imported 2)"..."""
+    name = _clean_name(name)
+    with ws.user_lock():
+        taken = {w["name"].casefold() for w in _all(fresh=True)}
+        new, n = name, 0
+        while new.casefold() in taken:
+            n += 1
+            tail = " (imported)" if n == 1 else f" (imported {n})"
+            new = name[:MAX_NAME - len(tail)].rstrip() + tail
+        return save(new, tickers, overwrite=False)
+
+
 def parse_import(raw: bytes, filename: str = "") -> tuple:
-    """(name or "", tickers) from an exported JSON watchlist or a CSV / text
-    list (first column, a 'Ticker' / 'Symbol' header skipped). ValueError for
-    files too large or not readable."""
+    """(name or "", tickers) of read_import."""
+    return read_import(raw, filename)[:2]
+
+
+def read_import(raw: bytes, filename: str = "") -> tuple:
+    """(name or "", tickers, values that are not tickers) from an exported JSON
+    watchlist or a CSV / text list (csv_import.parse_ticker_list). ValueError
+    for files too large, not readable or without tickers."""
     if len(raw) > MAX_IMPORT_BYTES:
         raise ValueError("File too large for a watchlist (max 1 MB).")
     text = raw.decode("utf-8-sig", errors="replace")
@@ -155,11 +174,14 @@ def parse_import(raw: bytes, filename: str = "") -> tuple:
             raise ValueError(f"not valid JSON ({e.msg})") from None
         if not isinstance(d, dict) or not isinstance(d.get("tickers", []), list):
             raise ValueError("not a watchlist file")
-        tks = cs.normalize_tickers(" ".join(map(str, d.get("tickers") or [])))[0]
-        return str(d.get("name") or stem)[:MAX_NAME], tks
-    first = [line.split(",")[0].split(";")[0].strip() for line in text.splitlines()]
-    first = [t for t in first if t and t.lower() not in ("ticker", "symbol", "tickers")]
-    return stem, cs.normalize_tickers(" ".join(first))[0]
+        tks, bad = cs.normalize_tickers(" ".join(map(str, d.get("tickers") or [])))
+        return str(d.get("name") or stem)[:MAX_NAME], tks, bad
+    from csv_import import parse_ticker_list
+    tks, bad = parse_ticker_list(raw)
+    if not tks:
+        raise ValueError("no tickers found in the file" + (
+            f" (not valid: {', '.join(bad[:5])})" if bad else ""))
+    return stem, tks, bad
 
 
 def using(tickers) -> dict:

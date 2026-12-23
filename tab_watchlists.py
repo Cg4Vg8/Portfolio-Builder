@@ -8,7 +8,8 @@ import streamlit as st
 
 import cache_store as cs
 import watchlists as wl
-from ui import NEW_WATCHLIST, flow_row, pick, set_selection
+from ui import (NEW_WATCHLIST, count, failed_text, flow_row, fmt_time, pick, set_selection,
+                show_outcome)
 
 
 def _goto(name):
@@ -51,12 +52,14 @@ def _download_missing(missing: list):
     ok = len(missing) - len(status["failed"])
     st.session_state["wl_msg"] = (f"Downloaded {ok} of {len(missing)} "
                                   f"({cs.DEFAULT_PERIOD})." + (
-        " Failed: " + "; ".join(f"{t} ({w})" for t, w in status["failed"].items())
-        if status["failed"] else ""))
+        " Failed: " + failed_text(status["failed"]) if status["failed"] else ""))
 
 
 def _import_export(name: str | None):
-    with st.expander("⇅ Import / export"):
+    ss = st.session_state
+    # with a key the section stays as it is (open, with its messages) when the
+    # page around it changes
+    with st.expander("⇅ Import / export", key="wl_io_open", on_change="rerun"):
         if name:
             e1, e2 = st.columns(2)
             e1.download_button("Export JSON", wl.export_json(name), f"{name}.json",
@@ -65,14 +68,19 @@ def _import_export(name: str | None):
                                key="dl_wl_csv", width="stretch")
         up = st.file_uploader("Import a watchlist (JSON exported here, or a CSV / text list "
                               "with one ticker per row)", type=["json", "csv", "txt"],
-                              key="imp_watchlist")
+                              key=f"imp_watchlist_{ss.get('_wl_imports', 0)}")
         if up is not None and st.button("Import", key="btn_wl_import"):
             try:
-                n, tks = wl.parse_import(up.getvalue(), up.name)
+                n, tks, bad = wl.read_import(up.getvalue(), up.name)
                 n = n or "Imported"
-                if n in wl.names():
-                    n = f"{n} (imported)"
-                _goto(wl.save(n, tks, overwrite=False)["name"])
+                new = wl.save_imported(n, tks)["name"]
+                ss["wl_msg"] = (f"Imported '{new}' ({count(len(tks), 'asset')})"
+                                + (f": a watchlist '{n}' already exists and is kept"
+                                   if new != n else "") + "."
+                                + (" Left out, not tickers: " + ", ".join(bad[:10])
+                                   + (", …" if len(bad) > 10 else "") + "." if bad else ""))
+                ss["_wl_imports"] = ss.get("_wl_imports", 0) + 1       # an empty uploader
+                _goto(new)
                 st.rerun()
             except ValueError as e:
                 st.error(f"Not imported: {e}")
@@ -88,7 +96,7 @@ def render(markowitz_label: str, bl_label=None):
     name = _select_block()
     msg = st.session_state.pop("wl_msg", None)
     if msg:
-        st.success(msg)
+        show_outcome(msg)
     if name is None:
         _import_export(None)
         return
@@ -97,15 +105,20 @@ def render(markowitz_label: str, bl_label=None):
 
     # B. edit assets: one searchable selector of the catalog
     import catalog
-    st.markdown(f"**Assets** · created {data.get('created', '-')} · modified "
-                f"{data.get('modified', '-')}")
+    st.markdown(f"**Assets** · created {fmt_time(data.get('created'))} · modified "
+                f"{fmt_time(data.get('modified'))}")
     key = f"wl_ed_{data.get('id', name)}"
     ss = st.session_state
     base = (data.get("modified"), tuple(tickers))
     if ss.get(key + "_base") != base:                   # changed elsewhere (e.g. ⭐ Add to
         set_selection(key, tickers)                     # watchlist): the editor follows it
         ss[key + "_base"] = base
-    sel = pick(catalog.with_status(), key, initial=tickers,
+    # every instrument of the list has its row, also one that is neither in the
+    # catalog nor in my cache; the saved list comes first, in its order
+    table = catalog.with_status(also=tuple(tickers))
+    place = {t: i for i, t in enumerate(tickers)}
+    order = table["Ticker"].map(place).fillna(len(place)).argsort(kind="stable")
+    sel = pick(table.iloc[order], key, initial=tickers,
                label="in the watchlist", filters=("Index", "Currency", "Cache"),
                columns=["Ticker", "Name", "Currency", "Cache"], height=280)
     changed = set(sel) != set(tickers)
@@ -117,7 +130,7 @@ def render(markowitz_label: str, bl_label=None):
                    width="content"):
         keep = set(sel)
         wl.save(name, [t for t in tickers if t in keep] + [t for t in sel if t not in tickers])
-        st.session_state["wl_msg"] = f"'{name}' saved ({len(sel)} assets)."
+        st.session_state["wl_msg"] = f"'{name}' saved ({count(len(sel), 'asset')})."
         st.rerun()
     with a.popover("✏️ Rename", width="content"):
         other = st.text_input("New name", key="wl_other")

@@ -89,7 +89,8 @@ def risk_split_chart(tickers: list):
     one adds more risk than capital (risk_split_data)."""
     bars = alt.Chart(alt.NamedData("split")).mark_bar(
         cornerRadiusEnd=3, height={"band": 0.8}).encode(
-        y=alt.Y("Ticker:N", sort=tickers, title=None, axis=alt.Axis(labelLimit=160)),
+        y=alt.Y("Ticker:N", sort=tickers, title=None,
+                axis=alt.Axis(labelLimit=160, labelOverlap=False, labelFlush=False)),
         yOffset=alt.YOffset("Measure:N", sort=["Weight", "Share of risk"]),
         x=alt.X("%:Q", title="% of the capital / % of the portfolio volatility"),
         color=alt.Color("Measure:N", scale=alt.Scale(domain=["Weight", "Share of risk"],
@@ -98,7 +99,9 @@ def risk_split_chart(tickers: list):
         tooltip=[alt.Tooltip("Asset:N"), alt.Tooltip("Measure:N"),
                  alt.Tooltip("%:Q", format=".2f", title="%")])
     zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color=AXIS_COLOR).encode(x="x:Q")
-    return _white(alt.layer(bars, zero).properties(height=max(160, 34 * len(tickers))))
+    # the axis, the legend and the margins take about 95 px of the height: a title
+    # needs its own 28 for its two bars and its name
+    return _white(alt.layer(bars, zero).properties(height=max(160, 95 + 28 * len(tickers))))
 
 
 def risk_split_data(rc: pd.DataFrame, names: dict) -> dict:
@@ -112,17 +115,21 @@ def risk_split_data(rc: pd.DataFrame, names: dict) -> dict:
 
 def correlation_heatmap(corr: pd.DataFrame, names: dict):
     """Correlation matrix as a heat map (blue −1 … white 0 … red +1), with the
-    values written in the cells when they fit."""
+    values written in the cells when they fit. Every row has its name; the
+    columns, in the same order, up to 14 titles (then as many as fit)."""
     n = len(corr)
     tickers = list(corr.index)
     # long form without the matrix labels as column names (a ticker may be "A")
     df = pd.DataFrame({"row": np.repeat(tickers, n), "col": np.tile(tickers, n),
                        "rho": corr.to_numpy(float).ravel()})
     df["Pair"] = [f"{names.get(a, a)} ↔ {names.get(b, b)}" for a, b in zip(df["row"], df["col"])]
-    axis = alt.Axis(labelAngle=-45, labelLimit=120)
-    base = alt.Chart(df).encode(x=alt.X("col:N", sort=tickers, title=None, axis=axis),
-                                y=alt.Y("row:N", sort=tickers, title=None,
-                                        axis=alt.Axis(labelLimit=120)))
+    base = alt.Chart(df).encode(
+        x=alt.X("col:N", sort=tickers, title=None, axis=alt.Axis(
+            labelAngle=-45, labelLimit=120, labelFlush=False,
+            labelOverlap=False if n <= 14 else "greedy")),
+        y=alt.Y("row:N", sort=tickers, title=None, axis=alt.Axis(
+            labelLimit=120, labelFlush=False, labelOverlap=False,
+            labelFontSize=12 if n <= 34 else 10)))
     cells = base.mark_rect(stroke="white", strokeWidth=1).encode(
         color=alt.Color("rho:Q", scale=alt.Scale(scheme="redblue", domain=[-1, 1], reverse=True),
                         legend=alt.Legend(title="ρ", orient="right", gradientLength=180)),
@@ -133,7 +140,8 @@ def correlation_heatmap(corr: pd.DataFrame, names: dict):
             text=alt.Text("rho:Q", format=".2f"),
             color=alt.condition("abs(datum.rho) > 0.6", alt.value("white"),
                                 alt.value(AXIS_COLOR))))
-    side = max(220, min(36 * n, 640))
+    # the names of the columns and the margins take about 95 px: 13 or more for a row
+    side = max(220, min(36 * n, 640), 95 + 13 * n)
     return _white(alt.layer(*layers).properties(height=side))
 
 

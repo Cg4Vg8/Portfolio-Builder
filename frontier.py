@@ -126,6 +126,12 @@ def load_adjusted(tickers: list, adj_only: bool = True):
     (price only: dividends not included); those titles are listed in
     prices.attrs["close_used"]. Adjusted Close is always preferred."""
     import cache_store as cs
+    with cs.composite_read():         # one snapshot, one lock for all the titles
+        return _load_adjusted(tickers, adj_only)
+
+
+def _load_adjusted(tickers: list, adj_only: bool):
+    import cache_store as cs
     cols, ccys, problems, close_used = {}, {}, {}, []
     for t in tickers:                 # only the Adj Close column is read from each file
         adj = cs.load_column(t, "Adj Close")
@@ -386,8 +392,11 @@ def _universe_status(cs, tickers, start, end, base, adj_only) -> pd.DataFrame:
             if n <= MIN_RETURNS:
                 status, why = "Excluded", f"Insufficient historical data ({n} prices in the period)"
             elif adj_only and "Adj Close" not in (meta.get("columns") or ["Adj Close"]):
-                status, why = "Excluded", ("No Adjusted Close (fetch it in the Cache tab, or "
-                                           "switch off 'Use Adjusted Close only')")
+                status, why = "Excluded", (
+                    "No Adjusted Close (" + ("not in the imported file: import it again with "
+                                             "that column" if meta.get("imported") else
+                                             "fetch it in the Cache tab")
+                    + ", or switch off 'Use Adjusted Close only')")
             elif ccy is None:
                 status, why = "Excluded", "Currency unknown (set it in the Cache tab)"
             elif ccy != base and fx_cover is None:
@@ -466,9 +475,10 @@ def complete_period_prices(prices: pd.Series | pd.DataFrame, rule: str, end=None
     cutoff = p.index[-1].normalize()
     if end is not None:
         cutoff = min(pd.Timestamp(end).normalize(), max(cutoff, last_full_day()))
-    periods = p.index.to_period(rule)
-    p = p.loc[periods.end_time.normalize() <= cutoff]
-    return p.groupby(p.index.to_period(rule)).tail(1)
+    ends = p.index.to_period(rule).asi8              # the dates are sorted: so are the periods
+    last = pd.Period(cutoff, rule)
+    done = last.ordinal if last.end_time.normalize() <= cutoff else last.ordinal - 1
+    return p.iloc[np.flatnonzero((np.diff(ends, append=ends[-1] + 1) != 0) & (ends <= done))]
 
 
 def period_returns(prices: pd.DataFrame, rule: str = "W-FRI", *, end=None) -> pd.DataFrame:
@@ -956,11 +966,12 @@ def rate_quotes(key: str, end=None, download: bool = False):
     if download and stale:
         src = ("the " + cs.CB_SERIES[key]) if key in cs.CB_SERIES else "Yahoo Finance"
         try:
-            with cs.own_job():
+            with cs.own_job() as job:
                 df, _ = cs.get_data(key)
-            if df is not None and not df.empty:
+            why = job.errors.get(key)              # a failed request gives the stored history
+            if df is not None and not df.empty and why is None:
                 return df["Close"], f"{key} updated from {src}"
-            note = f"no data from {src}"
+            note = (why or ("", ""))[1] or f"no data from {src}"
         except Exception as e:                                       # noqa: BLE001
             note = f"{src} not reachable ({e})"
         if not have:

@@ -95,14 +95,14 @@ def test_restored_settings_win_without_a_widget_state_warning(yahoo, monkeypatch
 
 
 def test_market_data_cron_avoids_minute_zero_and_covers_the_rome_evening():
-    """GitHub drops scheduled runs under load, above all at minute 0: the
-    hourly triggers start off the hour and run late enough to recover a day
-    whose first triggers were dropped (is_due keeps one update a day)."""
+    """GitHub drops scheduled runs under load, above all at minute 0, and starts
+    the others hours late: triggers off the hour, all day (is_due keeps one
+    update per slot)."""
     text = (ROOT / ".github/workflows/update-data.yml").read_text(encoding="utf-8")
     cron = next(l.split('"')[1] for l in text.splitlines() if "cron:" in l)
-    minute, hours = cron.split()[:2]
-    first, last = (int(h) for h in hours.split("-"))
-    assert minute != "0"
+    minutes, hours = cron.split()[:2]
+    assert not {"0", "*"} & set(minutes.split(",")) and len(minutes.split(",")) >= 2
+    first, last = (0, 23) if hours == "*" else (int(h) for h in hours.split("-"))
     assert first <= 16 and last >= 21           # 18:15 Rome in CEST is 16:15 UTC
 
 
@@ -114,8 +114,14 @@ def test_cache_tab_add_adj_close_is_on_by_default(app):
 
 @pytest.mark.parametrize("extras", [True, False])
 def test_single_euro_ticker_shows_note(app, extras):
+    app.session_state["cat_cov"] = "Full history"            # cut at 2002
     load(app, "UNI.MI", extras=extras, details=True)
     assert has_note(app, "UNI.MI")
+
+
+def test_a_history_that_starts_after_2002_has_no_note(app):
+    load(app, "UNI.MI")                                       # the default: 10 years
+    assert not any(NOTE in v for v in notes(app))
 
 
 def test_single_us_ticker_has_no_note(app):
@@ -137,6 +143,7 @@ def test_multiple_tickers_summary_shows_note_and_failures(app):
 
 
 def test_cache_tab_shows_note(app):
+    app.session_state["cat_cov"] = "Full history"
     load(app, "UNI.MI")
     open_tab(app, "Cache")
     uni = cache_row(app, "UNI.MI")
@@ -318,7 +325,7 @@ def test_cache_download_includes_adj_close_by_default(app):
 
 def test_cache_message_shown_below_actions_box():
     tab = src_of("tab_cache")
-    shown = tab.index("    if cache_msg:\n        st.success(cache_msg)\n    _market_data_monitor")
+    shown = tab.index("    if cache_msg:\n        ui.show_outcome(cache_msg)\n    _market_data_monitor")
     assert tab.index("    _actions(selected, overview)") < shown
 
 
@@ -361,11 +368,11 @@ def test_cache_toolbar_filters_and_sort(app, yahoo):
     assert t == sorted(t, key=str.upper, reverse=True)
     cap = " ".join(c.value for c in app.caption)
     assert "sorted by Ticker ↓" in cap
-    # quick filter: stale only (none here) and reset
+    # quick filter: not up to date only (none here) and reset
     app.session_state["cache_quick"] = ["stale"]
     app.run()
     assert all(is_stale(r) for _, r in _cache_table(app).iterrows())
-    assert "filters: Stale" in " ".join(c.value for c in app.caption)
+    assert "filters: Not up to date" in " ".join(c.value for c in app.caption)
     app.button(key="btn_cache_reset").click().run()
     assert app.session_state["cache_quick"] == [] and app.session_state["cache_sort"] == ["Ticker ↑"]
     assert app.session_state["cache_ver"] == 1                  # column filters recreated
@@ -572,7 +579,8 @@ def test_range_filter_keeps_filtering_while_its_section_is_closed(app):
     open_tab(app, "Cache")
     app.session_state["cache_filters_open"] = True
     app.run()
-    rows = [s for s in app.slider if s.key and s.key.startswith("cache_f0_Market cap")]
+    # not the market cap: it goes when the shipped share counts are 400 days old
+    rows = [s for s in app.slider if s.key and s.key.startswith("cache_f0_Last close")]
     assert rows, [s.key for s in app.slider]
     s = rows[0]
     lo, hi = s.value

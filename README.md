@@ -63,8 +63,9 @@ Yahoo Finance and the ECB are replaced by fakes in
   FTSE 100 — all 100 members — plus core series); histories are downloaded on
   demand, or imported from your own CSV files (kept private).
 - **Cache** — one shared copy of each public history, updated incrementally only
-  when a new trading day is available; automatic update every day at 18:15
-  and 22:45 Europe/Rome, after the European and the New York close (GitHub Actions).
+  when a new trading day is available; the core series are updated twice a day, after
+  18:15 and 22:45 Europe/Rome — the European and the New York close (GitHub Actions
+  starts the job when it has room, usually within a few hours).
 - **Markowitz optimization** — efficient frontier, global minimum variance,
   maximum Sharpe ratio and capital market line for a risk-free rate (€STR, ^IRX,
   SONIA or custom); weight limits and short selling (Clarabel QP); VaR / CVaR;

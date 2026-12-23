@@ -7,6 +7,14 @@
 [global]
 disableWidgetStateDuplicationWarning = true
 
+# A visit is kept for an hour after the connection is lost (closed laptop,
+# weak signal; Streamlit's default is 2 minutes): the page comes back as it
+# was. Without it every choice is lost and, for a visitor who has not signed
+# in, the private space too. A kept visit takes about 2 MB of memory with a
+# calculated frontier; Streamlit keeps at most 128, the oldest go first.
+[server]
+disconnectedSessionTTL = 3600
+
 [client]
 # no "Deploy" button or developer menu for the people using the app
 toolbarMode = "minimal"

@@ -13,12 +13,13 @@ import streamlit as st
 import cache_store as cs
 import table_tools as tt
 import ui
-from ui import euro_note_text, show_euro_note
+from ui import count, show_euro_note
 
 CACHE_SORT_FIELDS = ["Ticker", "Category", "Name", "Type", "Sector", "Index", "Currency",
                      "Source", "From", "To", "Rows", "Coverage (years)", "Size (KB)",
-                     "Freshness", "Last close", "Market cap (bn)", "Last update", "Last checked"]
-CACHE_QUICK = {"stale": "Stale", "no_adj": "No Adj Close", "errors": "With errors",
+                     "Freshness", "Missing sessions", "Last close", "Market cap (bn)",
+                     "Last update", "Last checked"]
+CACHE_QUICK = {"stale": "Not up to date", "no_adj": "No Adj Close", "errors": "With errors",
                "imported": "Imported"}
 CACHE_SORT_DEFAULT = ["Ticker ↑"]
 CACHE_FILTER_COLUMNS = ["Ticker", "Category", "Name", "Type", "Sector", "Exchange", "Country",
@@ -29,9 +30,10 @@ CACHE_FILTER_COLUMNS = ["Ticker", "Category", "Name", "Type", "Sector", "Exchang
                         "Auto update"]
 CACHE_COLUMNS = ["Ticker", "Category", "Name", "Type", "Sector", "Index", "Currency",
                  "Source", "From", "To", "Coverage (years)", "Stored range", "Freshness",
-                 "Last update", "Auto update", "Size (KB)", "Rows", "Last close",
+                 "Missing sessions", "Last update", "Auto update", "Size (KB)", "Rows", "Last close",
                  "Market cap (bn)", "Market cap currency", "Market cap date", "Adj Close",
                  "Dividends", "Exchange", "Country", "Last checked", "Error"]
+IF_ANY = ("Missing sessions", "Error")          # columns shown when a row has a value
 
 
 def ticker_list_csv(tickers) -> bytes:
@@ -57,7 +59,7 @@ def cache_base_mask(overview: pd.DataFrame) -> pd.Series:
               | overview["Name"].fillna("").str.upper().str.contains(q, regex=False))
     quick = ss.get("cache_quick") or []
     if "stale" in quick:
-        m &= overview["Stale"].astype(bool)
+        m &= overview["Freshness"].isin(cs.NOT_CURRENT)
     if "no_adj" in quick:
         m &= ~overview["Adj Close"].astype(bool)
     if "errors" in quick:
@@ -126,13 +128,13 @@ def export_payload(selected: list, kind: str, fmt: str, today=None) -> dict:
             for tk in series:         # one instrument in memory at a time
                 zf.writestr(f"{tk}_{slug}.csv", frame(tk).to_csv(date_format="%Y-%m-%d"))
         out.update(data=buf.getvalue(), name=f"{slug}_{len(series)}_tickers_{stamp}.zip",
-                   mime="application/zip", label=f"💾 ZIP ({len(series)} files)")
+                   mime="application/zip", label=f"💾 ZIP ({count(len(series), 'file')})")
     else:
         wide = pd.DataFrame(series).sort_index()
         wide.index.name = "Date"
         out.update(data=wide.to_csv(date_format="%Y-%m-%d").encode("utf-8"),
                    name=f"{slug}_{len(series)}_tickers_{stamp}.csv", mime="text/csv",
-                   label=f"💾 Wide CSV ({len(series)} tickers)")
+                   label=f"💾 Wide CSV ({count(len(series), 'ticker')})")
     return out
 
 
@@ -169,7 +171,10 @@ def _repair_adj_close(selected: list, overview: pd.DataFrame) -> str:
     for r in fetched:
         df = cs.load_cache(r.ticker)[0] if r.rows else None
         ok = df is not None and "Adj Close" in df.columns and df["Adj Close"].notna().any()
-        (done if ok else failed).append(r.ticker)       # failed: "not available from Yahoo"
+        if ok:
+            done.append(r.ticker)
+        else:                                      # with the reason when the request failed
+            failed.append(r.ticker + ("" if r.ok else f" ({ui.fail_reason(r.ticker, r.error)})"))
     if bar is not None:
         bar.empty()
     parts = []
@@ -236,7 +241,7 @@ def _update_cached(selected: list, imported: set, full: bool, add_ext: bool,
                    start=None) -> str:
     """Refresh the selected tickers from Yahoo (`start`: extend the coverage);
     returns a summary message."""
-    done, failed = [], []
+    done, again, current, waiting, failed = [], [], [], [], {}
     skipped = [tk for tk in selected if tk in imported]
     bar = st.progress(0.0, text="Updating...")
     fetched, _job = cs.fetch_many(
@@ -244,25 +249,27 @@ def _update_cached(selected: list, imported: set, full: bool, add_ext: bool,
         progress=lambda n, total, tk: bar.progress(n / total, text=f"Updating... {tk}"))
     for r in fetched:
         tk = r.ticker
-        if r.error and r.error[0] == "not_attempted":
-            failed.append(f"{tk} (not attempted: Yahoo rate limit, retry later)")
+        if not r.ok:                                  # also with its stored prices kept
+            kind, why = r.error or ("no_data", "")
+            failed.setdefault(ui.fail_reason(tk, (kind, why)).rstrip(". "), []).append(tk)
+            if kind != "not_attempted":
+                cs.note_failure(tk, why or kind.replace("_", " "))
             continue
-        cs.note_failure(tk, None if r.rows else (r.error[1] or r.error[0]))
-        if not r.rows:
-            failed.append(tk)
-            continue
+        cs.note_failure(tk, None)
         info = cs._read_meta(tk).get("info") or {}
         if full or not all(info.get(k) for k in ("name", "type", "currency")):
             cs.refresh_info(tk)             # name, type, currency, sector from Yahoo
-        done.append(f"{tk} ({r.source})")
-    msg = []
-    if done:
-        msg.append("Updated: " + ", ".join(done))
-    if skipped:
-        msg.append("Skipped (CSV import, not on Yahoo): " + ", ".join(skipped))
-    if failed:
-        msg.append("Failed: " + ", ".join(failed))
-    return " · ".join(msg) or "Nothing to update."
+        if r.source == "cache":                       # nothing new: there already, or not yet
+            late = cs.freshness(tk, cs._read_meta_ro(tk)) in cs.NOT_CURRENT
+            (waiting if late else current).append(tk)
+        else:
+            (again if r.source == "redownloaded" else done).append(tk)
+    said = (("Updated", done), ("Downloaded again (the source changed past prices)", again),
+            ("Already up to date", current),
+            ("The source has no price yet for the last session", waiting),
+            ("Skipped (CSV import, not on Yahoo)", skipped),
+            *((f"Failed ({why})", tks) for why, tks in failed.items()))
+    return " · ".join(f"{k}: {', '.join(v)}" for k, v in said if v) or "Nothing to update."
 
 
 def usage(tickers) -> dict:
@@ -292,6 +299,7 @@ def confirm_delete_dialog(tickers: list):
     if core:
         st.info("Core data are protected and kept: " + ", ".join(core))
     n = len(tickers)
+    imports = [t for t in tickers if cs.is_private(t)]
     if not n:
         if st.button("Close", width="stretch"):
             st.rerun()
@@ -302,10 +310,14 @@ def confirm_delete_dialog(tickers: list):
                    "would have to be downloaded again):  \n" + "  \n".join(
                        f"**{t}** — {', '.join(w)}" for t, w in used.items()))
     st.write(
-        f"Remove **{n}** instrument{'s' if n != 1 else ''} from your cache? Public "
-        "histories stay on the server for other users and can be added again; **your "
-        "CSV imports are deleted** unless you still have the file. Watchlists and saved "
-        "portfolios are not changed."
+        f"Remove **{count(n, 'instrument')}** from your cache? Public histories can be added "
+        "again at any time from the Catalog."
+        + (f" **{count(len(imports), 'CSV import')}** ({', '.join(imports[:10])}"
+           + (", …" if len(imports) > 10 else "") + ") "
+           + ("is" if len(imports) == 1 else "are") + " **deleted for good**: only your own "
+           f"file{'s' if len(imports) != 1 else ''} can bring "
+           f"{'them' if len(imports) != 1 else 'it'} back." if imports else "")
+        + " Watchlists and saved portfolios are not changed."
     )
     st.code(", ".join(tickers), language=None)
     c1, c2 = st.columns(2)
@@ -334,9 +346,13 @@ def _market_data_monitor(overview):
             ("Last successful update (Rome)", ui.fmt_time((s or {}).get("last_success")),
              "Last run with every history updated or already up to date. Last attempt: "
              + ui.fmt_time((s or {}).get("last_attempt")) + " (Europe/Rome)."),
-            ("Next scheduled update (Rome)", mu.next_scheduled().strftime(ui.TIME_FMT)),
+            ("Next scheduled update (Rome)", mu.next_scheduled().strftime(ui.TIME_FMT),
+             "The earliest time. GitHub starts the job when it has room, usually within a "
+             "few hours."),
             ("Last run status", (s or {}).get("status", "never run")),
-            ("Stale histories", f"{stale} of {len(overview)}")])
+            ("Stale histories", f"{stale} of {len(overview)}",
+             "Late, or their last update failed: the ones without the session of the last "
+             "hours (Update due) or for which the source has no price yet are not counted.")])
         if s:
             failed = s.get("failed") or {}
             st.caption(f"{s.get('origin', '')} · finished {ui.fmt_time(s.get('finished'))} "
@@ -345,15 +361,17 @@ def _market_data_monitor(overview):
                            f"{label.lower()} {len(s.get(k) or [])}"
                            for k, label in mu.OUTCOMES.items()))
             if s.get("awaiting"):
-                st.caption("Awaiting publication (due less than "
-                           f"{mu.AWAIT_HOURS} h ago): " + ", ".join(s["awaiting"]))
+                st.caption("Awaiting publication (the source had no price yet for the last "
+                           "session): " + ", ".join(s["awaiting"]))
             if failed:
                 st.warning("Failed (last valid data kept): " + "; ".join(
                     f"{t} ({why})" for t, why in failed.items()))
-        st.caption("**Core data** (exchange rates, risk-free rates): updated "
-                   "every day at 18:15 and 22:45 Europe/Rome (after the European and the New "
-                   "York close) by a scheduled GitHub Actions job, "
-                   "independent of this app; closed markets are not requested. **Your "
+        st.caption("**Core data** (exchange rates, risk-free rates, index ETFs): updated twice "
+                   "a day by a scheduled GitHub Actions job, independent of this app: once "
+                   "after the European close (from 18:15 Europe/Rome) and once after the New "
+                   "York close (from 22:45). GitHub starts it when it has room, usually within "
+                   "a few hours: until then a core series is *Update due*. Closed markets are "
+                   "not requested. **Your "
                    "instruments**: this server has no scheduler and no private persistent "
                    "storage, so they are updated when you press the button below (only those "
                    "with *Auto update* ticked) or *Update* on a selection. On your own "
@@ -378,7 +396,6 @@ def _metrics(overview: pd.DataFrame):
     import workspace as ws
     cat = overview["Category"]
     personal = overview[cat != "Core"]
-    shared_mb = sum(p.stat().st_size for p in cs.CACHE_DIR.glob("*.parquet")) / 2**20
     fresh = overview["Freshness"].value_counts()
     ui.metric_row([                                    # counts
         ("Active assets", len(personal),
@@ -408,7 +425,7 @@ def _metrics(overview: pd.DataFrame):
          ("Logical size of your histories (shared ones counted once per user). "
           f"Your private files on the server: {ws.usage_bytes() / 2**20:.2f} MB "
           "(imports, watchlists, portfolios, settings).")),
-        ("Server storage", f"{shared_mb:.1f} MB",
+        ("Server storage", f"{cs.shared_bytes() / 2**20:.1f} MB",
          ("Physical size of the shared public histories, all users together "
           "(one copy per instrument)."))])
 
@@ -418,7 +435,7 @@ def render():
     cache_msg = st.session_state.pop("cache_msg", None)
     overview = cs.cache_overview()
     if cache_msg and overview.empty:
-        st.success(cache_msg)
+        ui.show_outcome(cache_msg)
     if overview.empty:
         st.info("No history in your cache yet.")
         _backup_block()
@@ -436,17 +453,17 @@ def render():
         t2.button("↺ Reset", key="btn_cache_reset", on_click=_reset_cache_filters,
                   width="stretch", help="Clear search, filters and sort.")
         levels = tt.sort_widget("cache", CACHE_SORT_FIELDS, CACHE_SORT_DEFAULT)
-        counts = {"stale": int(overview["Stale"].sum()),
+        counts = {"stale": int(overview["Freshness"].isin(cs.NOT_CURRENT).sum()),
                   "no_adj": int((~overview["Adj Close"].astype(bool)).sum()),
                   "errors": int((overview["Error"] != "").sum()),
                   "imported": int(overview["Source"].str.contains(
                       "import", case=False, na=False).sum())}
         st.pills("Show only", list(CACHE_QUICK), key="cache_quick", selection_mode="multi",
                  format_func=lambda k: f"{CACHE_QUICK[k]} · {counts[k]}",
-                 help="Stale: not up to date with the last completed session of its "
-                      "exchange (or the last update failed).")
+                 help="Not up to date: without the last completed session of its exchange "
+                      "(Freshness: Update due, No data yet, Stale or Update failed).")
         n_cf = tt.n_active("cache")
-        filt_cols = CACHE_FILTER_COLUMNS + (["Error"] if (overview["Error"] != "").any() else [])
+        filt_cols = CACHE_FILTER_COLUMNS + [c for c in IF_ANY if (overview[c] != "").any()]
         with st.expander("🔽 Filter by column (as in Excel)"
                          + (f" — {n_cf} active" if n_cf else ""),
                          key="cache_filters_open", on_change="rerun") as section:
@@ -460,7 +477,7 @@ def render():
     view = overview[cache_base_mask(overview) & overview.index.isin(by_col.index)]
     view = tt.apply_sort(view, levels)
     cols = [c for c in CACHE_COLUMNS if c in view.columns
-            and (c != "Error" or (view["Error"] != "").any())]
+            and (c not in IF_ANY or (view[c] != "").any())]
     active = []
     if (st.session_state.get("cache_search") or "").strip():
         active.append(f"“{st.session_state['cache_search'].strip()}”")
@@ -496,8 +513,13 @@ def render():
             help="Coverage requested when the history was downloaded; analyses can use "
                  "any period inside it"),
         "Freshness": st.column_config.TextColumn(
-            help="Up to date · Stale · Update failed · Range end (custom date range, not "
-                 "updated after it) · Imported"),
+            help="Up to date · Update due (the last session closed less than "
+                 f"{cs.AWAIT_HOURS} hours ago) · No data yet (the source was asked and has no "
+                 "price for the last session) · Stale (an update is late) · Update failed · "
+                 "Range end (custom date range, not updated after it) · Imported"),
+        "Missing sessions": st.column_config.TextColumn(
+            help=f"Sessions of the last {cs.GAP_DAYS} days for which the source had no price. "
+                 f"The updates of the next {cs.OVERLAP_DAYS} days ask for them again."),
         "Adj Close": st.column_config.CheckboxColumn(),
         "Dividends": st.column_config.CheckboxColumn(),
         "Last close": ui.money_col(),
@@ -518,12 +540,12 @@ def render():
             import catalog
             query = st.text_input("Search within filtered labels", key="cache_label_search")
             label_view = catalog.filter_frame(view, query)
-            st.caption(f"{len(label_view)} instruments in the label editor")
+            st.caption(f"{count(len(label_view), 'instrument')} in the label editor")
             ui.info_editor(label_view["Ticker"].tolist(), "cache")
     show_euro_note(list(view["Ticker"]), compact=True)
     _actions(selected, overview)
     if cache_msg:
-        st.success(cache_msg)
+        ui.show_outcome(cache_msg)
     _market_data_monitor(overview)
     _backup_block()
     _, c_clear = st.columns([3, 1])
@@ -580,8 +602,8 @@ def _actions(selected: list, overview: pd.DataFrame):
                 for t in personal:
                     cs.set_auto_update(t, on)
                 st.session_state["cache_msg"] = (
-                    f"Auto update {'enabled' if on else 'disabled'} for {len(personal)} "
-                    "personal histories.")
+                    f"Auto update {'enabled' if on else 'disabled'} for "
+                    f"{count(len(personal), 'personal history', 'personal histories')}.")
                 st.rerun()
         if ext or full_hist:
             start = cs.FULL if full_hist else cs.history_start(period)
@@ -590,8 +612,7 @@ def _actions(selected: list, overview: pd.DataFrame):
                 f"History {'extended to the full history' if full_hist else f'extended to {period}'}"
                 f": {len(personal) - len(stt['failed'])} of {len(personal)}"
                 + (" (core data and CSV imports skipped)" if len(personal) < n_sel else "")
-                + ("; failed: " + "; ".join(f"{t} ({w})" for t, w in stt["failed"].items())
-                   if stt["failed"] else ""))
+                + ("; failed: " + ui.failed_text(stt["failed"]) if stt["failed"] else ""))
             st.rerun()
 
         _export_block(selected, overview)
@@ -599,9 +620,7 @@ def _actions(selected: list, overview: pd.DataFrame):
             full = st.checkbox("Full re-download on Update", key="cache_upd_full",
                                help="Ignore the stored history and download it again.")
         if upd:
-            msg = _update_cached(selected, imported, full, add_ext)
-            note = euro_note_text(selected)
-            st.session_state["cache_msg"] = msg + (f"  \n{note}" if note else "")
+            st.session_state["cache_msg"] = _update_cached(selected, imported, full, add_ext)
             st.rerun()
 
 

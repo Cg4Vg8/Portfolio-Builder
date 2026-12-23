@@ -4,7 +4,7 @@
 
 1. Select the assets, date range, analysis currency and risk-free rate.
 2. Review market capitalizations and enter market risk aversion δ. The default is 2.5. The market portfolio weights are each asset's capitalization in the analysis currency divided by the total for the selected universe.
-3. Calculate market-implied returns. Enter optional absolute or relative views and prior uncertainty τ. The default is 0.05. Each view has a standard error in percentage points.
+3. Calculate market-implied returns. Enter optional absolute or relative views and prior uncertainty τ. A view is used once all its cells are filled; the result tells how many were used. The default is 0.05. Each view has a standard error in percentage points.
 4. Calculate the posterior and select an optimization objective. The results show the change in expected returns and weights from the market portfolio.
 
 ## Market capitalization

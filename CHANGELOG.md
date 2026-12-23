@@ -1,5 +1,82 @@
 # Changelog
 
+## 2026-12-23 — The app used page by page in a browser: what it found
+
+- **Is a history up to date?** Core series were marked *Stale* as soon as a session
+  closed, before any update could bring it, and SONIA from midnight to the evening of
+  every working day. *Stale* now means that an update is late: before that a history
+  is *Update due* (the session closed less than 12 hours ago) or *No data yet* (the
+  source was asked and had no price). When Yahoo sends a day with no values, which
+  was lost without a word, the day is listed under *Missing sessions*. The view of one
+  title says why it ends before the last session, and *Last update* is on the same
+  clock as *Last checked* (it was in UTC).
+- **No session lost in a new download.** Yahoo sometimes withdraws prices it had sent
+  (on 23 December the last sessions of the Milan, Frankfurt and London ETFs): *Force
+  refresh*, *Download full history* and the re-download after a dividend replaced the
+  whole history and lost them. They now stay, on the basis of the new prices.
+- **A failed request is not a missing price.** Without an answer from the source (network,
+  service down) a history with stored prices was shown as updated: the request was not
+  repeated and the title was not asked again for an hour. It is now tried three times,
+  then *Update failed* with the reason, also for the rate of *Calculate frontier* and
+  the benchmarks of the CAPM. The message of *Update selected* separates the histories
+  updated, up to date already, without a price yet and failed.
+- The scheduled update is triggered every 15 minutes, all day: GitHub served about
+  one trigger every three hours, and the data of the evening arrived in the night or
+  not at all. A failed run is repeated after an hour. The texts no longer promise an
+  exact time.
+- **Watchlists** keep their assets outside the catalog and my cache: saving a list
+  deleted them. The assets of the list come first, and an imported list always finds
+  a free name.
+- **CSV import**: Italian dates were read with day and month exchanged (03/04 as
+  4 March) and prices of zero or less were accepted, without a word. The order of the
+  dates and the decimal mark are now read from the whole file: semicolons, tabs,
+  decimal commas and Italian column names are accepted, a file that can be read in
+  two ways is refused with the reason, and the rows left out are counted.
+- **Analyses in CHF and JPY** left out every euro and dollar asset: their rates are
+  now derived through GBP from the core series. Against Yahoo's direct rates the median
+  difference is 0.006% (EURCHF) and 0.010% (USDJPY).
+- **Saved portfolios**: *Save* in the Markowitz tab replaced a portfolio with the same
+  name; the name is now refused and the saved one stays. The file with all portfolios
+  is never an old one, the list starts from the latest, and the import sections stay
+  open with their result. A file just imported leaves the uploader: a second press of
+  *Import* added a copy. Each portfolio says how its expected returns were estimated
+  (historical mean, CAPM or hybrid): only the covariance was named.
+- **A saved portfolio opened again** says only what is true: next to the frontier just
+  recalculated the page said that it was discarded and to press *Calculate frontier*,
+  and "loaded from the saved analysis" stayed over other settings. With an asset missing
+  from the cache the frontier waits for it, then comes back with the saved point (it was
+  lost). In Black-Litterman the missing assets have their download button, and those
+  downloaded from the Catalog join the selection. Of a Black-Litterman portfolio the
+  Markowitz tab takes the assets only, and no longer says that it took the rest too.
+- **A download that fails says why** in the Markowitz tab, in a restore and in the
+  watchlists, where it was green.
+- **Charts**: every asset has its name in *Where the risk comes from* (with 4 to 8 assets
+  every other name was missing) and in the rows of the correlation map.
+- **Black-Litterman**: an expected return of 8.25% became 8.2% as it was typed: every
+  decimal is now kept. The result tells how many views it used: a view with an empty
+  cell never leaves the browser, and the result without it looked like any other. The
+  capitalizations entered by hand are named under their table, where the source still
+  reads *Shares × Close*; the others are in whole units.
+- **A watchlist with exchange rates, interest rates or indices** opens in the two
+  optimization tabs without them, and a note names them: they were called *not in your
+  cache*, also when they were there.
+- **A lost connection** keeps the session for an hour. After two minutes every choice
+  was lost and, for a visitor not signed in, the private space too.
+- Texts and tables: years on the axis of long charts, whole dates (YYYY-MM-DD) in
+  every table, empty cells instead of *None*, volumes with thousands separators, long
+  names that leave room for the weights, the euro note only for the histories it concerns, the missing input named in
+  the Black-Litterman tab, the CSV imports named before they are deleted for good, the
+  right reason under a disabled *Calculate frontier*, no more request for a risk-free
+  rate once one is chosen, a confirmation after saving or deleting an index group, the
+  country (from the catalog) of the histories downloaded before the app kept it.
+- **Faster**: a click in the Cache tab with 300 titles takes the server 43 ms instead of
+  120 (the euro note read the metadata of every title again each time). The CAPM works on
+  arrays: the estimate for 39 titles takes 365 ms instead of 580, with the same results to
+  the last digit, and the first calculation with it is about 5% shorter. The other pages
+  take the same time as before.
+- The guide in the app follows the app again (number of instruments, buttons, sections of
+  the Markowitz page), and a test compares them.
+
 ## 2026-12-22 (b) — European holidays, charts that match their result, faster targets
 
 - The app knows the holidays of Milan, Frankfurt and London, from the official

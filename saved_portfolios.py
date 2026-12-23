@@ -138,9 +138,26 @@ def save_allocation(name: str, data: dict, keep_date: bool = False,
     return stem
 
 
+def save_new(name: str, data: dict) -> str:
+    """save_allocation for a name typed by the user: ValueError when a saved
+    portfolio already has it (ignoring case), which is kept as it is."""
+    name = name.strip()
+    with ws.user_lock():                         # the check and the write: one step
+        taken = next((e["name"] for e in _index(fresh=True).values()
+                      if e["name"].casefold() == name.casefold()), None)
+        if taken is not None:
+            raise ValueError(f"A portfolio named '{taken}' already exists and is kept as it is: "
+                             "choose another name, or delete it first in the Saved portfolios "
+                             "tab.")
+        return save_allocation(name, data)
+
+
 def list_allocations() -> list:
-    """Ids of the saved portfolios (from the index: no file is read)."""
-    return sorted(_index())
+    """Ids of the saved portfolios, the latest saved first (from the index: no
+    file is read)."""
+    idx = _index()
+    by_name = sorted(idx, key=lambda s: str(idx[s].get("name") or "").casefold())
+    return sorted(by_name, key=lambda s: str(idx[s].get("saved_at") or ""), reverse=True)
 
 
 def summary(stem: str) -> dict:

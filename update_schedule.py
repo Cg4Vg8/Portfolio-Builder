@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 ROME = ZoneInfo("Europe/Rome")
 RUN_SLOTS = (dt.time(18, 15), dt.time(22, 45))
 STATUS_NAME = "_update_status.json"
+RETRY_AFTER = dt.timedelta(minutes=60)          # a failed run is repeated after this
 
 
 def next_scheduled(now: dt.datetime | None = None) -> dt.datetime:
@@ -42,8 +43,8 @@ def is_due(now: dt.datetime | None = None, status: dict | None = None) -> bool:
     be of the previous day: GitHub can start a scheduled run hours late, after
     midnight, and that run must still serve yesterday's 22:45 slot (otherwise
     no update happens while the delays last). A run started before the slot
-    (e.g. by hand) does not count, and a failed run is retried at the next
-    trigger."""
+    (e.g. by hand) does not count, and a failed run is retried at the first
+    trigger RETRY_AFTER after it (every run commits its report)."""
     now = (now or dt.datetime.now(ROME)).astimezone(ROME)
     passed = [dt.datetime.combine(now.date() - dt.timedelta(days=back), t, ROME)
               for back in (1, 0) for t in RUN_SLOTS]
@@ -52,7 +53,7 @@ def is_due(now: dt.datetime | None = None, status: dict | None = None) -> bool:
         last = dt.datetime.fromisoformat((status or {}).get("started", "")).astimezone(ROME)
     except ValueError:
         return True
-    return not (last >= slot and status.get("status") != "failed")
+    return last < slot or (status.get("status") == "failed" and now - last >= RETRY_AFTER)
 
 
 def read_status_file(path: Path) -> dict | None:

@@ -62,6 +62,16 @@ def fx_symbol(ccy: str, base: str) -> str:
     return f"{ccy}{base}=X"
 
 
+CROSS = ("USD", "GBP")      # a cross rate goes through one of these, in this order
+
+
+def rate_symbols(ccy: str, base: str) -> set:
+    """Every Yahoo symbol resolve_rate may read for the rate BASE per 1 CCY."""
+    pairs = [(ccy, base)] + [p for via in CROSS if via not in (ccy, base)
+                             for p in ((ccy, via), (via, base))]
+    return {s for a, b in pairs for s in (fx_symbol(a, b), fx_symbol(b, a))}
+
+
 def _ok(s):
     return s is not None and not clean_rate(s).empty
 
@@ -71,6 +81,8 @@ def resolve_rate(ccy: str, base: str, load_rate: Callable[[str], pd.Series | Non
       1. direct     CCYBASE=X
       2. inverse    1 / BASECCY=X
       3. cross USD  CCYUSD=X x USDBASE=X  (each leg direct or inverse)
+      4. cross GBP  the same through GBP: EUR and USD into CHF or JPY with the
+                    core series only (GBPEUR, GBPUSD, GBPCHF, GBPJPY)
     With `dates`, the path that covers the most of them wins (a non-empty
     direct series that stops before the requested dates no longer hides a
     valid inverse or cross rate); paths are never mixed, so switching paths
@@ -103,9 +115,11 @@ def resolve_rate(ccy: str, base: str, load_rate: Callable[[str], pd.Series | Non
 
     def paths():
         yield from legs(ccy, base)
-        if "USD" not in (ccy, base):
-            for s1, h1 in legs(ccy, "USD"):
-                for s2, h2 in legs("USD", base):
+        for via in CROSS:
+            if via in (ccy, base):
+                continue
+            for s1, h1 in legs(ccy, via):
+                for s2, h2 in legs(via, base):
                     at = s1.index.union(s2.index) if dates is None else dates
                     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
                         cross = as_of(s1, at) * as_of(s2, at)
@@ -126,7 +140,7 @@ def resolve_rate(ccy: str, base: str, load_rate: Callable[[str], pd.Series | Non
             break
     if best is not None:
         return best[1], best[2]
-    return None, f"no Yahoo rate for {ccy}→{base} (direct, inverse or via USD)"
+    return None, f"no Yahoo rate for {ccy}→{base} (direct, inverse, via USD or via GBP)"
 
 
 def convert_prices(prices: pd.DataFrame, currencies: dict, base: str,
@@ -169,13 +183,14 @@ def convert_prices(prices: pd.DataFrame, currencies: dict, base: str,
                 continue
             with np.errstate(over="ignore", under="ignore", invalid="ignore"):
                 conv = px * rate
-            bad = conv.notna() & (~np.isfinite(conv) | ((px > 0) & (conv <= 0)))
+                before, after = px.to_numpy(float), conv.to_numpy(float)
+                bad = ~np.isnan(after) & (~np.isfinite(after) | ((before > 0) & (after <= 0)))
             if bad.any():
                 out[col] = conv.mask(bad)
                 rows.append((col, ccy, sym, "invalid arithmetic in currency conversion", False))
                 continue
             out[col] = conv
-            lost = int((px.notna() & conv.isna()).sum())
+            lost = int((~np.isnan(before) & np.isnan(after)).sum())
             note = f"converted {ccy} → {base}"
             if lost:
                 last = clean_rate(rate).index.max()

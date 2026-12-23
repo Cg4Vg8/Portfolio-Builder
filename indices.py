@@ -141,7 +141,8 @@ INDICES = {d.name: list(d.constituents) for d in REGISTRY.values()}
 # current name
 LEGACY_GROUPS = {a: d.name for d in REGISTRY.values() for a in d.aliases}
 # exchange rates for the analysis currencies. One direction per pair: the inverse
-# (e.g. EURGBP = 1 / GBPEUR) and crosses through USD are derived by fx.resolve_rate.
+# (e.g. EURGBP = 1 / GBPEUR) and crosses through USD or GBP (e.g. EURCHF = GBPCHF /
+# GBPEUR) are derived by fx.resolve_rate.
 FX = ["EURUSD=X", "GBPUSD=X", "GBPEUR=X", "GBPCHF=X", "GBPJPY=X"]
 # risk-free rates (type Risk-free): €STR (ECB) for EUR, ^IRX for USD, SONIA (Bank
 # of England) for GBP

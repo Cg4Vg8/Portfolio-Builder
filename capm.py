@@ -121,24 +121,24 @@ def _returns_with_starts(p, frequency, end=None):
     """(returns, start date of each return): daily returns between
     consecutive dates, or between the last prices of consecutive weeks /
     months (a period without any price ends the chain: no stretched return)."""
-    if frequency == "Daily":
-        r = p.pct_change(fill_method=None)
-        starts = pd.Series(p.index, index=p.index).shift(1)
-        keep = r.notna().all(axis=1) if isinstance(r, pd.DataFrame) else r.notna()
-        return r[keep], pd.DatetimeIndex(starts[keep])
-    freq = "W-FRI" if frequency == "Weekly" else "M"
-    from frontier import complete_period_prices
-
-    p = complete_period_prices(p, freq, end)
+    freq = {"Weekly": "W-FRI", "Monthly": "M"}.get(frequency)
+    if freq:
+        from frontier import complete_period_prices
+        p = complete_period_prices(p, freq, end)
     if not len(p):
         return p, pd.DatetimeIndex([])
-    periods = p.index.to_period(freq)
-    starts = pd.Series(p.index, index=p.index).shift(1)
-    r = p.pct_change(fill_method=None)
-    keep = np.r_[False, np.diff(periods.asi8) == 1]
-    r, starts = r.loc[keep], starts.loc[keep]
-    ok = r.notna().all(axis=1) if isinstance(r, pd.DataFrame) else r.notna()
-    return r[ok], pd.DatetimeIndex(starts[ok])
+    v = p.to_numpy(float)                      # arrays: this runs once per asset
+    r = v[1:] / v[:-1] - 1
+    ok = ~np.isnan(r)
+    if r.ndim > 1:
+        ok = ok.all(axis=1)
+    if freq:
+        ok &= np.diff(p.index.to_period(freq).asi8) == 1
+    at = np.flatnonzero(ok)
+    index = p.index[at + 1]
+    r = (pd.DataFrame(r[at], index=index, columns=p.columns) if r.ndim > 1 else
+         pd.Series(r[at], index=index, name=p.name))
+    return r, p.index[at]
 
 
 def rf_per_period(starts, frequency, rf, rf_history=None):

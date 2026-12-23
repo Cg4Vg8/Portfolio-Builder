@@ -34,11 +34,14 @@ def _show(stem: str, markowitz_label: str, bl_label=None):
                 ("Sharpe", _num(data, "sharpe", "{:.2f}"))])
     per = data.get("effective_period")
     s = data.get("settings") or {}
+    # the saved text already gives the rate: "r_f = 1.98% p.a. (custom: 2.00% effective)."
+    rf_txt = str(data.get("risk_free") or "").strip().removesuffix(".")
+    rf_txt = (rf_txt.removeprefix("r_f = ") if rf_txt.startswith("r_f = ") else
+              _num(data, "risk_free_rate", "{:.2%}") + (f" ({rf_txt})" if rf_txt else ""))
     st.caption(
         (f"Period {per[0]} → {per[1]} · " if per else "")
         + (f"{data['base_currency']} · " if data.get("base_currency") else "")
-        + f"risk-free {_num(data, 'risk_free_rate', '{:.2%}')}"
-        + (f" ({data['risk_free']})" if data.get("risk_free") else "")
+        + f"risk-free {rf_txt}"
         + (f" · cash {data.get('cash_share', 0) * 100:.0f}%" if data.get("cash_share") else "")
         + (" · short selling" if s.get("mk_short") else "")
         + (f" · data fingerprint {data['data_fingerprint']}"
@@ -48,6 +51,11 @@ def _show(stem: str, markowitz_label: str, bl_label=None):
         close_only = [ticker for ticker, column in columns.items() if column == "Close"]
         if close_only:
             st.caption("Price-only Close used for " + ", ".join(close_only))
+    returns = tab_markowitz.RETURN_LABELS.get(str(s.get("mk_estimator")))
+    if returns:
+        market = {"Global": " · global benchmark", "Local": " · local benchmarks"}.get(
+            str(s.get("mk_capm_mode")), "") if s["mk_estimator"] != "Historical" else ""
+        st.caption(f"Expected returns {returns}{market}")
     covariance = data.get("covariance_estimator")
     if isinstance(covariance, str) and covariance:
         frequency = data.get("covariance_frequency")
@@ -89,6 +97,7 @@ def _show(stem: str, markowitz_label: str, bl_label=None):
                         "selected again. This file is not changed."):
         if is_bl:
             st.session_state["_bl_load_settings"] = data["settings"]
+            st.session_state["_bl_load_name"] = title
             st.session_state["_goto_tab"] = bl_label
             st.rerun()
         st.session_state["_mk_load"] = {
@@ -105,15 +114,23 @@ def _show(stem: str, markowitz_label: str, bl_label=None):
 
 
 def _import_export(stems: list):
-    with st.expander("⇅ Import / export portfolios (JSON)"):
-        ss = st.session_state
+    ss = st.session_state
+    # with a key the section stays as it is (open, with its messages) when the
+    # list above it changes
+    with st.expander("⇅ Import / export portfolios (JSON)", key="pf_io_open",
+                     on_change="rerun"):
+        # the prepared file goes as soon as a portfolio is saved, imported or deleted
+        now = tuple((x, saved_portfolios.summary(x).get("saved_at")) for x in stems)
         if stems and st.button(f"Prepare export of all ({len(stems)})", key="btn_pf_all"):
-            ss["_pf_all"] = saved_portfolios.export_json(stems)
+            ss["_pf_all"] = (now, saved_portfolios.export_json(stems))
+        if ss.get("_pf_all") and ss["_pf_all"][0] != now:
+            ss.pop("_pf_all")
         if ss.get("_pf_all"):
-            st.download_button("⬇️ All portfolios (JSON)", ss["_pf_all"], "portfolios.json",
-                               "application/json", key="dl_pf_all")
+            st.download_button(f"⬇️ All portfolios (JSON, {len(stems)})", ss["_pf_all"][1],
+                               "portfolios.json", "application/json", key="dl_pf_all")
         ups = st.file_uploader("Import portfolios (JSON files exported here)", type=["json"],
-                               accept_multiple_files=True, key="imp_portfolios")
+                               accept_multiple_files=True,
+                               key=f"imp_portfolios_{ss.get('_pf_imports', 0)}")
         replace = st.checkbox("Replace portfolios with the same name", key="pf_imp_replace")
         if ups and st.button(f"Import {len(ups)} file(s)", key="btn_pf_import"):
             done, errors = [], []
@@ -124,7 +141,8 @@ def _import_export(stems: list):
                 except (ValueError, TimeoutError) as e:
                     errors.append(f"{f.name}: {e}")
             ss["_pf_msg"] = (done, errors)
-            ss.pop("_pf_all", None)
+            if done:                         # an empty uploader: a file is not imported twice
+                ss["_pf_imports"] = ss.get("_pf_imports", 0) + 1
             st.rerun()
         done, errors = ss.pop("_pf_msg", ([], []))
         if done:

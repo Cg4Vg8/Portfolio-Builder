@@ -391,7 +391,7 @@ YAHOO_INFO = {"AAPL": {"name": "Apple Inc.", "type": "Stock", "currency": "USD",
 def test_asset_info_stored_on_download_and_backfilled(yahoo, monkeypatch):
     monkeypatch.setattr(cs, "fetch_info", lambda t: dict(YAHOO_INFO.get(t, {})))
     cs.get_data("AAPL")
-    assert cs.asset_info("AAPL") == {**YAHOO_INFO["AAPL"], "country": None}
+    assert cs.asset_info("AAPL") == {**YAHOO_INFO["AAPL"], "country": "United States"}  # catalog
     # a ticker cached by an older version (no info) gets it on its next use
     # that contacts Yahoo anyway (a new session); current cached data is served
     # without any request (cache-first)
