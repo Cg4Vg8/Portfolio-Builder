@@ -1,11 +1,23 @@
 # Black–Litterman optimization
 
+The model starts from the returns that would make today's market the best portfolio, then moves them towards your opinions, each as much as you trust it. With no opinion the result is the market itself.
+
 ## Workflow
 
-1. Select the assets, date range, analysis currency and risk-free rate.
-2. Review market capitalizations and enter market risk aversion δ. The default is 2.5. The market portfolio weights are each asset's capitalization in the analysis currency divided by the total for the selected universe.
-3. Calculate market-implied returns. Enter optional absolute or relative views and prior uncertainty τ. A view is used once all its cells are filled; the result tells how many were used. The default is 0.05. Each view has a standard error in percentage points.
-4. Calculate the posterior and select an optimization objective. The results show the change in expected returns and weights from the market portfolio.
+1. **Investment universe.** Choose the assets, the dates, the analysis currency and the risk-free rate.
+2. **Market equilibrium.** Check the market capitalizations and press *Calculate market-implied returns*. *Model settings* (closed) holds the market risk aversion δ (2.5), the prior uncertainty τ (0.05) and the covariance: the defaults suit most cases.
+3. **Investor views.** Write only what you disagree with. An *absolute* view is the expected annual return of one asset, a *relative* view the difference between two. A row is used once all its cells are filled.
+4. **Portfolio optimization.** The portfolio follows the views as you type: there is no second button. Choose the objective and, if needed, the limits. The table and the chart start from the largest changes against the market.
+
+## How much a view counts
+
+*Uncertainty* is one standard error in percentage points: 8% with an uncertainty of 3 means "probably between 5% and 11%". *Strength*, in the table **What your views change**, translates it: how far the view alone moves the return from the market-implied one (0%) to yours (100%).
+
+strength = pCpᵀ / (pCpᵀ + s²), with C = τΣ, p the row of the view and s its uncertainty.
+
+Example: the market implies 5.90% for a stock with a volatility of 19.07%, you expect 8.75% with an uncertainty of 3 points. Then pCpᵀ = 0.05 × 0.1907² = 0.00182, s² = 0.0009, the strength is 66.9% and the return used is 5.90% + 66.9% × 2.85% = 7.81%. With an uncertainty of 1 point the strength is 94.8%.
+
+A view also moves the assets related to its own, in proportion to their covariance. The *Global Minimum Variance* weights do not use expected returns, so no view changes them.
 
 ## Market capitalization
 

@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-23 — Black-Litterman: simpler, and it says what your views do
+
+- **One button instead of two.** After *Calculate market-implied returns* the portfolio
+  is there, and follows the views and the limits as they are typed. On the server a
+  changed view takes 128 ms instead of 190 with 8 assets, about 350 instead of 480
+  with 40; a plain rerun 6 to 8 ms more, for the new chart.
+- **What your views change**: each view by name, with the market-implied return, yours,
+  the result and its *strength*, how far it moves the return towards yours. The views
+  were numbered 1, 2, 3 in a closed section, and nothing said how much an uncertainty of
+  3 points counts.
+- **One table of results**, from the largest change: returns and weights of the market
+  against yours, with a chart of the weights. No more "-0.00%". The app says that
+  without views the portfolio is the market, and that no view changes the
+  minimum-variance weights.
+- δ, τ and the covariance are in *Model settings*, closed, with the same defaults. The
+  estimates and the saved portfolios do not change.
+- README: how to use the app in four steps, here and in its tab; the guide of
+  Black-Litterman has a worked example, and its links work inside the app.
+
 ## 2026-12-23 — The app used page by page in a browser: what it found
 
 - **Is a history up to date?** Core series were marked *Stale* as soon as a session

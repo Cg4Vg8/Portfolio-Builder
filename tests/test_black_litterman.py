@@ -112,3 +112,15 @@ def test_view_errors_identify_table_and_row(kind, invalid, message):
     row = absolute if kind == "Absolute" else relative
     with pytest.raises(ValueError, match=message):
         settings.absolute_relative_views(["A", "B"], [absolute, relative, {**row, **invalid}])
+
+
+def test_the_strength_of_a_view_is_the_share_of_the_way_it_moves_the_return():
+    """The worked example of BLACK_LITTERMAN.md, and 0 / 1 at the two ends."""
+    S, P = np.array([[.1907 ** 2]]), [[1.]]
+    c = bl.view_strength(S, P, [[.03 ** 2]], .05)
+    assert c == pytest.approx([.669], abs=5e-4)
+    assert bl.view_strength(S, P, [[.01 ** 2]], .05) == pytest.approx([.948], abs=5e-4)
+    post = bl.bayesian(S, [.059], P, [.0875], tau=.05, omega=[[.03 ** 2]]).adjusted
+    assert post == pytest.approx(.059 + c * (.0875 - .059)) and post == pytest.approx([.0781], abs=5e-5)
+    assert bl.view_strength(S, P, [[0.]], .05) == pytest.approx([1.])
+    assert bl.view_strength(S, np.empty((0, 1)), np.empty((0, 0)), .05).size == 0

@@ -143,6 +143,17 @@ def textbook(sigma, mu_prior, opinions, confidence=0.5, *, mode='target'):
     return TextbookResult(full, _array(mu + c * (full - mu)), d)
 
 
+def view_strength(sigma, P, omega, tau):
+    """How far each view, alone, moves its market-implied return towards its target:
+    0 = not at all, 1 = all the way. It is p C p' / (p C p' + s^2) with C = tau Sigma,
+    the confidence of Walters (2014) that gives the same Omega."""
+    P = _array(P)
+    if not P.size:
+        return np.empty(0)
+    own = np.einsum('ij,jk,ik->i', P, float(tau) * _psd(sigma), P)
+    return _array(own / (own + np.diag(_psd(omega, len(P)))))
+
+
 @dataclass(frozen=True)
 class BayesianResult:
     adjusted: np.ndarray

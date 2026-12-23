@@ -4,15 +4,28 @@
 ![Python 3.13](https://img.shields.io/badge/python-3.13-blue)
 ![Streamlit](https://img.shields.io/badge/streamlit-1.x-red)
 
-Streamlit app to build and test investment portfolios from market data:
-Markowitz mean-variance optimization (historical, CAPM or hybrid expected
-returns), Black-Litterman, constraints, risk measures and whole-share
-allocation, on a local cache of Yahoo Finance histories.
+Build an investment portfolio from real market data and see the risk you would
+actually run. Two models on the same data: **Markowitz**, the best portfolio on
+past returns, and **Black-Litterman**, which starts from the market and moves only
+where you disagree with it.
 
-Live app: https://portfolio-builder-v1-0-0.streamlit.app
+[Live app](https://portfolio-builder-v1-0-0.streamlit.app) (access on request) ·
+[Run it on your computer](#run-locally) · [How the models work](#documentation)
 
 <p align="center"><img src="docs/images/frontier.png" width="720"
 alt="Efficient frontier, capital market line, global minimum variance and maximum-Sharpe portfolios of five equity ETFs"></p>
+
+## How to use it
+
+1. **Catalog** — tick some of the 294 instruments, or add any Yahoo Finance ticker
+   or your own CSV files, and press *Add to my cache*.
+2. **Markowitz** — select the assets and press *Calculate frontier*. Move the target
+   return or volatility along the frontier.
+3. **Black-Litterman** — press *Calculate market-implied returns*, then write only
+   the returns you disagree with: the portfolio follows as you type, and the app
+   shows how much each opinion counts.
+4. **Result** — weights, whole shares for your capital, VaR / CVaR, risk split and
+   track record. Save it, and export your workspace to keep a copy.
 
 ## Highlights
 
@@ -55,6 +68,7 @@ Yahoo Finance and the ECB are replaced by fakes in
 | The minimum-variance portfolio matches an independent SLSQP solve | [`test_the_gmv_active_set_matches_an_independent_slsqp_solve`](tests/test_regressions_integrity_audit.py) |
 | CVaR is never below VaR, losses have one sign convention | [`test_sign_convention_and_cvar_at_least_var`](tests/test_regressions_stability_release.py) |
 | Out-of-sample VaR re-estimates on the first part of the sample only | [`test_out_of_sample_var_reestimates_on_the_first_part`](tests/test_tab_markowitz.py) |
+| With no views the Black-Litterman portfolio is the market | [`test_the_portfolio_follows_the_views_without_another_button`](tests/test_tab_black_litterman.py) |
 | Risk contributions add up to the portfolio volatility | [`test_risk_contributions_add_up_to_the_volatility`](tests/test_portfolio_analytics.py) |
 
 ## Features
@@ -73,24 +87,17 @@ Yahoo Finance and the ECB are replaced by fakes in
 - **Covariance** — sample (default), Ledoit–Wolf shrinkage or an index model
   with global or local indices, and an adjusted CAPM beta, all opt-in. See
   [COVARIANCE.md](COVARIANCE.md).
-- **Expected returns** — historical arithmetic mean (default), **CAPM**
-  (`r_f + β·ERP`, global ACWI or local ETF benchmarks in local currency on Adjusted Close: OEF, EXS1.DE, MIBA.MI,
-  CUKX.L, all five shipped with the app; weekly beta and historical ERP by default)
-  or **Hybrid Historical–CAPM**; beta diagnostics, optional comparison. In
-  Local mode a configured benchmark held as an asset (e.g. MIBA.MI) is its own
-  benchmark (beta = 1), and a compact table shows every asset's benchmark and
-  how it was assigned; overrides are optional. See [CAPM.md](CAPM.md).
-- **My index groups** — private groups of your own (with an optional CAPM
-  benchmark) and memberships, set after loading in the label editors or in
-  Cache → My labels; shown as "(mine)" in the Index column and filter, kept in
-  the workspace backup, never published.
-- **Cache export** — Download Close, Download Adj Close, Download OHLCV + Adj +
-  Div (wide CSV or ZIP); Adj Close is never replaced by Close (tickers without it
-  are left out and listed; *Fetch / repair Adj Close* downloads it from Yahoo,
-  CSV imports untouched, exchange and risk-free rates not applicable).
+- **Expected returns** — historical arithmetic mean (default), **CAPM** (`r_f + β·ERP`,
+  with one global benchmark or the one of each market, all shipped with the app) or
+  **Hybrid Historical–CAPM**, with beta diagnostics. See [CAPM.md](CAPM.md).
+- **My index groups** — private groups of your own, with an optional CAPM
+  benchmark, usable in the *Index* filter and kept in the workspace backup.
+- **Cache export** — Close, Adj Close or OHLCV + Adj + Div (wide CSV or ZIP); Adj
+  Close is never replaced by Close: tickers without it are left out and listed.
 - **Black-Litterman** — market-cap weights, market-implied returns and
-  Bayesian absolute or relative views, optimized with the same engine. See
-  [BLACK_LITTERMAN.md](BLACK_LITTERMAN.md).
+  Bayesian absolute or relative views, optimized with the same engine; for each
+  view its strength and the return it leads to, for each asset the weight against
+  the market. See [BLACK_LITTERMAN.md](BLACK_LITTERMAN.md).
 - **Watchlists, saved portfolios, Workspace Backup & Restore** — per user,
   isolated from other users; a backup is a ZIP you download and restore.
 

@@ -1577,8 +1577,9 @@ def analytics_block(res: dict, p, names: dict, prefix="mk"):
     import portfolio_analytics as pa
     from charts import (
         correlation_heatmap,
+        RISK_PAIR,
+        pair_data,
         risk_split_chart,
-        risk_split_data,
         show_remembered,
         track_chart,
         track_data,
@@ -1606,7 +1607,7 @@ def analytics_block(res: dict, p, names: dict, prefix="mk"):
             st.markdown("**Where the risk comes from**")
             held = list(rc["Ticker"])                          # the largest risk first
             show_remembered(f"{prefix}_risk_split", tuple(held), lambda: risk_split_chart(held),
-                            risk_split_data(rc, names))
+                            pair_data(rc, RISK_PAIR, names))
             st.caption("Share of risk = wᵢ(Σw)ᵢ / σp², the Euler split of the estimated "
                        "volatility: the shares add up to exactly 100% (cash adds none). A "
                        "red bar longer than the blue one: the asset brings more risk than "

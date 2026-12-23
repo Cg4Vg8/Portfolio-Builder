@@ -72,7 +72,7 @@ def test_charts_build_for_any_ticker_names(cov):
               charts.correlation_heatmap(pa.implied_correlation(cov), {}),
               charts.track_chart(series, log=True), charts.track_chart(series, drawdown=True)):
         assert c.to_dict()
-    split = charts.risk_split_data(rc, {"A": "Agilent"})["split"]
+    split = charts.pair_data(rc, charts.RISK_PAIR, {"A": "Agilent"})["pair"]
     assert set(split["Ticker"]) == set(cov.index)
     assert set(split.loc[split["Ticker"] == "A", "Asset"]) == {"Agilent"}
 
@@ -126,7 +126,6 @@ def test_markowitz_analytics_built_only_when_opened(app):  # noqa: F811
 
 def test_black_litterman_analytics(bl_app):  # noqa: F811
     at = _prior(bl_app)
-    at.button(key="btn_bl_calc").click().run()
     assert not at.exception, at.exception
     assert not _analytics_charts(at)
     at.session_state["bl_analytics_open"] = True

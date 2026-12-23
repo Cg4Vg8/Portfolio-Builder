@@ -50,7 +50,6 @@ def test_prior_portfolio_and_save(bl_app):
     at = _prior(bl_app)
 
 
-    at.button(key="btn_bl_calc").click().run()
     assert not at.exception, at.exception
     assert not at.error, [e.value for e in at.error]
     assert any(m.label == "Expected return" for m in at.metric)
@@ -81,7 +80,6 @@ def test_prior_portfolio_and_save(bl_app):
 def test_the_frontier_chart_marks_the_portfolio_of_the_objective(bl_app):
     """It always wrote "(selected)" next to the minimum-variance portfolio."""
     at = _prior(bl_app)
-    at.button(key="btn_bl_calc").click().run()
     at.session_state["bl_chart_open"] = True
     for objective, marked in (("Maximum Sharpe Ratio", "Max Sharpe (optimal) (selected)"),
                               ("Global Minimum Variance", "Global minimum variance (selected)"),
@@ -94,10 +92,92 @@ def test_the_frontier_chart_marks_the_portfolio_of_the_objective(bl_app):
     assert [m for m in chart_markers(at) if "elected" in m] == ["Selected portfolio"]
 
 
+def _view(asset, value, error, versus=None):
+    return {"Type": "Relative" if versus else "Absolute", "Asset": asset, "Versus": versus,
+            bs.VIEW_VALUE: value, bs.VIEW_ERROR: error}
+
+
+def _table(at, column):
+    return next(d.value for d in at.dataframe if column in d.value.columns)
+
+
+def test_the_portfolio_follows_the_views_without_another_button(bl_app):
+    """A second button had to be pressed after every change of a view."""
+    at = _prior(bl_app)
+    assert not any(b.key == "btn_bl_calc" for b in at.button)
+    w = at.session_state["bl_prior"]["w"]
+    weights = lambda: at.session_state["bl_result"]["front"].tangency.weights  # noqa: E731
+    assert weights()[TITLES].to_numpy() == pytest.approx(
+        [dict(zip(at.session_state["bl_prior"]["S"].index, w))[t] for t in TITLES], abs=1e-9)
+    assert any("best portfolio is the market itself" in i.value for i in at.info)
+    kept = at.session_state["bl_result"]["front"]
+    at.run()
+    assert at.session_state["bl_result"]["front"] is kept             # a plain rerun computes nothing
+    before = weights()["ENI.MI"]
+    implied = dict(zip(kept.mu.index, at.session_state["bl_prior"]["prior"]))["ENI.MI"]
+    at.session_state["bl_seed_rows"] = [_view("ENI.MI", 100 * implied + 5, 3.)]
+    at.run()
+    assert not at.exception and not at.error
+    assert weights()["ENI.MI"] > before + .01
+    assert not any("market itself" in i.value for i in at.info)
+
+
+def test_each_view_says_what_it_changes(bl_app):
+    """The views were numbered 1, 2, 3 in a closed section, with no word on how much
+    an uncertainty of 3 points counts."""
+    at = _prior(bl_app)
+    prior = at.session_state["bl_prior"]
+    mu = dict(zip(prior["S"].index, prior["prior"]))
+    var = .05 * prior["S"].loc["AAPL", "AAPL"]
+    at.session_state["bl_seed_rows"] = [_view("AAPL", 12., 3.)]
+    at.run()
+    row = _table(at, "Strength").iloc[0]                              # shown x100
+    strength = var / (var + .03 ** 2)
+    assert row["View"] == "AAPL" and row["Strength"] == pytest.approx(100 * strength)
+    assert row["Market-implied"] == pytest.approx(100 * mu["AAPL"]) and row["Your view"] == pytest.approx(12.)
+    # one view alone: the result is that share of the way from the market to the view
+    assert row["Result"] == pytest.approx(100 * mu["AAPL"] + strength * (12. - 100 * mu["AAPL"]))
+    at.session_state["bl_form_revision"] = 7                          # new tables, as after a saved portfolio
+    at.session_state["bl_seed_rows"] = [_view("AAPL", 12., 3.), _view("MSFT", 2., 4., "ENI.MI")]
+    at.run()
+    two = _table(at, "Strength")
+    assert list(two["View"]) == ["AAPL", "MSFT vs ENI.MI"]
+    assert two["Market-implied"].iloc[1] == pytest.approx(100 * (mu["MSFT"] - mu["ENI.MI"]))
+    assert two["Your view"].iloc[1] == pytest.approx(2.)              # a difference: no risk-free rate in it
+
+
+def test_the_result_table_starts_from_what_changes(bl_app):
+    at = _prior(bl_app)
+    table = _table(at, "Change")
+    assert (table["Change"] == 0).all() and not np.signbit(table["Change"]).any()     # it wrote "-0.00%"
+    assert table["Market weight"].is_monotonic_decreasing
+    assert "_chart_spec_bl_weights" not in at.session_state             # nothing moves: no chart
+    at.session_state["bl_seed_rows"] = [_view("ENI.MI", 20., 2.)]
+    at.run()
+    table = _table(at, "Change")
+    assert "_chart_spec_bl_weights" in at.session_state
+    assert table["Change"].abs().is_monotonic_decreasing and table["Change"].iloc[0] != 0
+    assert (table["Your weight"] - table["Market weight"]).to_numpy() == pytest.approx(table["Change"].to_numpy(), abs=1e-3)
+    assert table["Your weight"].sum() == pytest.approx(100)
+    at.selectbox(key="bl_objective").set_value("Global Minimum Variance").run()
+    assert any("your views do not change them" in i.value for i in at.info)
+
+
+def test_impossible_limits_and_the_way_back(bl_app):
+    """With no button to disable, limits that no portfolio meets show their reason and no result."""
+    at = _prior(bl_app)
+    at.session_state["bl_cons_on"] = True
+    at.run()
+    at.number_input(key="bl_hi").set_value(20.).run()                 # three assets: 60% at most
+    assert not at.exception and any("No portfolio meets these limits" in e.value for e in at.error)
+    assert not at.metric
+    at.number_input(key="bl_hi").set_value(50.).run()
+    assert not at.error and at.session_state["bl_result"]["front"].tangency.weights.max() <= .5 + 1e-8
+
+
 def test_saved_result_reopens_with_its_settings(bl_app):
     at = _prior(bl_app)
     at.number_input(key="bl_tau").set_value(0.1).run()
-    at.button(key="btn_bl_calc").click().run()
     at.text_input(key="bl_save_name").set_value("BL keep").run()
     at.button(key="btn_bl_save").click().run()
     stem = saved_portfolios.find("BL keep")
@@ -122,7 +202,6 @@ def test_saved_result_reopens_with_its_settings(bl_app):
 
 def test_saved_bl_portfolio_survives_backup_and_restore(bl_app):
     at = _prior(bl_app)
-    at.button(key="btn_bl_calc").click().run()
     at.text_input(key="bl_save_name").set_value("BL backup").run()
     at.button(key="btn_bl_save").click().run()
     raw = backup.export_zip({})
@@ -143,7 +222,6 @@ def test_markowitz_tab_is_unaffected(bl_app):
     ("Target volatility","bl_vol_"), ("Capital Market Line","bl_alpha_")])
 def test_requested_objective_restored_in_the_widget(bl_app,objective,prefix):
     at=_prior(bl_app)
-    at.button(key="btn_bl_calc").click().run()
     selector=at.selectbox(key="bl_objective")
     assert objective in selector.options
     selector.set_value(objective).run()
@@ -165,7 +243,6 @@ def test_requested_objective_restored_in_the_widget(bl_app,objective,prefix):
     at.session_state["_bl_load_settings"]=saved
     at.run()
     at.button(key="btn_bl_prior").click().run()
-    at.button(key="btn_bl_calc").click().run()
     assert not at.exception and not at.error
     restored=next(x for x in at.number_input if x.key and x.key.startswith(prefix))
     assert restored.value==pytest.approx(target)
@@ -188,12 +265,11 @@ def test_prior_invalidated_when_a_cached_fx_rate_changes(bl_app):
     st_ = path.stat()
     os.utime(path, ns=(st_.st_atime_ns, st_.st_mtime_ns + 10**9))   # the rate file is rewritten
     at.run()
-    assert _outdated(at) and "bl_result" not in at.session_state
+    assert _outdated(at) and not at.metric                        # no result on old data
 
 
 def test_prior_invalidated_when_capitalization_changes(bl_app):
     at = _prior(bl_app)
-    at.button(key="btn_bl_calc").click().run()
     assert not _outdated(at)
     set_shares("AAPL", 1.6e10)
     at.run()
@@ -225,7 +301,6 @@ def test_market_cap_reference_is_filled_from_cached_shares(bl_app):
     i = TITLES.index("AAPL")
     assert w[i] == max(w)                                   # the largest capitalization
 
-    at.button(key="btn_bl_calc").click().run()
     no_views = at.session_state["bl_result"]["front"]
     assert no_views.mu.to_numpy() == pytest.approx(at.session_state["bl_prior"]["prior"])
     assert no_views.tangency.weights.reindex(no_views.mu.index).to_numpy() == pytest.approx(w, abs=1e-7)
@@ -235,7 +310,6 @@ def test_market_cap_reference_is_filled_from_cached_shares(bl_app):
         {"Type": "Relative", "Asset": "MSFT", "Versus": "ENI.MI", bs.VIEW_VALUE: 2., bs.VIEW_ERROR: 4.},
     ]
     at.run()
-    at.button(key="btn_bl_calc").click().run()
     result = at.session_state["bl_result"]["result"]
     positions = {t: no_views.mu.index.get_loc(t) for t in TITLES}
     expected_P = np.zeros((2, len(TITLES)))
@@ -247,7 +321,6 @@ def test_market_cap_reference_is_filled_from_cached_shares(bl_app):
     np.testing.assert_allclose(result.omega, np.diag([.03**2, .04**2]))
 
     at.number_input(key="bl_tau").set_value(.2).run()
-    at.button(key="btn_bl_calc").click().run()
     updated = at.session_state["bl_result"]["result"]
     assert not np.allclose(updated.adjusted, result.adjusted)
     np.testing.assert_allclose(updated.omega, result.omega)
@@ -260,7 +333,6 @@ def test_market_cap_reference_is_filled_from_cached_shares(bl_app):
     at.session_state["_bl_load_settings"] = restored["settings"]
     at.run()
     at.button(key="btn_bl_prior").click().run()
-    at.button(key="btn_bl_calc").click().run()
     assert not at.exception and not at.error, [e.value for e in at.error]
     np.testing.assert_allclose(at.session_state["bl_result"]["result"].adjusted, updated.adjusted)
 
@@ -299,7 +371,6 @@ def test_dual_listing_uses_one_asset_through_calculation_and_save(bl_app):
     assert set(prior["panel"].titles) == {"MSFT", "ENI.MI"}
     assert dict(zip(prior["panel"].titles, prior["w"])) == pytest.approx({"MSFT": .75, "ENI.MI": .25})
 
-    at.button(key="btn_bl_calc").click().run()
     at.text_input(key="bl_save_name").set_value("One listing per issuer").run()
     at.button(key="btn_bl_save").click().run()
     assert not at.exception and not at.error, [error.value for error in at.error]

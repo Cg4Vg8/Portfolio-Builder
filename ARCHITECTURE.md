@@ -184,6 +184,8 @@ Streamlit secrets — not introduced without authorisation.
 
 `black_litterman.py` is a pure NumPy estimation layer. `tab_black_litterman.py` is dispatched lazily and uses the existing price panel, rate and constraint controls, solver, risk and allocation. State keys use `bl_` independently of `mk_`. Public historical data remains in the existing cache; fetched capitalization inputs are session-local (never shared). Saved results use the existing private portfolio storage. Saved results store the inputs (`settings.bl_inputs`) so they can be reopened in the form. Method: `BLACK_LITTERMAN.md`.
 
+Only the market-implied returns wait for a button. The posterior (`bl_post`) and the frontier (`bl_result`) are kept with a signature of their inputs (`_kept`): a change of a view or a limit computes them again (9 ms for 8 assets, 46 ms for 100), a plain rerun computes nothing.
+
 ## 4c. Index registry, my index groups, Local CAPM
 
 * `indices.REGISTRY` — one `IndexDef` per shipped index under a **stable id**

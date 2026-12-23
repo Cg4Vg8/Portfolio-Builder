@@ -376,7 +376,6 @@ def test_the_risk_free_rate_of_a_saved_portfolio_is_written_once(app):
 def test_a_reopened_black_litterman_portfolio_says_what_to_do(bl_app):  # noqa: F811
     at = bl_app
     button(at, "btn_bl_prior").click().run()
-    button(at, "btn_bl_calc").click().run()
     at.text_input(key="bl_save_name").set_value("BL one").run()
     button(at, "btn_bl_save").click().run()
     stem = sp.find("BL one")
@@ -464,7 +463,6 @@ def test_black_litterman_takes_its_missing_titles_once_downloaded(bl_app, how): 
     the selection, after a download from the Catalog."""
     at = bl_app
     button(at, "btn_bl_prior").click().run()
-    button(at, "btn_bl_calc").click().run()
     at.text_input(key="bl_save_name").set_value("BL one").run()
     button(at, "btn_bl_save").click().run()
     prior = at.session_state["bl_prior"]["prior"]
@@ -482,7 +480,6 @@ def test_a_black_litterman_portfolio_brings_only_its_assets_to_markowitz(bl_app)
     """"Assets, period, currency, risk-free choice and weight limits loaded": not true."""
     at = bl_app
     button(at, "btn_bl_prior").click().run()
-    button(at, "btn_bl_calc").click().run()
     at.text_input(key="bl_save_name").set_value("BL one").run()
     button(at, "btn_bl_save").click().run()
     open_tab(at, "Markowitz")
@@ -740,13 +737,11 @@ def test_the_black_litterman_result_tells_how_many_views_it_used(bl_app):  # noq
     at = bl_app
     button(at, "btn_bl_prior").click().run()
     assert "A row is used once all its cells are filled" in captions(at)
-    button(at, "btn_bl_calc").click().run()
     assert "No view used. Market benchmark" in captions(at)
     at.session_state["bl_seed_rows"] = [
         {"Type": "Absolute", "Asset": "AAPL", "Versus": None, bs.VIEW_VALUE: 12.0,
          bs.VIEW_ERROR: 3.0}]
     at.run()
-    button(at, "btn_bl_calc").click().run()
     assert not at.exception and "1 view used. Market benchmark" in captions(at)
 
 
@@ -1228,3 +1223,18 @@ def test_the_guide_follows_the_app():
     assert blocks == [str(i + 1) for i in range(len(blocks))] and len(blocks) == 7
     for names in (csv_import.CLOSE_NAMES, csv_import.ADJ_NAMES, csv_import.DIV_NAMES):
         assert all(f"`{x}`" in guide.lower() for x in names)
+
+
+def test_the_documents_shown_in_the_app_fit_in_its_guide(app):
+    """The link to COVARIANCE.md led nowhere inside the app, and the title of the
+    Black-Litterman guide was larger than the section around it."""
+    open_tab(app, "README")
+    assert not app.exception
+    shown = [m.value for m in app.markdown]
+    text = next(t for t in shown if "How much a view counts" in t)
+    assert not text.startswith("# ") and not re.search(r"^#{1,3} ", text, re.M)
+    links = re.findall(r"\]\(([^)]+\.md)\)", " ".join(shown))
+    assert links and all(link.startswith("https://github.com/") for link in links)
+    root = Path(APP).parent
+    assert all((root / link.rsplit("/", 1)[1]).exists() for link in links)
+    assert any("Start here" in i.value for i in app.info)

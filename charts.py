@@ -83,34 +83,48 @@ WEIGHT_COLOR, RISK_COLOR = "#1f5fbf", "#d1495b"
 SERIES_COLORS = ["#1f5fbf", "#8a8f98"]          # the portfolio, then 1/n
 
 
-def risk_split_chart(tickers: list):
-    """Weight and share of risk of each title, side by side (horizontal bars, in
-    %), in the order of `tickers`: a title whose red bar is longer than its blue
-    one adds more risk than capital (risk_split_data)."""
-    bars = alt.Chart(alt.NamedData("split")).mark_bar(
+def pair_chart(size: int, pair: list, colors: list, title: str, order=None):
+    """Two measures of each title side by side (horizontal bars, in %), for `size`
+    titles in the order of `order`, or of the data (pair_data)."""
+    bars = alt.Chart(alt.NamedData("pair")).mark_bar(
         cornerRadiusEnd=3, height={"band": 0.8}).encode(
-        y=alt.Y("Ticker:N", sort=tickers, title=None,
+        y=alt.Y("Ticker:N", sort=order, title=None,
                 axis=alt.Axis(labelLimit=160, labelOverlap=False, labelFlush=False)),
-        yOffset=alt.YOffset("Measure:N", sort=["Weight", "Share of risk"]),
-        x=alt.X("%:Q", title="% of the capital / % of the portfolio volatility"),
-        color=alt.Color("Measure:N", scale=alt.Scale(domain=["Weight", "Share of risk"],
-                                                     range=[WEIGHT_COLOR, RISK_COLOR]),
+        yOffset=alt.YOffset("Measure:N", sort=pair),
+        x=alt.X("%:Q", title=title),
+        color=alt.Color("Measure:N", scale=alt.Scale(domain=pair, range=colors),
                         legend=alt.Legend(title=None, orient="bottom")),
         tooltip=[alt.Tooltip("Asset:N"), alt.Tooltip("Measure:N"),
                  alt.Tooltip("%:Q", format=".2f", title="%")])
     zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color=AXIS_COLOR).encode(x="x:Q")
     # the axis, the legend and the margins take about 95 px of the height: a title
     # needs its own 28 for its two bars and its name
-    return _white(alt.layer(bars, zero).properties(height=max(160, 95 + 28 * len(tickers))))
+    return _white(alt.layer(bars, zero).properties(height=max(160, 95 + 28 * size)))
 
 
-def risk_split_data(rc: pd.DataFrame, names: dict) -> dict:
-    """`rc`: portfolio_analytics.risk_contributions."""
-    df = rc.assign(Asset=[names.get(t, t) for t in rc["Ticker"]])
-    long = df.melt(id_vars=["Asset", "Ticker"], value_vars=["Weight", "Share of risk"],
+def pair_data(df: pd.DataFrame, pair: list, names: dict) -> dict:
+    """`df`: a Ticker column and the two measures as decimals."""
+    df = df.assign(Asset=[names.get(t, t) for t in df["Ticker"]])
+    long = df.melt(id_vars=["Asset", "Ticker"], value_vars=pair,
                    var_name="Measure", value_name="v")
     long["%"] = long["v"] * 100
-    return {"split": long}
+    return {"pair": long}
+
+
+RISK_PAIR = ["Weight", "Share of risk"]
+MARKET_PAIR = ["Market weight", "Your weight"]
+
+
+def risk_split_chart(tickers: list):
+    """Weight and share of risk of each title: one whose red bar is longer than its
+    blue one adds more risk than capital (portfolio_analytics.risk_contributions)."""
+    return pair_chart(len(tickers), RISK_PAIR, [WEIGHT_COLOR, RISK_COLOR],
+                      "% of the capital / % of the portfolio volatility", tickers)
+
+
+def market_weights_chart(size: int):
+    """Black-Litterman: the weights of the market and those of the portfolio."""
+    return pair_chart(size, MARKET_PAIR, SERIES_COLORS[::-1], "% of the capital")
 
 
 def correlation_heatmap(corr: pd.DataFrame, names: dict):

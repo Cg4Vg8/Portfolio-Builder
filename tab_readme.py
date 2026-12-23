@@ -1,8 +1,11 @@
 """README tab (imported only when the tab is open)."""
 import functools
+import re
 from pathlib import Path
 
 import streamlit as st
+
+GITHUB = "https://github.com/Cg4Vg8/Portfolio-Builder/blob/main/"
 
 # Map of the app shown in the README: keep it in step with the tabs
 APP_MAP = """\
@@ -106,11 +109,12 @@ PORTFOLIO OPTIMIZER
 │   ├── Select assets, dates, currency and risk-free rate
 │   │   · missing data: ⬇️ Download missing data
 │   │   · Use the available ones only
-│   ├── Market capitalizations and market risk aversion δ
-│   ├── Calculate market-implied returns
-│   ├── Absolute and relative views with standard errors · prior uncertainty τ
-│   ├── Independent final constraints · Calculate portfolio
-│   └── Frontier, weights, historical risk and saved results
+│   ├── Market capitalizations · Model settings (δ, τ, covariance)
+│   ├── ▶ Calculate market-implied returns
+│   ├── Absolute and relative views → What your views change (strength of each)
+│   ├── Constraints · objective: the portfolio follows the views as you type
+│   ├── Returns and weights: market against yours (table and chart)
+│   └── Frontier, amounts and shares, analytics, VaR / CVaR, save
 │
 ├── 💼 SAVED PORTFOLIOS
 │   ├── For each saved portfolio (read only when its panel is opened)
@@ -129,18 +133,30 @@ PORTFOLIO OPTIMIZER
     ├── 4. Cache — how it works
     ├── 5. Watchlists — how it works
     ├── 6. Markowitz optimization — how it works
-    └── 7. Black-Litterman — methodology
+    └── 7. Black-Litterman — how it works
 """
 
 
 @functools.lru_cache(maxsize=8)
 def _doc(name: str) -> str:
-    """A Markdown document shipped with the app, read once per process."""
-    return (Path(__file__).with_name(name)).read_text(encoding="utf-8")
+    """A Markdown document shipped with the app, read once per process: without its title
+    (the section has one), smaller headings, links to the other documents on GitHub."""
+    text = (Path(__file__).with_name(name)).read_text(encoding="utf-8")
+    text = re.sub(r"\A# .*\n+", "", text)
+    text = re.sub(r"^#+ ", "#### ", text, flags=re.M)
+    return re.sub(r"\]\((\w+\.md)\)", rf"]({GITHUB}\1)", text)
 
 
 def render():
     st.write("## 📖 README")
+    st.info(
+        """**Start here**
+1. **Catalog** — tick some assets and press *Add to my cache*.
+2. **Markowitz optimization** — select them and press *Calculate frontier*: the best portfolio on past data.
+3. **Black-Litterman optimization** — start from the market instead, and write only what you disagree with.
+4. **Save** the portfolio, and keep a copy of your work with **Cache → Workspace Backup & Restore**: on the
+   published app a restart can delete private data."""
+    )
     st.markdown(
         """
 **Contents**
@@ -156,7 +172,8 @@ def render():
    what survives a restart
 6. [📊 Markowitz optimization — how it works](#readme-markowitz) — the seven
    blocks, returns and currency, estimates, the long-only frontier, checks, caveats
-7. [Black-Litterman — methodology](#readme-bl)
+7. [📈 Black-Litterman — how it works](#readme-bl) — the steps, how much a view counts,
+   market capitalizations, the model
 """
     )
     st.subheader("🗺️ Map of the app", anchor="readme-map")
@@ -473,11 +490,11 @@ Global benchmark (default ACWI, the iShares MSCI ACWI ETF in USD) or local bench
                 "The *index model* (Sharpe 1963; Benninga & Mofkadi, Financial Modeling, §12.5) regresses each asset on a market index and keeps the sample variances: "
                 "*global* uses one index for every asset (MSCI ACWI, ACWI), *local* the index of each asset's market (the same benchmarks as the local CAPM; an asset outside every group uses the global index), "
                 "so that two assets of different markets covary through their indices. Index prices are converted to the analysis currency and paired with the assets on the same dates. "
-                "Adjusted beta shrinks the raw CAPM beta toward one; the target weight defaults to one third when enabled. All are off by default. See COVARIANCE.md for assumptions and references.")
+                "Adjusted beta shrinks the raw CAPM beta toward one; the target weight defaults to one third when enabled. All are off by default. See [COVARIANCE.md](https://github.com/Cg4Vg8/Portfolio-Builder/blob/main/COVARIANCE.md) for assumptions and references.")
     st.latex(r"S=Y^\top Y/T,\quad \Sigma_{LW}=k[(1-\delta)S+\delta\,\tfrac{\operatorname{tr}S}{n}I],\quad k=252\text{ or }52")
     st.latex(r"\sigma_{ij}^{\text{index}}=\beta_i\beta_j\operatorname{Cov}(r_{m(i)},r_{m(j)})\ (i\ne j),\quad \sigma_{ii}^{\text{index}}=s_i^2,\quad \beta_i=\frac{\operatorname{Cov}(r_i,r_{m(i)})}{\operatorname{Var}(r_{m(i)})}")
     st.latex(r"\beta_{used}=(1-\gamma)\beta_{raw}+\gamma")
-    st.caption("Example: arithmetic risk-free rate 3%, market premium 6%, beta 1.2 → CAPM 10.2%. With historical mean 14% and CAPM weight 50%, hybrid return 12.1%. See CAPM.md for details, assumptions and sources.")
+    st.caption("Example: arithmetic risk-free rate 3%, market premium 6%, beta 1.2 → CAPM 10.2%. With historical mean 14% and CAPM weight 50%, hybrid return 12.1%. See [CAPM.md](https://github.com/Cg4Vg8/Portfolio-Builder/blob/main/CAPM.md) for details, assumptions and sources.")
     st.markdown(
         r"""
 **The question.** Given the assets you choose, which fully invested, long-only
@@ -811,7 +828,7 @@ borrow cost — 10: 0.03 / 0.01 s, 50: 0.32 / 0.04 s, 100: 2.0 / 0.2 s,
     )
 
     st.divider()
-    st.subheader("Black-Litterman — methodology", anchor="readme-bl")
+    st.subheader("📈 Black-Litterman — how it works", anchor="readme-bl")
     st.markdown(_doc("BLACK_LITTERMAN.md"))
     st.latex(r"\Pi=\delta\Sigma w_{mkt},\quad \mu_0=\Pi+r_f\mathbf{1}")
     st.latex(r"\mu_{BL}=\mu_0+CP^T(PCP^T+\Omega)^{-1}(Q-P\Pi)")

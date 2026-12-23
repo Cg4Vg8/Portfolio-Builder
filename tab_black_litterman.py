@@ -1,4 +1,5 @@
-"""Independent, explicitly calculated Black-Litterman UI. No automatic fetches."""
+"""Black-Litterman UI. The market-implied returns are calculated on request, the views and
+the portfolio follow what is typed. No automatic fetches."""
 from __future__ import annotations
 
 import datetime as dt
@@ -64,7 +65,7 @@ def _reset_editors(ss):
     """Use fresh editor identities when opening a different set of assumptions."""
     ss['bl_form_revision'] = ss.get('bl_form_revision', 0) + 1
     for key in ('bl_seed_rows', 'bl_seed_caps', 'bl_pending_objective',
-                'bl_prior', 'bl_result', 'bl_saved_warning'):
+                'bl_prior', 'bl_post', 'bl_result', 'bl_saved_warning'):
         ss.pop(key, None)
 
 
@@ -387,10 +388,9 @@ def _view_editor(kind, titles, seed_rows, columns, config, tag):
         key=f'bl_view_editor_{tag}_' + _sig(titles, BAYESIAN, st.session_state.get('bl_form_revision', 0))[:12])
 
 
-def _uncertainty_rows(titles):
-    st.caption('Leave both tables empty to use market-implied returns. A row is used once all '
-               'its cells are filled. A view with lower uncertainty has more influence on '
-               'expected returns.')
+def _uncertainty_rows(titles, tau):
+    st.caption('Say where you disagree with the market: the portfolio below follows as you type. '
+               'A row is used once all its cells are filled. With no views the portfolio is the market.')
     seed = [dict(r) for r in st.session_state.get('bl_seed_rows') or []]
     for r in seed:                                   # saved rows use the generic value column
         if r.get('Type') == 'Absolute':
@@ -421,10 +421,6 @@ def _uncertainty_rows(titles):
             help='Expected annual return of the first asset minus that of the comparison asset, in percentage points. '
                  'Enter a negative value if you expect the first asset to underperform.'),
         VIEW_ERROR: error}, 'rel')
-    tau = st.number_input(
-        'Prior uncertainty (τ)', min_value=.000001, value=.05, step=.01, format='%.6f', key='bl_tau',
-        help='Scales uncertainty about equilibrium returns. With view uncertainty fixed, a higher τ gives views more influence.',
-    )
 
     def clean(v):
         return None if v is None or (isinstance(v, float) and np.isnan(v)) or v is pd.NA else v
@@ -439,6 +435,54 @@ def _uncertainty_rows(titles):
     return {'P': P, 'Q': Q, 'standard_errors': errors, 'tau': tau,
             'covariance': _RISK_COVARIANCE, 'rows': rows}
 
+
+def _kept(ss, key, sig, compute):
+    """ss[key] while its inputs are the same, else computed again: the views and the
+    portfolio follow what is typed, and a plain rerun computes nothing."""
+    if (ss.get(key) or {}).get('sig') != sig:
+        ss.pop(key, None)
+        ss[key] = {**compute(), 'sig': sig}
+    return ss[key]
+
+
+def _show_view_effects(rows, result, S, prior, rf, tau):
+    """Each view by name: the market, the view, what comes out and how much it counts."""
+    P = result.P
+    st.markdown('**What your views change** · expected annual return, or difference for a relative view')
+    ui.show_df(pd.DataFrame({
+        'View': [r['Asset'] + (f" vs {r['Versus']}" if r['Versus'] else '') for r in rows],
+        'Market-implied': P @ prior, 'Your view': result.Q + rf * P.sum(axis=1),
+        'Result': P @ result.adjusted, 'Strength': bl.view_strength(S, P, result.omega, tau),
+    }), hide_index=True, column_config={
+        **{c: ui.pct_col() for c in ('Market-implied', 'Your view', 'Result')},
+        'Strength': ui.pct_col(help='How far this view alone moves the return from the market-implied one (0%) to '
+                                    'yours (100%). Lower its uncertainty to make it stronger. Views on related '
+                                    'assets also move each other.')})
+
+
+CHART_ASSETS = 15
+
+
+def _show_changes(selected, w, optimized, prior, mu, names):
+    """The portfolio against the market, largest changes first: one table, and the
+    weights drawn when at least one moves."""
+    change = np.round(optimized - w, 6) + 0.0                    # no "-0.00%"
+    order = np.lexsort((-w, -np.abs(change)))
+    table = pd.DataFrame({
+        'Ticker': selected, 'Implied return': prior, 'Your return': mu,
+        'Market weight': w, 'Your weight': optimized, 'Change': change}).iloc[order]
+    ui.show_df(table, hide_index=True, column_config={
+        c: ui.pct_col() for c in table.columns if c != 'Ticker'})
+    if not change.any():
+        return
+    from charts import MARKET_PAIR, market_weights_chart, pair_data, show_remembered
+    top = table.head(CHART_ASSETS)
+    show_remembered('bl_weights', (len(top),), lambda: market_weights_chart(len(top)),
+                    pair_data(top, MARKET_PAIR, names))
+    if len(table) > len(top):
+        st.caption(f'The {len(top)} largest changes of {len(table)} assets.')
+
+
 def _objective_input(ss,obj,label,tag,lower,upper,default,result_sig):
     """Targets use dynamic frontier-specific widget keys. Seed a loaded target
     only once, before widget creation; retain it across recalculation and
@@ -449,7 +493,7 @@ def _objective_input(ss,obj,label,tag,lower,upper,default,result_sig):
     needs_choice=bool(pending and pending.get('objective')==obj and (outside or seed is None))
     if needs_choice:
         if outside:
-            st.warning(f"Saved target {pending['value']*100:.6g}% is outside this frontier's feasible interval [{lower:.6g}%, {upper:.6g}%].")
+            st.warning(f"The target {pending['value']*100:.6g}% is outside this frontier's feasible interval [{lower:.6g}%, {upper:.6g}%].")
         else:
             st.warning('This saved portfolio does not contain its original requested target.')
     if key not in ss:
@@ -469,7 +513,7 @@ def _objective_input(ss,obj,label,tag,lower,upper,default,result_sig):
 def render():
     ss=st.session_state
     st.subheader('Black-Litterman optimization')
-    st.caption('Start with market-implied returns, add your views, and see how they change the portfolio.')
+    st.caption('Start from the returns the market implies, say where you disagree, and see how the portfolio changes.')
     titles=mk.cached_titles()
     if len(titles)<2:
         st.info('Download at least two investable assets in Catalog first.'); return
@@ -493,7 +537,7 @@ def render():
         ss.pop('bl_loaded',None)
     if ss.get('bl_loaded'):
         st.info(f"Assets, period, currency, risk-free choice, capitalizations, views and objective loaded from the saved portfolio "
-                f"'{ss['bl_loaded']}'. Press *Calculate market-implied returns*, then *Calculate Black-Litterman portfolio*: "
+                f"'{ss['bl_loaded']}'. Press *Calculate market-implied returns*: "
                 "the results use the current data.")
     st.markdown('### 1. Investment universe')
     source=st.radio('Asset selection',['Manual selection','Saved watchlist','Saved portfolio'],key='bl_source',horizontal=True)
@@ -546,11 +590,16 @@ def render():
         if len(selected) < 2:
             st.warning('Choose assets from at least two issuers for Black-Litterman.')
             return
-    delta = st.number_input(
-        'Market risk aversion (δ)', min_value=.000001, value=2.5, step=.1, key='bl_lambda',
-        help='Higher risk aversion increases the market risk premium implied by the same portfolio weights and covariance.',
-    )
-    cov = mk.covariance_inputs('bl', selected, default=LEDOIT_WOLF)
+    with st.expander('Model settings: risk aversion, uncertainty, covariance (the defaults suit most cases)',
+                     key='bl_model_open'):
+        c1, c2 = st.columns(2)
+        delta = c1.number_input(
+            'Market risk aversion (δ)', min_value=.000001, value=2.5, step=.1, format='%g', key='bl_lambda',
+            help='Higher risk aversion increases the market risk premium implied by the same portfolio weights and covariance.')
+        tau = c2.number_input(
+            'Prior uncertainty (τ)', min_value=.000001, value=.05, step=.01, format='%g', key='bl_tau',
+            help='Scales uncertainty about equilibrium returns. With view uncertainty fixed, a higher τ gives views more influence.')
+        cov = mk.covariance_inputs('bl', selected, default=LEDOIT_WOLF)
     index_map = cov.get('bl_cov_index_map') or {}
     for row in caps:
         currencies = capitalization_currencies([row])
@@ -564,8 +613,8 @@ def render():
     sig = _sig(_CALC_VERSION, selected, start, end, base, adj_only, rf.rate, rf_key, caps, delta, fp, cov)
     if st.button('Calculate market-implied returns', key='btn_bl_prior', type='primary',
                  disabled=not all(_positive_cap(row.get('Amount')) for row in caps)):
-        ss.pop('bl_prior', None)
-        ss.pop('bl_result', None)
+        for key in ('bl_prior', 'bl_post', 'bl_result'):
+            ss.pop(key, None)
         try:
             w = _market_weights(selected, caps, base, end)
             panel = fr.build_panel(selected, start, end, base, adj_only)
@@ -584,7 +633,7 @@ def render():
         if r is not None: st.warning('Prior is outdated. Calculate again.')
         return
     panel,hist,S,w,prior=r['panel'],r['hist'],r['S'],r['w'],r['prior']
-    st.caption(f'Sample: {panel.prices.index[0].date()} to {panel.prices.index[-1].date()} · {panel.T} returns · δ {r["d"]:.6g}')
+    st.caption(f'Sample: {panel.prices.index[0].date()} to {panel.prices.index[-1].date()} · {panel.T} returns · δ {r["d"]:.6g} · τ {tau:.6g}')
     for note in panel.notes: st.warning(note)
     if r.get('estimates') is not None:
         e=r['estimates']
@@ -593,29 +642,36 @@ def render():
         for note in e.notes: st.warning(note)
         if e.betas:
             st.caption('Index model betas: ' + ', '.join(f'{t} {b:.2f} ({e.index_map[t]})' for t, b in e.betas.items()))
-    ui.show_df(pd.DataFrame({'Ticker':selected,'Reference weight':w,'Historical return':hist.to_numpy(),'Market-implied return':prior}),hide_index=True,column_config={c:ui.pct_col() for c in ['Reference weight','Historical return','Market-implied return']})
+    ui.show_df(pd.DataFrame({'Ticker':selected,'Market weight':w,'Historical return':hist.to_numpy(),'Market-implied return':prior}),hide_index=True,column_config={c:ui.pct_col() for c in ['Market weight','Historical return','Market-implied return']})
     st.markdown('### 3. Investor views')
-    try: spec=_uncertainty_rows(selected)
-    except (ValueError,TypeError) as e: st.warning(str(e)); return
+    try:
+        spec = _uncertainty_rows(selected, tau)
+    except (ValueError, TypeError) as e:
+        st.warning(str(e))
+        return
+    view_sig = _sig(sig, spec)
+    try:
+        result = _kept(ss, 'bl_post', view_sig, lambda: {'result': bl.bayesian(
+            S, prior, spec['P'], spec['Q'], tau=tau, rf=rf.rate,
+            omega=np.diag(np.square(spec['standard_errors'])))})['result']
+    except (ValueError, ArithmeticError) as e:
+        st.error(str(e))
+        return
+    if spec['rows']:
+        _show_view_effects(spec['rows'], result, S, prior, rf.rate, tau)
     st.markdown('### 4. Portfolio optimization')
     with st.expander('Portfolio constraints', expanded=bool(ss.get('bl_cons_on'))):
         lim = mk._limits_block(selected, prefix='bl')
-    result_sig = _sig(sig, spec, lim)
-    if st.button('Calculate Black-Litterman portfolio', type='primary', key='btn_bl_calc',
-                 disabled=bool(lim and cn.feasibility(lim, selected))):
-        ss.pop('bl_result', None)
-        try:
-            omega = np.diag(np.square(spec['standard_errors']))
-            result = bl.bayesian(S, prior, spec['P'], spec['Q'], tau=spec['tau'], rf=rf.rate, omega=omega)
-            front = fr.compute_frontier(pd.Series(result.adjusted, index=selected), S, rf=rf.rate, limits=lim)
-            ss['bl_result'] = {'sig': result_sig, 'front': front, 'result': result}
-        except (ValueError, TypeError, fr.FrontierError, ArithmeticError, OSError) as exc:
-            st.error(str(exc))
-    out=ss.get('bl_result')
-    if out is None or out['sig']!=result_sig:
-        if out is not None: st.warning('Results are outdated. Calculate again.')
+    if lim and cn.feasibility(lim, selected):                    # the limits say why, above
         return
-    front=out['front']; names={t:mk.label(t) for t in selected}
+    result_sig = _sig(view_sig, lim)
+    try:
+        front = _kept(ss, 'bl_result', result_sig, lambda: {'result': result, 'front': fr.compute_frontier(
+            pd.Series(result.adjusted, index=selected), S, rf=rf.rate, limits=lim)})['front']
+    except (ValueError, TypeError, fr.FrontierError, ArithmeticError, OSError) as exc:
+        st.error(str(exc))
+        return
+    names={t:mk.label(t) for t in selected}
     available=OBJECTIVES[:4]+([OBJECTIVES[4]] if fr.cml_bounds(front) is not None and fr.cml_bounds(front)[0]>0 else [])
     if ss.get('bl_objective') not in available and ss.get('bl_objective') is not None:
         st.warning('The previous objective is not available on this frontier. Choose another objective.')
@@ -652,32 +708,22 @@ def render():
     market_return = float(w @ front.mu.to_numpy())
     market_vol = float(np.sqrt(max(0.0, w @ front.sigma.to_numpy() @ w)))
     market_sharpe = f'{(market_return - rf.rate) / market_vol:.3f}' if market_vol > 1e-12 else 'Undefined'
-    views = len(out['result'].P)                 # a row with an empty cell never gets here
+    views = len(result.P)                        # a row with an empty cell never gets here
     st.caption(f'{ui.count(views, "view") if views else "No view"} used. '
                f'Market benchmark on the same estimates · expected return {market_return:.2%} '
                f'· volatility {market_vol:.2%} · Sharpe {market_sharpe}')
     optimized = p.weights.reindex(selected).fillna(0).to_numpy()
-    allocation = pd.DataFrame({'Ticker': selected, 'Market weight': w,
-                               'Optimized weight': optimized, 'Weight change': optimized - w})
-    ui.show_df(allocation, hide_index=True, column_config={
-        column: ui.pct_col() for column in allocation.columns if column != 'Ticker'
-    })
-    with st.expander("Expected returns and view diagnostics", key="bl_diagnostics_open", on_change="rerun") as section:
+    if not views and obj == 'Maximum Sharpe Ratio' and lim is None:
+        st.info('Without views the best portfolio is the market itself. Add a view in step 3 to move away from it.')
+    elif views and obj == 'Global Minimum Variance':
+        st.info('The minimum-variance weights do not depend on expected returns: your views do not change them. '
+                'Choose another objective to use the views.')
+    _show_changes(selected, w, optimized, prior, front.mu.to_numpy(), names)
+    with st.expander("Expected returns and model matrices", key="bl_diagnostics_open", on_change="rerun") as section:
         if section.open:
             ret=pd.DataFrame({'Ticker':selected,'Historical':hist.to_numpy(),'Prior':prior,'Adjusted':front.mu.to_numpy(),'Difference vs prior':front.mu.to_numpy()-prior})
             ui.show_df(ret,hide_index=True,column_config={c:ui.pct_col() for c in ret.columns if c!='Ticker'})
-            if len(out['result'].P):
-                result = out['result']
-                view_returns = pd.DataFrame({
-                    'View': range(1, len(result.P) + 1),
-                    'Equilibrium': result.P @ prior,
-                    'View target': result.Q + rf.rate * result.P.sum(axis=1),
-                    'Posterior': result.P @ front.mu.to_numpy(),
-                    'View uncertainty': np.sqrt(np.diag(result.omega)),
-                })
-                ui.show_df(view_returns, hide_index=True, column_config={
-                    column: ui.pct_col() for column in view_returns.columns if column != 'View'
-                })
+            if views:
                 with st.expander('Model matrices', key='bl_matrices_open', on_change="rerun") as section:
                     if section.open:
                         st.write('View exposures (P)')
