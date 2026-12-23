@@ -6,13 +6,14 @@
   "exchange": "CCY"
  },
  "schema": 3,
- "last_checked": "2026-12-22 21:32:23",
- "last_full_download": "2026-12-22 21:32:23",
+ "last_checked": "2026-12-23 23:53:09",
+ "last_full_download": "2026-12-23 23:53:09",
  "full_download_reason": "split/dividend adjustment",
- "rows": 5995,
+ "rows": 5996,
  "from": "2003-12-01",
- "to": "2026-12-22",
- "last_close": 1.2794759273529053,
+ "to": "2026-12-23",
+ "last_close": 1.2750060558319092,
+ "gaps": [],
  "columns": [
   "Open",
   "High",
@@ -22,7 +23,7 @@
   "Volume",
   "Dividends"
  ],
- "digest": "87f5f879ba9436c3",
- "saved": "2026-12-22T21:32:23.540331Z",
+ "digest": "23d8ae58fad808a4",
+ "saved": "2026-12-23T23:53:09.345586Z",
  "market_cap": null
 }
