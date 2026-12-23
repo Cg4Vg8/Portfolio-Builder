@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-23 — A new version no longer needs a restart
+
+- A version published while no page was connected stayed on the server unused: Streamlit
+  kept the old modules in memory until a restart, which can delete private data. The app
+  now notices that its files changed and reloads them at the next run (`code_refresh.py`).
+
 ## 2026-12-23 — Catalog selected at the start, same coverage in both optimizations
 
 - **Catalog**: when the app opens every asset shown is selected, as with *Select all

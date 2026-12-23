@@ -49,6 +49,7 @@ Tabs are imported only while open (`ohlcv_app.py`); the engine (`frontier`,
 
 ```
 ohlcv_app.py            entry point: configuration, lazy tab dispatch
+code_refresh.py         a new version on the server is loaded without a restart
 tab_download.py         Catalog tab (catalog table, typed tickers, CSV list, CSV import)
 tab_cache.py            Cache tab        tab_watchlists.py   Watchlists tab
 tab_markowitz.py        Markowitz tab    tab_saved.py        Saved portfolios

@@ -13,6 +13,9 @@ import time
 _RUN_T0 = time.perf_counter()
 import streamlit as st
 
+import code_refresh
+
+_NEW_CODE = code_refresh.check()          # first: the imports below read the new version
 import app_logging as al
 
 _LOG = al.get("app")
@@ -104,6 +107,8 @@ with al.Timer() as _t:
 _T["backup_recover_ms"] = _t.s * 1000
 import cache_store as cs
 
+if _NEW_CODE:
+    al.event(_LOG, al.logging.INFO, "app.code_reloaded", commit=cs.running_commit())
 for _old, _new in cs.migrate_core_imports().items():   # an import named like a new core series
     st.info(f"Your imported '{_old}' is now '{_new}': '{_old}' is an official core series of "
             "the app. Watchlists and saved portfolios that used your file were updated.")
