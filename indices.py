@@ -35,8 +35,7 @@ FTSEMIB40 = [
     "PST.MI", "PRY.MI", "SPM.MI", "SRG.MI", "STLAM.MI", "STMMI.MI", "TPRO.MI",
     "TIT.MI", "TEN.MI", "TRN.MI", "UCG.MI", "UNI.MI",
 ]
-# FTSE 100 full membership effective 1 October 2026; December review effective 21 December.
-# Yahoo symbol mapping and new metadata require provider verification before release.
+# FTSE 100: all the members after the December 2026 review (effective 21 December 2026)
 FTSE100 = [
     "AZN.L", "HSBA.L", "SHEL.L", "RR.L", "ULVR.L", "RIO.L", "BATS.L", "BP.L",
     "GSK.L", "NG.L", "BA.L", "GLEN.L", "REL.L", "BARC.L", "LLOY.L", "LSEG.L",
@@ -45,10 +44,10 @@ FTSE100 = [
     "BT-A.L", "IHG.L", "IAG.L", "FRES.L", "NXT.L", "CCH.L", "LGEN.L", "SMT.L",
     "HLMA.L", "ABF.L", "SGRO.L", "ADM.L", "INF.L", "UU.L", "SGE.L", "SVT.L",
     "AAF.L", "SN.L",
-    'ABDN.L', 'ALW.L', 'AUTO.L', 'BAB.L', 'BBY.L', 'BTRW.L', 'BLND.L',
+    'ABDN.L', 'ALW.L', 'AMC.L', 'AUTO.L', 'BAB.L', 'BBY.L', 'BTRW.L', 'BLND.L',
     'BNZL.L', 'BRBY.L', 'CNA.L', 'CCEP.L', 'CCC.L', 'CTEC.L', 'CRDA.L',
     'DCC.L', 'DPLM.L', 'EZJ.L', 'EDV.L', 'FCIT.L', 'GAW.L', 'HSX.L',
-    'HWDN.L', 'ICG.L', 'IGG.L', 'IMI.L', 'ITRK.L', 'INVP.L', 'ITH.L',
+    'HWDN.L', 'ICG.L', 'IMI.L', 'ITRK.L', 'INVP.L', 'ITH.L',
     'JD.L', 'BGEO.L', 'KGF.L', 'LAND.L', 'LMP.L', 'MNG.L', 'MKS.L',
     'MRO.L', 'MTLN.L', 'PSON.L', 'PSH.L', 'PCT.L', 'RTO.L', 'SBRY.L',
     'SMIN.L', 'SPX.L', 'SDLF.L', 'STJ.L', 'BBOX.L', 'WEIR.L', 'WTB.L',

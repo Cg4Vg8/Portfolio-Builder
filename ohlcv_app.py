@@ -28,6 +28,9 @@ Build portfolios from market data: download prices from Yahoo Finance (or
 import CSV histories), keep them in a local cache and compute the Markowitz
 efficient frontier of the assets you choose. See the **README** tab for details
 and formulas.
+
+By [Cosimo Gigante](https://cg4vg8.github.io) ·
+[code and documentation](https://github.com/Cg4Vg8/Portfolio-Builder)
 """
 TAB_LABELS = [":material/search: Catalog", ":material/database: Cache", ":material/star: Watchlists",
               ":material/show_chart: Markowitz", ":material/balance: Black-Litterman",

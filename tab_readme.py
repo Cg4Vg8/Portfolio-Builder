@@ -5,7 +5,7 @@ from pathlib import Path
 
 import streamlit as st
 
-GITHUB = "https://github.com/Cg4Vg8/Portfolio-Builder/blob/main/"
+GUIDES = "https://github.com/Cg4Vg8/Portfolio-Builder/blob/main/docs/"
 
 # Map of the app shown in the README: keep it in step with the tabs
 APP_MAP = """\
@@ -141,12 +141,12 @@ PORTFOLIO OPTIMIZER
 
 @functools.lru_cache(maxsize=8)
 def _doc(name: str) -> str:
-    """A Markdown document shipped with the app, read once per process: without its title
-    (the section has one), smaller headings, links to the other documents on GitHub."""
-    text = (Path(__file__).with_name(name)).read_text(encoding="utf-8")
+    """A guide of docs/, read once per process: without its title (the section has one),
+    smaller headings, links to the other guides on GitHub."""
+    text = (Path(__file__).parent / "docs" / name).read_text(encoding="utf-8")
     text = re.sub(r"\A# .*\n+", "", text)
     text = re.sub(r"^#+ ", "#### ", text, flags=re.M)
-    return re.sub(r"\]\((\w+\.md)\)", rf"]({GITHUB}\1)", text)
+    return re.sub(r"\]\((\w+\.md)\)", rf"]({GUIDES}\1)", text)
 
 
 def render():
@@ -499,11 +499,11 @@ Global benchmark (default ACWI, the iShares MSCI ACWI ETF in USD) or local bench
                 "The *index model* (Sharpe 1963; Benninga & Mofkadi, Financial Modeling, §12.5) regresses each asset on a market index and keeps the sample variances: "
                 "*global* uses one index for every asset (MSCI ACWI, ACWI), *local* the index of each asset's market (the same benchmarks as the local CAPM; an asset outside every group uses the global index), "
                 "so that two assets of different markets covary through their indices. Index prices are converted to the analysis currency and paired with the assets on the same dates. "
-                "Adjusted beta shrinks the raw CAPM beta toward one; the target weight defaults to one third when enabled. All are off by default. See [COVARIANCE.md](https://github.com/Cg4Vg8/Portfolio-Builder/blob/main/COVARIANCE.md) for assumptions and references.")
+                "Adjusted beta shrinks the raw CAPM beta toward one; the target weight defaults to one third when enabled. All are off by default. See [COVARIANCE.md](https://github.com/Cg4Vg8/Portfolio-Builder/blob/main/docs/COVARIANCE.md) for assumptions and references.")
     st.latex(r"S=Y^\top Y/T,\quad \Sigma_{LW}=k[(1-\delta)S+\delta\,\tfrac{\operatorname{tr}S}{n}I],\quad k=252\text{ or }52")
     st.latex(r"\sigma_{ij}^{\text{index}}=\beta_i\beta_j\operatorname{Cov}(r_{m(i)},r_{m(j)})\ (i\ne j),\quad \sigma_{ii}^{\text{index}}=s_i^2,\quad \beta_i=\frac{\operatorname{Cov}(r_i,r_{m(i)})}{\operatorname{Var}(r_{m(i)})}")
     st.latex(r"\beta_{used}=(1-\gamma)\beta_{raw}+\gamma")
-    st.caption("Example: arithmetic risk-free rate 3%, market premium 6%, beta 1.2 → CAPM 10.2%. With historical mean 14% and CAPM weight 50%, hybrid return 12.1%. See [CAPM.md](https://github.com/Cg4Vg8/Portfolio-Builder/blob/main/CAPM.md) for details, assumptions and sources.")
+    st.caption("Example: arithmetic risk-free rate 3%, market premium 6%, beta 1.2 → CAPM 10.2%. With historical mean 14% and CAPM weight 50%, hybrid return 12.1%. See [CAPM.md](https://github.com/Cg4Vg8/Portfolio-Builder/blob/main/docs/CAPM.md) for details, assumptions and sources.")
     st.markdown(
         r"""
 **The question.** Given the assets you choose, which fully invested, long-only

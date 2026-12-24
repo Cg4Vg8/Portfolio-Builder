@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-24 — A README for visitors, guides in `docs/`
+
+- The README says in one page what the app does, how to start it and how its numbers are
+  checked, with pictures of the current version. What each page does is in
+  `docs/FEATURES.md`.
+- The guides are in `docs/`, the measurements in a page of their own
+  (`docs/PERFORMANCE.md`). The map of the modules follows the code, and a test checks
+  every link of the documents.
+- **FTSE 100** after the December 2026 review, effective from 21 December: Airtel Mobile
+  Commerce (AMC.L) in, IG Group (IGG.L) out. Watchlists and portfolios with IGG.L keep
+  working: it is a ticker like any other outside the catalog.
+
 ## 2026-12-23 — A clearer page, and a Catalog five times faster
 
 - **Faster**: with every asset selected, each click in the Catalog read again from the

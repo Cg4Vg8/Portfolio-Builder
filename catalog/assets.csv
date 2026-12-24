@@ -16,6 +16,7 @@ AIR.DE,Airbus SE,Stock,DAX 40,Industrials,Aerospace & Defense,Germany,GER,EUR,20
 ALV.DE,Allianz SE,Stock,DAX 40,Financial Services,Insurance - Diversified,Germany,GER,EUR,2002-01-01
 ALW.L,Alliance Witan,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,1969-12-31
 AMAT,"Applied Materials, Inc.",Stock,S&P 100,Technology,Semiconductor Equipment & Materials,United States,NMS,USD,1980-03-17
+AMC.L,Airtel Mobile Commerce N.V.,Stock,FTSE 100,Technology,Software - Infrastructure,Netherlands,LSE,GBp,2026-10-13
 AMD,"Advanced Micro Devices, Inc.",Stock,S&P 100,Technology,Semiconductors,United States,NMS,USD,1980-03-17
 AMGN,Amgen Inc.,Stock,S&P 100,Healthcare,Drug Manufacturers - General,United States,NMS,USD,1983-06-17
 AMP.MI,Amplifon S.p.A.,Stock,FTSE MIB,Healthcare,Medical Distribution,Italy,MIL,EUR,2002-01-01
@@ -148,7 +149,6 @@ IBM,International Business Machines Corporation,Stock,S&P 100,Technology,Informa
 ICG.L,ICG plc,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,1994-05-25
 IFX.DE,Infineon Technologies AG,Stock,DAX 40,Technology,Semiconductors,Germany,GER,EUR,2002-01-01
 IG.MI,Italgas S.p.A.,Stock,FTSE MIB,Utilities,Utilities - Regulated Gas,Italy,MIL,EUR,2016-11-07
-IGG.L,IG Group Holdings plc,Stock,FTSE 100,Financial Services,Capital Markets,United Kingdom,LSE,GBp,2005-04-28
 IHG.L,InterContinental Hotels Group PLC,Stock,FTSE 100,Consumer Cyclical,Lodging,United Kingdom,LSE,USD,2003-03-31
 III.L,3i Group Ord,Stock,FTSE 100,Financial Services,Asset Management,United Kingdom,LSE,GBp,1994-07-18
 IMB.L,Imperial Brands PLC,Stock,FTSE 100,Consumer Defensive,Tobacco,United Kingdom,LSE,GBp,1996-10-01

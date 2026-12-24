@@ -1,10 +1,10 @@
-# Portfolio Builder — architecture
+# Architecture
 
-## 1. Layers
+## Layers
 
 | Layer | What it holds | Where | Read when |
 |---|---|---|---|
-| **Asset catalog** | every known instrument, metadata only (ticker, name, type, index, sector, industry, country, exchange, currency, first date) — 298 rows; market groups S&P 100, DAX 40, FTSE MIB, FTSE 100 (one multiple-choice filter everywhere: union, empty = all, `catalog.in_groups`) | `catalog/assets.csv`, `catalog.py` | Catalog tab, Watchlists, Investment Universe (metadata only) |
+| **Asset catalog** | every known instrument, metadata only (ticker, name, type, index, sector, industry, country, exchange, currency, first date) — 294 instruments; market groups S&P 100, DAX 40, FTSE MIB, FTSE 100 (one multiple-choice filter everywhere: union, empty = all, `catalog.in_groups`) | `catalog/assets.csv`, `catalog.py` | Catalog tab, Watchlists, Investment Universe (metadata only) |
 | **Shared public histories** | core data shipped read-only, plus every public history downloaded by any user — one physical copy each | `seed/` (core, read-only) + `cache/` (shared) — `cache_store.py` | on demand, column-projected Parquet reads |
 | **Personal workspace** | which shared histories are in *my* cache, my labels, auto-update preferences, my CSV imports, watchlists, saved portfolios, the status of my Update runs | `users/<space>/` — `workspace.py` (resolution, atomic writes, locks), `watchlists.py`, `saved_portfolios.py`, `backup.py` | per user, never shared |
 | **Investment universe** | the assets chosen for one optimisation (empty by default) | `st.session_state["mk_assets"]`; reusable as **watchlists** | Markowitz tab |
@@ -17,71 +17,69 @@ Results are separate again: **saved portfolios** (`users/<space>/portfolios/`,
 `saved_portfolios.py`) store weights, parameters and the original results of an
 optimisation; they are never rewritten by later data updates.
 
-## 2. Module dependency graph (direct imports)
+## Modules
+
+**Pages** (Streamlit). A page is imported and run only while it is open.
+
+| Module | What it does |
+|---|---|
+| `ohlcv_app.py` | entry point: configuration, housekeeping, the seven tabs |
+| `tab_download.py` | Catalog: table of the instruments, downloads, CSV import |
+| `tab_cache.py` | Cache: my histories, updates, export, backup and restore |
+| `tab_watchlists.py` | Watchlists |
+| `tab_markowitz.py` | Markowitz: universe, estimates, frontier, allocation, risk |
+| `tab_black_litterman.py` | Black-Litterman: market equilibrium, views, portfolio |
+| `tab_saved.py` | Saved portfolios |
+| `tab_readme.py` | README: how each page works, with the formulas |
+| `ui.py`, `table_tools.py`, `charts.py` | shared widgets and styles; sort and filters of the tables; charts |
+| `code_refresh.py` | a new version on the server is loaded without a restart |
+
+**Engine** (NumPy, pandas, SciPy, Clarabel). No module here imports Streamlit.
+
+| Module | What it does |
+|---|---|
+| `frontier.py` | prices to returns in one currency, estimates, frontier, minimum variance, maximum Sharpe |
+| `critical_line.py` | the critical-line algorithm: the whole frontier under box limits, exactly |
+| `constraints.py` | weight limits and short selling with Clarabel, with KKT certificates |
+| `covariance.py` | sample, Ledoit-Wolf and index-model covariance |
+| `capm.py`, `capm_settings.py` | CAPM and blended expected returns; defaults and checks of the settings |
+| `black_litterman.py`, `black_litterman_settings.py` | equilibrium returns and posterior; checks of the views |
+| `risk.py` | VaR and CVaR; risk contributions, market risk, drawdown and currency reports |
+| `risk_model.py`, `decay_calibration.py` | portfolio risk report with exponentially weighted VaR, its decay calibrated on the data (not on a page yet) |
+| `portfolio_analytics.py` | risk split, implied correlations, growth and drawdown of a portfolio |
+| `allocation.py` | from weights to whole shares, with prices, exchange rates and costs at the end date |
+| `fx.py`, `rates.py` | currency conversion date by date; risk-free rates and their conventions |
+
+**Data and private storage**
+
+| Module | What it does |
+|---|---|
+| `cache_store.py` | downloads, Parquet files and their metadata, freshness, locks |
+| `market_update.py`, `update_schedule.py` | the one path of every update; when the scheduled job must run |
+| `catalog.py`, `indices.py`, `index_groups.py` | the instruments; the shipped indices; my own groups |
+| `shares.py` | market capitalization of stocks (shares × Close) and funds (fund size moved with the price) |
+| `csv_import.py` | reading of the user's CSV histories |
+| `workspace.py` | who the user is and where the private data live: the only place that resolves a private path |
+| `watchlists.py`, `saved_portfolios.py`, `backup.py` | watchlists; saved portfolios; export and restore of the private data |
+| `app_logging.py` | one log line per event, with private data removed |
+
+## Folders
 
 ```
-ohlcv_app ─┬─ (housekeeping) ────────── workspace, cache_store; backup (pending restore)
-           ├─ tab_download (Catalog) ── catalog, cache_store, csv_import, frontier, fx, indices, ui
-           ├─ tab_cache ─────────────── cache_store, market_update, table_tools, saved_portfolios,
-           │                            watchlists, indices, backup, ui
-           ├─ tab_watchlists ────────── watchlists, catalog, cache_store, market_update, tab_markowitz, ui
-           ├─ tab_markowitz ─────────── frontier, constraints, allocation, risk, charts, saved_portfolios,
-           │                            catalog, watchlists, indices, fx, cache_store, ui
-           ├─ tab_saved ─────────────── saved_portfolios, tab_markowitz, ui
-           └─ tab_readme
-
-frontier ── constraints, allocation, fx, rates, cache_store        (quantitative engine)
-constraints ── frontier                                             (Clarabel QP + KKT)
-catalog ── cache_store, indices          watchlists ── workspace, cache_store
-table_tools ── catalog, indices
-market_update ── cache_store, indices, workspace      rates ── cache_store
-cache_store ── indices, rates, workspace              ui ── cache_store, catalog, watchlists
-saved_portfolios ── workspace, cache_store
-backup ── workspace, cache_store, saved_portfolios, watchlists
-workspace: no project imports (the only place that resolves the user and private paths)
-fx, risk, allocation (fx), indices, charts, portfolio_analytics: no project imports
+catalog/            assets.csv (metadata of the instruments), shares.json (shares outstanding
+                    and fund sizes, refreshed weekly)
+seed/               core data shipped with the app: 13 series, their status, extra_tickers.txt
+docs/               guides and pictures
+tests/              the test suite: no network, Yahoo Finance and the central banks are faked
+tools/              update_seed.py and due.py (scheduled job), build_shares.py (weekly),
+                    update_cache.py (local updates), build_seed.py, build_catalog.py
+sample_csv/         examples for the CSV import
+cache/              shared public histories (ignored by git)
+users/<space>/      private: workspace.json, imported/, watchlists/, portfolios/,
+                    _update_status.json (ignored by git)
 ```
 
-Tabs are imported only while open (`ohlcv_app.py`); the engine (`frontier`,
-`constraints`, `risk`, `allocation`, `fx`) has no Streamlit dependency.
-
-## 3. Repository structure
-
-```
-ohlcv_app.py            entry point: configuration, lazy tab dispatch
-code_refresh.py         a new version on the server is loaded without a restart
-tab_download.py         Catalog tab (catalog table, typed tickers, CSV list, CSV import)
-tab_cache.py            Cache tab        tab_watchlists.py   Watchlists tab
-tab_markowitz.py        Markowitz tab    tab_saved.py        Saved portfolios
-tab_readme.py           README tab       ui.py               shared widgets (pick, tables)
-catalog.py              asset catalog    watchlists.py       watchlist storage
-workspace.py            user space resolution, private folders, atomic writes, locks
-backup.py               Workspace Backup & Restore (versioned JSON / ZIP, validation)
-saved_portfolios.py             saved portfolios (index, versioned JSON exchange format)
-cache_store.py          storage, downloads, metadata, fingerprints, freshness
-shares.py               market capitalizations of stocks (shares outstanding × Close) and
-                        ETFs/funds (fund size moved with the price): shipped catalog/shares.json,
-                        or fetched once into the cache metadata; every save of prices stores the
-                        market cap at the last Close (market_cap)
-market_update.py        the single update/download path (scheduled job and buttons)
-frontier.py critical_line.py constraints.py allocation.py risk.py fx.py rates.py   quantitative engine
-indices.py              index lists and core tickers
-capm.py                 CAPM/hybrid expected-return estimation (lazy)
-capm_settings.py        benchmark defaults and saved-settings validation
-catalog/assets.csv      catalog metadata (public)
-catalog/shares.json     shares outstanding and splits of the catalog stocks, fund sizes of the
-                        catalog ETFs, weekly
-seed/                   core data (public), 13 series: EURUSD, GBPUSD, GBPEUR, GBPCHF,
-                        GBPJPY, ESTR, ^IRX, SONIA and five benchmark ETFs; status file, extra_tickers.txt
-update_schedule.py            schedule of the data update (standard library only)
-tools/                  update_seed.py and due.py (GitHub Actions), update_cache.py (local),
-                        build_seed.py, build_catalog.py, build_shares.py (weekly, GitHub Actions)
-cache/                  shared public histories (ignored by git)
-users/<space>/          private: workspace.json, imported/, watchlists/, portfolios/,
-                        _update_status.json (ignored by git)
-```
-
-## 4. Users, persistence and privacy
+## Users, persistence and privacy
 
 **Who is the user** (`workspace.space()`, resolved at every call from the running
 Streamlit session — no module global such as `CACHE_DIR` is ever changed per user):
@@ -131,8 +129,7 @@ as catalog status, cache overview, return-panel construction and backup export
 hold it over their local snapshot. Recovery runs before the next guarded
 read or write after an interrupted restore. This isolates those operations
 from partial restore writes; it does not freeze all data across independent UI
-requests, network operations or shared-market updates. No financial formula or
-ordinary download algorithm is changed by the synchronization fix.
+requests, network operations or shared-market updates.
 Saved portfolios are files named by a random id (`pf_` + 12 hex digits) with an
 index `_index.json`; names are free text and never become file names. Files of
 earlier versions keep their slug as id; a portfolio that an earlier version
@@ -171,23 +168,20 @@ modes. The report lists what was restored, renamed, skipped, available on the
 server and to download — it never downloads. Backups of earlier versions
 (version 1, without labels or imports) still restore.
 
-**Simplest future authenticated persistence (not built).** Streamlit's built-in
-OIDC login (`st.login`, already used for `st.user`) plus one small external
-key-value or object store keyed by the `u_…` space: the private part of a
-workspace is a few KB per user (measured below), so a free tier of a managed
-Postgres / SQLite-over-HTTP / object storage would hold it. Only
-`workspace.folder()` / `atomic_write` / `locked` would change (a storage backend
-behind the same three calls); shared public histories stay in `cache/` and are
-re-downloaded on demand. Needs the owner's choice of provider and credentials in
-Streamlit secrets — not introduced without authorisation.
+**Not built: permanent storage for signed-in users.** The private part of a
+workspace is a few KB per user (measured in [PERFORMANCE.md](PERFORMANCE.md)), so
+Streamlit's OIDC login (`st.login`, already used for `st.user`) plus a small external
+store keyed by the `u_…` space would be enough. Only `workspace.folder()`,
+`atomic_write` and `locked` would change; shared public histories would stay in
+`cache/`, downloaded again on demand.
 
-## 4b. Black-Litterman tab
+## Black-Litterman tab
 
-`black_litterman.py` is a pure NumPy estimation layer. `tab_black_litterman.py` is dispatched lazily and uses the existing price panel, rate and constraint controls, solver, risk and allocation. State keys use `bl_` independently of `mk_`. Public historical data remains in the existing cache; fetched capitalization inputs are session-local (never shared). Saved results use the existing private portfolio storage. Saved results store the inputs (`settings.bl_inputs`) so they can be reopened in the form. Method: `BLACK_LITTERMAN.md`.
+`black_litterman.py` is a pure NumPy estimation layer. `tab_black_litterman.py` is dispatched lazily and uses the existing price panel, rate and constraint controls, solver, risk and allocation. State keys use `bl_` independently of `mk_`. Public historical data remains in the existing cache; fetched capitalization inputs are session-local (never shared). Saved results use the existing private portfolio storage. Saved results store the inputs (`settings.bl_inputs`) so they can be reopened in the form. Method: [BLACK_LITTERMAN.md](BLACK_LITTERMAN.md).
 
 Only the market-implied returns wait for a button. The posterior (`bl_post`) and the frontier (`bl_result`) are kept with a signature of their inputs (`_kept`): a change of a view or a limit computes them again (9 ms for 8 assets, 46 ms for 100), a plain rerun computes nothing.
 
-## 4c. Index registry, my index groups, Local CAPM
+## Index registry, my index groups, Local CAPM
 
 * `indices.REGISTRY` — one `IndexDef` per shipped index under a **stable id**
   (`sp100`, `dax40`, `ftsemib`, `ftse100`): display name, constituents, region,
@@ -209,7 +203,7 @@ Only the market-implied returns wait for a button. The posterior (`bl_post`) and
   › its groups' benchmark (one distinct value; conflicts need a choice; a group
   without a benchmark is reported) › an explicit benchmark is required.
 
-## 4d. Logging and diagnostics
+## Logging and diagnostics
 
 * `app_logging` — the `portfolio_builder` logger tree: one stderr handler
   (idempotent, thread safe, no propagation to the root logger, so no duplicate
@@ -235,7 +229,7 @@ Only the market-implied returns wait for a button. The posterior (`bl_post`) and
   `download.failed` (DEBUG), `download.rate_limit` (WARNING, also shown in the
   UI while the app waits).
 
-## 5. Automatic updates
+## Automatic updates
 
 * **Core data** — the 13 series of `indices.core_tickers()` (5 exchange rates, 3
   risk-free rates, five benchmark ETFs) plus the symbols listed in
@@ -294,180 +288,7 @@ already-current histories not requested (no artificial observations), re-adjuste
 histories (splits / dividends) downloaded again, retries with backoff, Yahoo rate
 limit pauses and early stop, no fallback presented as success.
 
-## 6. Measurements (2026-12-05, same machine)
-
-Before = commit 9fcb86d (all stocks in `seed/`), after = this version; app
-benchmarks run on clean checkouts with an empty `cache/` (AppTest).
-
-| Metric | Before | After |
-|---|---|---|
-| Seed size | 77.3 MB (484 files) | 1.6 MB (20 files) |
-| Repository checkout (tracked files) | 77.9 MB | 2.3 MB |
-| ZIP (`git archive`) | 57.4 MB | 1.6 MB |
-| Catalog loading | — | 6.1 ms |
-| Catalog filtering (240 rows; 2,400 rows in the tests < 50 ms) | — | 7.5 ms |
-| Cold startup | 2.09 s | 2.15 s |
-| Warm rerun (first tab) | 39 ms | 100 ms (Catalog table on the first tab) |
-| Tab switch: Catalog / Download | 32 ms | 94 ms |
-| Tab switch: Cache | 3,133 ms (241 series) | 846 ms (9 series) |
-| Tab switch: Markowitz (empty cache after) | 2,941 ms | 153 ms |
-| Cache listing | 1,518 ms (241) | 90 ms (9) |
-| Parquet read, one column (EURUSD Close) | 5.5 ms (Snappy) | 8.7 ms (ZSTD-3) |
-| Peak traced memory (app run) | 11.9 MB | 11.9 MB |
-| HTTP requests at startup / after opening every tab | 0 / 0 | 0 / 0 |
-| Daily update (GitHub Actions) | 74.0 s, 241 series | 9.1 s, 9 series |
-| Data per downloaded stock | full history | 10 years ≈ 70 KB (≈ 7 KB per instrument-year, ZSTD) |
-| Frontier, 20 assets, long-only / short + gross + cost | 0.62 / 0.21 s | 0.62 / 0.22 s |
-
-ZSTD levels on the shipped data (241 series, lossless, Float64 round trip exact):
-Snappy 77.2 MB, write 2.3 s, read 0.72 s; ZSTD-3 55.0 MB, 2.9 s, 0.83 s;
-ZSTD-6 53.4 MB, 3.8 s, 0.80 s; ZSTD-9 53.3 MB, 6.5 s, 0.81 s → level 3.
-
-### 2026-12-06 — per-user isolation (before = e778731, after = this version)
-
-Clean copies, empty `cache/`, same machine (AppTest, fixed core data of 1.64 MB).
-
-| Metric | Before | After |
-|---|---|---|
-| Cold startup | 1.50 s | 1.33 s |
-| Warm rerun | 71 ms | 76 ms |
-| Tab: Catalog / Cache / Watchlists | 67 / 1,155 / 94 ms | 68 / 562 / 35 ms |
-| Tab: Markowitz / Saved / README | 210 / 54 / 78 ms | 209 / 77 / 94 ms |
-| Cache listing (9 series, at that time) | 129 ms | 163 ms |
-| Peak traced memory (app run) | 11.9 MB | 12.2 MB |
-| HTTP at startup / after every tab | 0 / 0 | 0 / 0 |
-| Seed | 1.64 MB, 20 files | 1.64 MB, 20 files |
-
-Isolation cost (200 simulated users, each with 10–59 assets, a watchlist and a
-saved portfolio): median private folder 3.4 KB per user (669 KB in all); "is this
-shared history used by anyone" 0.7 ms; list of every auto-updated history 55 ms
-(scheduled tool only); `cached_tickers()` 0.35 ms; workspace read 67 µs (memo on
-modification time); peak traced memory 4.4 MB. Prices are not duplicated per user.
-
-### 2026-12-06 — batch downloads without charts (before = be66181)
-
-One click on *Load* in the Catalog tab (AppTest, fake Yahoo with 10-year
-histories: network time excluded). Post-download = everything after saving the
-histories (summary, tables, charts).
-
-| Instruments | Before (details always built) | After, details off (default) | After, details on |
-|---|---|---|---|
-| 1 | 3.28 s total, 3.11 s post, 32.2 MB, 1 chart | 0.25 s, 0.11 s, 1.3 MB, 0 charts | 3.32 s, 3.15 s, 32.2 MB, 1 chart |
-| 100 | 87.5 s total, 80.1 s post, 83.1 MB, 100 charts | 7.96 s, 0.19 s, 2.1 MB, 0 charts | 9.48 s, 2.01 s, 20.5 MB, 0 charts (built when opened) |
-
-10 and 50 instruments: CHANGELOG. HTTP: one history download and one info
-request per new instrument in every case.
-
-### 2026-12-06 — stability release (before = 2a76765)
-
-One click on *Load* in the Catalog tab (AppTest, fake Yahoo with 10-year
-histories, local disk: no network time; "download" = fetch + checks + saving).
-Each cell: total / post-download time, peak traced memory, Parquet reads. HTTP:
-one history and one info request per instrument in every case, before and after.
-231 instruments: before and after run alternately, twice (the totals vary by
-±2 s from run to run; the download part is the same code path plus a 0.7 ms
-lock per ticker).
-
-| Instruments | Details off, before → after | Details on, before → after |
-|---|---|---|
-| 1 | 0.29 / 0.11 s, 1.2 MB, 0 → 0.24 / 0.16 s, 1.2 MB, 0 | 3.84 / 3.64 s, 31.6 MB, 2 → 3.41 / 3.33 s, 31.7 MB, 2 (one instrument: shown in full) |
-| 10 | 1.23 / 0.13 s, 1.3 MB, 0 → 0.90 / 0.13 s, 1.3 MB, 0 | 1.72 / 0.83 s, 5.6 MB, 20 → 2.60 / 0.59 s, 3.6 MB, 0 |
-| 50 | 4.63 / 0.16 s, 1.4 MB, 0 → 4.79 / 0.17 s, 1.4 MB, 0 | 6.10 / 1.59 s, 12.0 MB, 100 → 4.34 / 0.51 s, 3.9 MB, 0 |
-| 100 | 9.49 / 0.20 s, 1.6 MB, 0 → 8.94 / 0.17 s, 1.6 MB, 0 | 14.07 / 2.78 s, 20.0 MB, 200 → 16.56 / 2.27 s, 4.3 MB, 0 |
-| 231 | 21.8–23.1 / 0.33 s, 1.9 MB, 0 → 19.6–21.1 / 0.31–0.35 s, 1.9 MB, 0 | 23.8–24.8 / 4.5–4.7 s, 40.8 MB, 462 → 21.8–23.0 / 2.1–2.3 s, 5.4 MB, 0 |
-
-With details on, a history is now read only when its panel is opened (the
-*Last trading day* table reads the listed histories once, a *Detail* its own);
-before, every history was read twice on each rerun. Charts: 0 in every batch
-(built when opened). Network figures (Yahoo latency, rate-limit pauses) are not
-in these numbers: they add the same time before and after.
-
-### 2026-12-08 — logging, storage check, Local CAPM (before = ed2936a)
-
-Startup, AppTest, no network, shipped seed, empty `cache/`, 5 runs each,
-alternated twice (median s): first run 0.98 / 2.73 before vs 1.14 / 1.10
-after; rerun 0.030 / 0.066 before vs 0.038 / 0.034 after. The spread between
-the two rounds (machine load) is larger than any difference: no measurable
-change. `storage_check` on the 13 core series: 113 ms cold, 10 ms warm (memoized
-reads); `full=True` 72 ms.
-
-Live Yahoo (this machine, 2026-12-08 00:05 Rome, temporary cache and user
-folder; the download code is unchanged apart from counters and log lines):
-
-| Scenario | Time | Yahoo calls | Notes |
-|---|---|---|---|
-| 10 uncached tickers (9 catalog + ASML.AS), Adj Close & Dividends | 5.85 s | 11 | history 5.05 s, metadata 0.48 s (custom ticker only), writes 0.22 s |
-| same 10 again (warm) | 1.29 s | 5 | 5 euro-area tickers re-checked: Yahoo had not published 7 Dec yet |
-| 5 tickers 3 sessions behind (incremental) | 0.77 s | 3 | 3 updated; 2 within the recheck pause of the warm run |
-| invalid ticker | 0.87 s | 1 | not_found, no retry |
-| 5 benchmark ETFs, empty cache | 1.29 s | 5 | |
-| metadata of a custom ticker | 0.42 s | | |
-
-No rate limit was provoked live (it would hammer Yahoo); the retry, the log line
-and the UI status are covered by a test with a simulated 429.
-
-### 2026-12-08 — download pacing and Markowitz speed (before = 423f1e4)
-
-Live Yahoo, temporary cache, 100 catalog stocks, 10 years with Adj Close &
-Dividends, one call per ticker (catalog metadata hints): 0.25 s pacing and 4
-workers 27.2 s; 0.15 s and 6 workers 16.9 s (other 100 tickers; 40 tickers 10.6
-s, 100 more 17.3 s at 0.12 s). No 429 in any run. Constants:
-`cache_store.YAHOO_MIN_INTERVAL`, `DOWNLOAD_WORKERS`.
-
-A download asks Yahoo for prices only: catalog tickers take their metadata
-from the catalog (also a single ticker, since 2026-12-12) and shares
-outstanding never come with a download (`shares.py`). Fresh stock, live Yahoo:
-about 0.6 s instead of about 2 s (prices 0.6 s + info 0.6 s + shares 0.8 s).
-
-Markowitz, local cache, 5 years, EUR (eligibility table + panel + frontier with
-r_f; fresh process, imports warmed):
-
-| Assets | Before | After |
-|---|---|---|
-| 50 | 1.57 s | 0.80 s |
-| 100 | 3.35 s | 1.26 s |
-| 200 | 7.10 s | 2.67 s |
-
-Where the time went and what changed: the GMV by SLSQP (1.4 s at 100 assets)
-→ exact active set (KKT) from the unconstrained GMV, SLSQP only as fallback;
-an FX path resolved per asset (twice: eligibility and conversion) → once per
-currency; each Parquet file read twice (index, then column) → the column the
-panel uses, once; `pd.read_parquet` → `ParquetFile.read` (2.4× faster on one
-small file, identical frame); `pd.to_datetime` on metadata strings →
-`pd.Timestamp`; the layer of each dataset probed ~6 times per asset →
-once per calculation (`cache_store.snapshot`).
-
-### 2026-12-22 — charts drawn once per result (before = 51d3bed)
-
-40 assets, 10 years, real cache, AppTest; before and after run alternately, four
-times, medians. "Results block": the fragment the browser reruns when the target
-moves (`tab_markowitz._results`), without the rest of the page.
-
-| Results block | Before | After |
-|---|---|---|
-| Move the target | 344 ms | 76 ms |
-| Move the target, out-of-sample check open | 406 ms | 146 ms |
-| Move the target, analytics open | 708 ms | 152 ms |
-| Change the VaR confidence | 113 ms | 74 ms |
-| First display after a calculation | 417 ms | 287 ms |
-
-In the browser, from Enter to the last change of the page (78 assets, medians of 5
-moves): frontier chart 427 → 216 ms, VaR chart 705 → 351 ms.
-
-Where the time went: Altair builds and validates a chart in tens to hundreds of
-milliseconds, and did so at every move. A chart is now a drawing on tables it knows
-by name, remembered per result (`charts.show_remembered`; the risk split is drawn
-again when the order of the assets by risk changes), plus the tables of the selected
-portfolio. Checked against the previous version on 116 charts sent by the
-server and, in a real browser, on every chart in 12 states of the page (lending,
-borrowing, zero volatility, back to the optimum, log scale, zoom, another
-universe): the same elements.
-
-First page of a new server process: 2.83 → 2.90 s (medians of 8), because it now
-loads the holiday calendars (`rates`), once. First opening of the Markowitz tab: 480
-→ 469 ms. The other pages: no difference beyond the spread between the rounds.
-
-### What the tables remember, and until when
+## What the tables remember, and until when
 
 `cache_store.cached_table` keeps a table until `storage_stamp()` changes: a file of the
 storage, or `_sessions_due`, the last session due on each calendar (now and
@@ -477,7 +298,7 @@ every 17 minutes over a week with Christmas in it, that the same answer means th
 state of every history. `catalog.to_download` asks once which shared histories are
 behind, not once per asset.
 
-### Extension points
+## Extension points
 
 - A colour in a chart: write the one of the light theme and add its dark counterpart to
   `charts.DARK`; `show_remembered` changes the colours of the finished drawing. The CSS
@@ -499,21 +320,7 @@ behind, not once per asset.
   session.
 - A composite read of many datasets: wrap it in `with cs.snapshot():`.
 
-## 7. Quantitative equivalence
-
-Same dataset (the full seed of 9fcb86d), 20 assets in USD, EUR and GBp, 2021-12-01 to
-2026-11-30, EUR, r_f 2.47%, long-only and short (−20%…100%, gross 150%, borrow cost
-1%): expected returns, covariance matrix, the 52 frontier points (weights, return,
-volatility), the max-Sharpe portfolio (weights, Sharpe), the capital market line, VaR
-and CVaR (historical and parametric, 95%, 10 days) and the KKT residuals are
-**identical** before and after (maximum absolute difference 0.0). No tolerance was
-changed.
-
-Repeated on 2026-12-06 (e778731 vs this version, same dataset and settings): μ, Σ,
-the 52 + 52 frontier points, max-Sharpe, CML, VaR / CVaR and KKT residuals
-**identical** (maximum absolute difference 0.0).
-
-## 8. Migration
+## Coming from an older version
 
 * Before the stock histories left `seed/`, the metadata of all 241 shipped series
   were written to `catalog/assets.csv` (no ticker lost; USDEUR=X dropped as the
@@ -523,7 +330,6 @@ the 52 + 52 frontier points, max-Sharpe, CML, VaR / CVaR and KKT residuals
 * Saved portfolios load as before (settings, limits, risk-free choice).
 * To get back a history that was in the old seed: Catalog → select it (or *Select
   whole index*) → *Add to my cache* (choose *Full history* for the whole series).
-* Git history was not rewritten: old seed files remain in past commits.
 * 2026-12-06 (per-user storage): CSV imports left in the shared `cache/` by older
   versions are moved to `users/local/imported/` (never shown to visitors of a shared
   server). A single-user install that sets `OHLCV_USER_SPACE` gets, once

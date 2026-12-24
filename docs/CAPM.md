@@ -1,7 +1,7 @@
 # Expected returns in Markowitz
 
 The existing optimizer takes an annual expected return vector and historical
-sample covariance matrix by default. Optional Ledoit–Wolf covariance and adjusted beta are documented in COVARIANCE.md. Historical arithmetic mean (252 times daily mean)
+sample covariance matrix by default. Optional Ledoit–Wolf covariance and adjusted beta are documented in [COVARIANCE.md](COVARIANCE.md). Historical arithmetic mean (252 times daily mean)
 remains the default. CAPM and Hybrid Historical–CAPM are alternative inputs;
 they do not change the covariance estimator, return panel, constraints, solver,
 capital allocation or historical VaR/CVaR.
@@ -87,10 +87,3 @@ under Conditions of Risk*, Journal of Finance 19(3), 425–442; Lintner (1965),
 Portfolios and Capital Budgets*, Review of Economics and Statistics 47(1),
 13–37. See also Benninga and Mofkadi, *Financial Modeling*, 5th ed., MIT Press,
 2021, ch. 3 (CAPM), ch. 11 (efficient portfolios), ch. 13 (betas and SML).
-
-FTSE catalog membership baseline (100 constituents after 1 October 2026):
-https://en.wikipedia.org/wiki/FTSE_100_Index#Constituents ; official index:
-https://www.londonstockexchange.com/en/indices/ftse-100/constituents .
-The December review announced on 2 December 2026 becomes effective 21 December:
-https://www.lseg.com/en/media-centre/press-releases/ftse-russell/2026/ftse-uk-index-series-quarterly-review-december-2026 .
-Provider symbol mappings and descriptive metadata need live verification before release.

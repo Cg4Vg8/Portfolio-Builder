@@ -1210,10 +1210,13 @@ def test_the_last_price_of_each_complete_period(rule):
 # --- the documentation says what the app does ----------------------------------------------------
 def test_the_guide_follows_the_app():
     root = Path(APP).parent
-    guide, readme, notes = ((root / f).read_text(encoding="utf-8")
-                            for f in ("tab_readme.py", "README.md", "ARCHITECTURE.md"))
-    said = re.findall(r"(?:app knows|lists the|\*\*Catalog\*\* —) (\d+)", guide + readme)
-    assert said == [str(len(catalog.load()))] * 3
+    guide, readme, notes, features = (
+        (root / f).read_text(encoding="utf-8")
+        for f in ("tab_readme.py", "README.md", "docs/ARCHITECTURE.md", "docs/FEATURES.md"))
+    many = str(len(catalog.load()))
+    assert re.findall(r"(?:app knows|lists the) (\d+)", guide) == [many] * 2
+    for text in (readme, notes, features):
+        assert set(re.findall(r"\b(\d+) instruments", text)) == {many}
     for text in (guide, notes):
         assert "Download selected" not in text                    # no such button
         assert ":23 and :53" not in text and "23 and 53" not in text
@@ -1224,6 +1227,25 @@ def test_the_guide_follows_the_app():
     assert blocks == [str(i + 1) for i in range(len(blocks))] and len(blocks) == 7
     for names in (csv_import.CLOSE_NAMES, csv_import.ADJ_NAMES, csv_import.DIV_NAMES):
         assert all(f"`{x}`" in guide.lower() for x in names)
+
+
+def test_the_links_of_the_documents_lead_somewhere():
+    """Files, sections and the tests named in the README; every module is in the map."""
+    root = Path(APP).parent
+    docs = [root / "README.md", *sorted((root / "docs").glob("*.md"))]
+    for doc in docs:
+        text = doc.read_text(encoding="utf-8")
+        for link in re.findall(r"\]\(([^)\s]+)\)|(?:src|href)=\"([^\"]+)\"", text):
+            link = link[0] or link[1]
+            if link.startswith("#"):
+                titles = re.findall(r"^#+ (.+)$", text, re.M)
+                assert link[1:] in {re.sub(r"[^\w -]", "", x.lower()).replace(" ", "-") for x in titles}
+            elif not link.startswith("http"):
+                assert (doc.parent / link).exists(), (doc.name, link)
+    for name, file in re.findall(r"\[`(test_\w+)`\]\(([\w/.]+)\)", docs[0].read_text(encoding="utf-8")):
+        assert f"def {name}(" in (root / file).read_text(encoding="utf-8"), name
+    listed = (root / "docs/ARCHITECTURE.md").read_text(encoding="utf-8")
+    assert not [p.name for p in root.glob("*.py") if f"`{p.name}`" not in listed]
 
 
 def test_the_documents_shown_in_the_app_fit_in_its_guide(app):
@@ -1237,7 +1259,7 @@ def test_the_documents_shown_in_the_app_fit_in_its_guide(app):
     links = re.findall(r"\]\(([^)]+\.md)\)", " ".join(shown))
     assert links and all(link.startswith("https://github.com/") for link in links)
     root = Path(APP).parent
-    assert all((root / link.rsplit("/", 1)[1]).exists() for link in links)
+    assert all((root / link.split("/blob/main/")[1]).exists() for link in links)
     assert any("Start here" in i.value for i in app.info)
 
 
