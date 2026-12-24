@@ -16,14 +16,14 @@ import pytest
 from conftest import open_tab
 from streamlit.testing.v1 import AppTest
 
-import cache_store as cs
+from data import cache_store as cs
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = str(ROOT / "ohlcv_app.py")
 
 
 def src_of(module):
-    return (ROOT / f"{module}.py").read_text(encoding="utf-8")
+    return (ROOT / "app" / f"{module}.py").read_text(encoding="utf-8")
 NOTE = "Euro-area history"
 
 
@@ -395,7 +395,7 @@ def test_cache_multiple_sort(app, yahoo):
 
 
 def test_parse_sort_keys_flips_in_place():
-    import table_tools as tt
+    from app import table_tools as tt
     cols = ["Ticker", "Rows"]
     assert tt.parse_sort(["Ticker ↑", "Rows ↓", "Ticker ↓"], cols) == \
         [("Ticker", False), ("Rows", False)]
@@ -410,7 +410,8 @@ def test_excel_style_column_filters_unit():
                        "D": pd.to_datetime(["2024-01-01", "2024-06-01", "2025-01-01",
                                             "2025-06-01"])})
     at = AppTest.from_string(
-        "import streamlit as st, pandas as pd, table_tools as tt\n"
+        "import streamlit as st, pandas as pd\n"
+        "from app import table_tools as tt\n"
         "df = st.session_state['df']\n"
         "out, act = tt.column_filters(df, 'x', ['Cur', 'N', 'Ok', 'D'])\n"
         "st.session_state['out'] = list(out['T']); st.session_state['act'] = act\n")
@@ -456,7 +457,7 @@ def test_cache_ticker_list_download_and_round_trip(app):
     data = ns["ticker_list_csv"](["AAPL", "ENI.MI", "MSFT"])
     assert data.decode().splitlines() == ["Ticker", "AAPL", "ENI.MI", "MSFT"]   # 1 column
     # the same file is accepted by the Download tab's CSV list
-    from csv_import import parse_ticker_list
+    from data.csv_import import parse_ticker_list
     tickers, invalid = parse_ticker_list(data)
     assert tickers == ["AAPL", "ENI.MI", "MSFT"] and not invalid
 
@@ -465,10 +466,9 @@ def test_cache_ticker_list_download_and_round_trip(app):
 def test_risk_free_rates_are_cache_histories(app):
     """No separate rates section: ESTR is a history of the cache, type Risk-free."""
     assert "### Risk-free rates" not in [m.value for m in app.markdown]
-    __import__("cache_store").get_data("ESTR")
+    cs.get_data("ESTR")
     open_tab(app, "Cache")
     assert not app.exception
-    import cache_store as cs
     assert cs.cache_overview().set_index("Ticker").loc["ESTR", "Type"] == "Risk-free"
 
 
@@ -534,8 +534,8 @@ def test_download_with_details_builds_charts_only_when_opened(app, monkeypatch):
 def test_cache_sections_only_build_open_content(app, monkeypatch):
     from unittest.mock import Mock
 
-    import table_tools as tt
-    import ui
+    from app import table_tools as tt
+    from app import ui
 
     load(app, "AAPL, MSFT, ENI.MI")
     editor = Mock(wraps=ui.info_editor)

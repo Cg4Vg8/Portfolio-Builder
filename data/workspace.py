@@ -45,7 +45,7 @@ import threading
 import time
 from pathlib import Path
 
-APP_DIR = Path(__file__).parent
+APP_DIR = Path(__file__).parents[1]
 SPACE_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 ANON_TTL_DAYS = 3
 WORKSPACE = "workspace.json"
@@ -315,7 +315,7 @@ def user_lock(timeout: float = 10.0, *, recover: bool = True):
         active.add(key)
         try:
             if recover and (home / ".restore").exists():
-                import backup
+                from data import backup
                 backup._recover_locked()
             yield
         finally:

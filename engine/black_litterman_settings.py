@@ -12,9 +12,9 @@ import re
 
 import numpy as np
 
-import black_litterman as bl
-import fx
-from capm_settings import COV_ESTIMATORS, COV_FREQUENCIES, LEGACY_COV
+from engine import black_litterman as bl
+from engine import fx
+from engine.capm_settings import COV_ESTIMATORS, COV_FREQUENCIES, LEGACY_COV
 
 METHODS = ['Textbook — Benninga–Mofkadi', 'Bayesian — individual confidence']
 BAYESIAN = 'Bayesian — view uncertainty'

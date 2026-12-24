@@ -19,12 +19,11 @@ import pytest
 from conftest import make_history, open_tab
 from streamlit.testing.v1 import AppTest
 
-import saved_portfolios
-import backup
-import cache_store as cs
-import market_update as mu
-import watchlists as wl
-import workspace as ws
+from data import backup, saved_portfolios
+from data import cache_store as cs
+from data import market_update as mu
+from data import watchlists as wl
+from data import workspace as ws
 
 APP = str(Path(__file__).resolve().parents[1] / "ohlcv_app.py")
 

@@ -8,9 +8,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import constraints as cn
-import frontier as fr
 import risk
+from engine import constraints as cn
+from engine import frontier as fr
 
 
 def _ms(mu, S):

@@ -15,11 +15,11 @@ from pathlib import Path
 
 import pandas as pd
 
-import indices
-import cache_store as cs
-import workspace as ws
+from data import cache_store as cs
+from data import indices
+from data import workspace as ws
 
-CATALOG = Path(__file__).parent / "catalog" / "assets.csv"
+CATALOG = Path(__file__).parents[1] / "catalog" / "assets.csv"
 COLUMNS = ["Ticker", "Name", "Type", "Index", "Sector", "Industry", "Country",
            "Exchange", "Currency", "From"]
 _MEMO: dict = {}
@@ -122,7 +122,7 @@ def with_status(df: pd.DataFrame | None = None, start=None, end=None, also=()) -
         if overrides:
             out[field] = out["Ticker"].map(overrides).fillna(out[field])
     # Index: official membership plus mine (" (mine)"), from the one resolver
-    import index_groups
+    from data import index_groups
     data = ws.load()
     if data.get("members") or data.get("groups"):
         out["Index"] = [index_groups.label(t, data) for t in out["Ticker"]]
@@ -167,7 +167,7 @@ GROUP_HELP = ("Market groups: S&P 100, DAX 40, FTSE MIB, FTSE 100, and your own 
 def group_options(memberships=None) -> list:
     """The market groups, in the order of indices.INDICES, then any other
     membership found in `memberships` (comma-separated texts)."""
-    import index_groups
+    from data import index_groups
     out = list(indices.INDICES)
     if memberships is not None:
         found = {index_groups.plain_name(x) for v in memberships
@@ -181,7 +181,7 @@ def in_groups(memberships: pd.Series, groups) -> pd.Series:
     the current ones). No group = every row."""
     if not groups:
         return pd.Series(True, index=memberships.index)
-    import index_groups
+    from data import index_groups
     want = {index_groups.plain_name(g) for g in groups}
     return memberships.fillna("").astype(str).map(
         lambda s: not want.isdisjoint(index_groups.plain_name(x) for x in s.split(","))

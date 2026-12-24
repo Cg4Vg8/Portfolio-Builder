@@ -9,8 +9,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import cache_store as cs
-import frontier as fr
+from data import cache_store as cs
+from engine import frontier as fr
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -65,7 +65,7 @@ def test_acceptance_frontier_starts_at_gmv_and_ends_at_max_return():
 
 
 def test_chart_frames_of_the_acceptance_example():
-    import tab_markowitz as ot
+    from app import tab_markowitz as ot
     mu, sigma = two_titles()
     f = fr.compute_frontier(mu, sigma)
     titles, line, marks, cml = ot.chart_frames(f, 0, {"A": "Asset A", "B": "Asset B"})
@@ -200,7 +200,7 @@ def test_random_frontier_matches_independent_solves():
 
 
 def test_a_failed_point_is_reported_and_breaks_the_line(monkeypatch):
-    import tab_markowitz as ot
+    from app import tab_markowitz as ot
     mu, sigma = two_titles()
     real = fr.min_variance
     bad = np.linspace(0.06, 0.10, fr.N_POINTS)[20]
@@ -221,7 +221,7 @@ def test_a_failed_point_is_reported_and_breaks_the_line(monkeypatch):
 
 
 def test_the_tab_does_not_load_the_old_engine():
-    code = ("import sys, tab_markowitz, frontier, risk; "
+    code = ("import sys, risk; from app import tab_markowitz; from engine import frontier; "
             "print(sorted(m for m in ('pipeline', 'backtest', 'replay', 'optimizer', "
             "'estimators', 'portfolio', 'scipy.stats') if m in sys.modules))")
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True,
@@ -231,7 +231,7 @@ def test_the_tab_does_not_load_the_old_engine():
 
 # --- risk-free rate and the optimal (max-Sharpe) portfolio -------------------------------------
 def test_acceptance_max_sharpe_two_titles():
-    import tab_markowitz as ot
+    from app import tab_markowitz as ot
     mu, sigma = two_titles()
     t = fr.max_sharpe(mu, sigma, 0.02)          # Σ⁻¹(μ − r_f) = [3, 2] -> 60 / 40
     assert t.ok and t.certified
@@ -280,8 +280,8 @@ def test_no_title_above_the_risk_free_rate_means_no_optimal_portfolio():
 
 
 def test_risk_free_rate_from_the_cache_or_custom(yahoo):
-    import rates
-    __import__("cache_store").get_data("ESTR")                                              # ESTR in the cache
+    from engine import rates
+    cs.get_data("ESTR")                                              # ESTR in the cache
     end = yahoo.estr.index[-10]
     r, txt = fr.risk_free_of("ESTR", "EUR", end, 0.02)
     available = rates.publication_dates("ESTR", yahoo.estr.index)
@@ -301,7 +301,7 @@ def test_risk_free_rate_from_the_cache_or_custom(yahoo):
 
 def test_rf_choices_are_local_causal_and_default_by_currency(yahoo):
     assert fr.rf_choices("EUR", yahoo.estr.index[-1]) == []         # nothing cached yet
-    __import__("cache_store").get_data("ESTR")
+    cs.get_data("ESTR")
     yahoo.calls.clear()
     end = yahoo.estr.index[-20]
     c = fr.rf_choices("EUR", end)

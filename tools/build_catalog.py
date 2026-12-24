@@ -15,9 +15,8 @@ sys.path.insert(0, str(ROOT))
 
 import pandas as pd  # noqa: E402
 
-import cache_store as cs  # noqa: E402
-import catalog  # noqa: E402
-import indices  # noqa: E402
+from data import cache_store as cs  # noqa: E402
+from data import catalog, indices  # noqa: E402
 
 
 def row(t: str) -> dict:

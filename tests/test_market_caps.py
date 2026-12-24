@@ -8,8 +8,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import cache_store as cs
-import shares
+from data import cache_store as cs
+from data import shares
 
 
 def test_clean_keeps_real_changes_and_drops_spikes_and_noise():
@@ -64,7 +64,7 @@ def test_a_fetched_record_in_the_cache_takes_precedence(yahoo, monkeypatch):
 
 
 def test_a_download_makes_no_shares_or_info_request_for_catalog_stocks(yahoo, monkeypatch):
-    import catalog
+    from data import catalog
     calls = []
     monkeypatch.setattr(shares, "fetch", lambda t: calls.append(("shares", t)))
     monkeypatch.setattr(cs, "fetch_info", lambda t: calls.append(("info", t)) or {})
@@ -74,7 +74,7 @@ def test_a_download_makes_no_shares_or_info_request_for_catalog_stocks(yahoo, mo
 
 
 def test_shipped_file_is_valid_and_covers_the_catalog_stocks():
-    import catalog
+    from data import catalog
     doc = json.loads(shares.SHIPPED.read_text(encoding="utf-8"))
     rows = catalog.load()
     stocks = set(rows[rows.Type == "Stock"].Ticker)
@@ -107,7 +107,7 @@ def _close_on(ticker, end):
 
 
 def test_capitalization_at_the_end_date_from_cache(yahoo, monkeypatch):
-    import tab_black_litterman as tb
+    from app import tab_black_litterman as tb
     _cached_stock(yahoo, monkeypatch)
     end = dt.date(2021, 6, 30)
     row, why = tb._cap_from_cache("AAPL", end)
@@ -119,7 +119,7 @@ def test_capitalization_at_the_end_date_from_cache(yahoo, monkeypatch):
 
 
 def test_minor_unit_quotes_are_converted_to_the_major_unit(yahoo, monkeypatch):
-    import tab_black_litterman as tb
+    from app import tab_black_litterman as tb
     _cached_stock(yahoo, monkeypatch, "AZN.L", {"history": [["2021-01-04", 1.5e9]], "splits": []},
                   {"currency": "GBp", "type": "Stock", "name": "AstraZeneca PLC"})
     end = dt.date(2021, 6, 30)
@@ -130,7 +130,7 @@ def test_minor_unit_quotes_are_converted_to_the_major_unit(yahoo, monkeypatch):
 
 
 def test_historical_end_date_accepts_point_in_time_capitalizations(yahoo, monkeypatch):
-    import tab_black_litterman as tb
+    from app import tab_black_litterman as tb
     _cached_stock(yahoo, monkeypatch)
     end = dt.date(2021, 6, 30)
     rows = [dict(tb._cap_from_cache("AAPL", end)[0]),
@@ -148,7 +148,7 @@ def test_historical_end_date_accepts_point_in_time_capitalizations(yahoo, monkey
 def test_current_yahoo_caps_stand_only_for_an_end_date_of_today(monkeypatch):
     """One rule for the Fetch button and the prior, also for a saved analysis
     reopened later with a row of the current source."""
-    import tab_black_litterman as tb
+    from app import tab_black_litterman as tb
     today = dt.date.today()
     assert tb.current_caps_allowed(today)
     assert not tb.current_caps_allowed(today - dt.timedelta(days=1))
@@ -197,7 +197,7 @@ def test_a_stock_outside_the_catalog_gets_its_shares_once_with_its_first_downloa
 
 
 def test_etf_capitalization_is_the_fund_size_moved_with_the_price(yahoo, monkeypatch):
-    import tab_black_litterman as tb
+    from app import tab_black_litterman as tb
     last = cs.expected_last_session("EXS1.DE")      # relative to today: a size expires too
     size, before, after, old = ((last - pd.Timedelta(days=n)).date() for n in (175, 266, 83, 900))
     fund = {"assets": 8.0e9, "currency": "EUR", "date": str(size), "source": "test"}
@@ -253,8 +253,7 @@ def test_fund_currency_comes_from_the_share_class_name():
 
 
 def test_shipped_core_etfs_all_have_a_fund_size():
-    import indices
-    import catalog
+    from data import catalog, indices
     rows = catalog.load()
     etfs = set(rows[rows.Type.isin(shares.FUNDS)].Ticker)
     assert etfs and etfs <= set(shares._shipped_funds())
@@ -304,7 +303,7 @@ def test_fund_size_without_a_usable_rate_or_currency_is_manual():
 
 
 def test_the_capitalization_appears_once_the_fx_series_is_stored(yahoo, monkeypatch):
-    import tab_black_litterman as tb
+    from app import tab_black_litterman as tb
     monkeypatch.setattr(cs, "fetch_info", lambda t: {"currency": "EUR", "type": "ETF",
                                                      "name": "Test ETF GBP (Acc)"})
     day = cs.expected_last_session("EXS1.DE")
@@ -396,9 +395,9 @@ def test_stored_market_caps_of_an_older_version_are_computed_again(yahoo, monkey
 
 
 def test_market_cap_fetch_worker_preserves_the_requesting_workspace(yahoo, monkeypatch):
-    import shares
-    import tab_black_litterman as tb
-    import workspace as ws
+    from app import tab_black_litterman as tb
+    from data import shares
+    from data import workspace as ws
 
     _cached_stock(yahoo, monkeypatch)
     monkeypatch.delenv("OHLCV_USER_SPACE")
@@ -418,7 +417,7 @@ def test_market_cap_fetch_worker_preserves_the_requesting_workspace(yahoo, monke
 
 @pytest.mark.parametrize("cap", [223147032576, 22314703257600])
 def test_current_minor_unit_market_cap_is_checked_and_normalized(cap):
-    import tab_black_litterman as tb
+    from app import tab_black_litterman as tb
 
     result, currency = tb._current_cap_from_info({
         "quoteType": "EQUITY", "currency": "GBp", "marketCap": cap,
@@ -431,7 +430,7 @@ def test_current_minor_unit_market_cap_is_checked_and_normalized(cap):
 def test_current_yahoo_cap_is_reused_for_today_only(yahoo, monkeypatch):
     from types import SimpleNamespace
 
-    import tab_black_litterman as tb
+    from app import tab_black_litterman as tb
 
     _cached_stock(yahoo, monkeypatch, rec={
         "history": [["2020-01-02", 1.5e10]], "splits": [],
@@ -450,7 +449,7 @@ def test_current_yahoo_cap_is_reused_for_today_only(yahoo, monkeypatch):
 
 
 def test_duplicate_issuer_uses_the_largest_cap_in_the_analysis_currency(monkeypatch):
-    import tab_black_litterman as tb
+    from app import tab_black_litterman as tb
 
     end = dt.date.today()
     alt = {"Ticker": "XYZ", "Amount": 80., "Currency": "GBP", "Issuer": "Same Corp"}
@@ -470,7 +469,7 @@ def test_duplicate_issuer_uses_the_largest_cap_in_the_analysis_currency(monkeypa
 
 
 def test_equal_capitalizations_choose_a_stable_representative():
-    import tab_black_litterman as tb
+    from app import tab_black_litterman as tb
 
     end = dt.date.today()
     rows = [{"Ticker": t, "Amount": 10., "Currency": "EUR", "Issuer": "Same Corp"}

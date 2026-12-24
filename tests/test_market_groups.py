@@ -8,9 +8,8 @@ import pytest
 from conftest import open_tab
 from streamlit.testing.v1 import AppTest
 
-import cache_store as cs
-import catalog
-import indices
+from data import cache_store as cs
+from data import catalog, indices
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = str(ROOT / "ohlcv_app.py")
@@ -137,7 +136,7 @@ def test_markowitz_starts_empty_and_groups_never_select(app, yahoo):
 
 
 def test_watchlist_editor_has_the_group_filter_and_keeps_the_list(app):
-    import watchlists as wl
+    from data import watchlists as wl
     wl.save("Mix", ["AAPL", "SAP.DE"])
     open_tab(app, "Watchlists")                                  # the only one: shown
     boxes = [m for m in app.multiselect if m.label == catalog.GROUP_LABEL]
@@ -166,7 +165,7 @@ def test_or_within_a_filter_and_between_filters():
 
 
 def test_no_single_group_selector_and_empty_filters_in_any_tab(app):
-    import watchlists as wl
+    from data import watchlists as wl
     wl.save("Mix", ["AAPL", "SAP.DE"])
     for t in ("AAPL", "MSFT"):
         cs.get_data(t)

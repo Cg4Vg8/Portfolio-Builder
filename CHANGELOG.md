@@ -14,6 +14,9 @@
 - **Formulas in the guides**: GitHub took their asterisks for italics and dropped the signs.
   The reference to Black and Litterman (1992) is its DOI: the old link had an expired certificate.
 - A new version of a guide shows in the README tab at once: it used to wait for the code to change.
+- **The modules are in three folders**: `app/` (pages), `engine/` (calculations) and `data/`
+  (market data and private storage). The main folder goes from 55 entries to 22. The app does not
+  change, and the private data stay where they were.
 
 ## 2026-12-23 — A clearer page, and a Catalog five times faster
 

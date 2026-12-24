@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-import cache_store as cs
+from data import cache_store as cs
 
 FAIL_REASONS = {
     "invalid": "invalid symbol (use letters, digits and . - ^ = &)",
@@ -341,9 +341,8 @@ def info_editor(tickers: list, key: str):
     being saved: types and sectors from Yahoo's lists, currencies Yahoo quotes."""
     if not tickers:
         return
-    import index_groups
-    import indices
-    import workspace as ws
+    from data import index_groups, indices
+    from data import workspace as ws
     wsdata = ws.load()
     group_ids = {g["name"]: g["id"] for g in index_groups.all_groups(wsdata)}
     rows = []
@@ -448,7 +447,7 @@ def info_editor(tickers: list, key: str):
 def index_groups_manager(key: str):
     """Create, rename, set the CAPM benchmark of, or delete my own index groups
     (private to my workspace; in the backup)."""
-    import index_groups
+    from data import index_groups
     ss = st.session_state
 
     def done(gid, text):                       # shown by the next run, with that group selected
@@ -660,7 +659,7 @@ def pick(df: pd.DataFrame, key: str, filters=PICK_FILTERS, initial=None,
     metadata only: nothing is read or downloaded here. `columns`: the columns
     shown (default: all). `start_full`: every filtered row starts selected
     (_follow_filters)."""
-    import catalog
+    from data import catalog
     ss = st.session_state
     if key + "_sel" not in ss:
         set_selection(key, initial or [])
@@ -724,7 +723,7 @@ NEW_WATCHLIST = "+ New watchlist…"
 
 def add_to_watchlist(tickers: list, key: str, width="stretch"):
     """Add to watchlist: an existing watchlist or a new one, in one popover."""
-    import watchlists as wl
+    from data import watchlists as wl
     with st.popover(f":material/star: Add to watchlist ({len(tickers)})", disabled=not tickers,
                     width=width):
         names = wl.names()

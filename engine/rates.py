@@ -32,7 +32,11 @@ import numpy as np
 import pandas as pd
 from dateutil.relativedelta import MO
 from pandas.tseries.holiday import (
-    AbstractHolidayCalendar, EasterMonday, GoodFriday, Holiday, next_monday,
+    AbstractHolidayCalendar,
+    EasterMonday,
+    GoodFriday,
+    Holiday,
+    next_monday,
     next_monday_or_tuesday,
 )
 

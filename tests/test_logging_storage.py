@@ -9,8 +9,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-import app_logging as al
-import cache_store as cs
+from data import app_logging as al
+from data import cache_store as cs
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -80,7 +80,7 @@ def test_event_line_format(captured):
 
 
 def test_no_print_left_in_the_app_modules():
-    for f in ("cache_store", "tab_download", "ohlcv_app", "app_logging"):
+    for f in ("data/cache_store", "app/tab_download", "ohlcv_app", "data/app_logging"):
         src = (ROOT / f"{f}.py").read_text(encoding="utf-8")
         assert not re.search(r"^\s*print\(", src, re.MULTILINE), f
 

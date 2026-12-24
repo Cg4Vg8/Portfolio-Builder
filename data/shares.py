@@ -39,7 +39,7 @@ RETRY_DAYS = 30             # a missing record is asked for again at most monthl
 PRICE_DAYS = 7              # the Close used is at most a week before the date
 FUNDS = ("ETF", "Fund")
 CAP_VERSION = 2             # of the stored "market_cap" (2: fund prices in the fund currency)
-SHIPPED = Path(__file__).parent / "catalog" / "shares.json"
+SHIPPED = Path(__file__).parents[1] / "catalog" / "shares.json"
 SOURCE = ("Yahoo Finance shares outstanding (as reported), stock splits and fund "
           "total assets")
 
@@ -78,8 +78,9 @@ def _today() -> str:
 # --- records from Yahoo -----------------------------------------------------------------
 def fetch(ticker: str) -> dict | None:
     """Share record from Yahoo (two requests), or None if Yahoo refuses or fails."""
-    import cache_store as cs
     import yfinance as yf
+
+    from data import cache_store as cs
     try:
         tk = yf.Ticker(ticker)
         cs._yahoo_gate()
@@ -105,8 +106,9 @@ def fund_currency(name: str, quote_currency: str) -> str:
 def fetch_fund(ticker: str) -> dict | None:
     """Fund size from Yahoo (Ticker.info totalAssets): {"assets", "currency",
     "date"}; None if Yahoo has none or fails."""
-    import cache_store as cs
     import yfinance as yf
+
+    from data import cache_store as cs
     try:
         cs._yahoo_gate()
         info = yf.Ticker(ticker).info or {}
@@ -141,7 +143,7 @@ def record(ticker: str, meta: dict | None = None) -> dict | None:
     """The fetched share record of the cache (`meta`: its metadata, read if
     None), else the shipped one, else None."""
     if meta is None:
-        import cache_store as cs
+        from data import cache_store as cs
         meta = cs._read_meta_ro(ticker)
     own = meta.get("shares")
     if own and own.get("history") and "splits" in own:
@@ -199,14 +201,14 @@ def ensure(ticker: str, meta: dict, force: bool = False) -> dict:
 # --- capitalization ----------------------------------------------------------------------
 def major_currency_code(currency) -> str:
     """Major unit of a currency code ('GBp' -> 'GBP'), '' if not a 3-letter code."""
-    import fx
+    from engine import fx
     c = fx.major_currency(str(currency).strip() if currency else None)[0] or ""
     return c if re.fullmatch(r"[A-Z]{3}", c) else ""
 
 
 def major(currency: str, amount: float) -> tuple:
     """(amount, currency) in the major unit (pence -> pounds)."""
-    import fx
+    from engine import fx
     unit, factor = fx.MINOR_UNITS.get(currency, (currency, 1.0))
     return amount * factor, unit
 
@@ -229,7 +231,7 @@ def _count(rec, date, prices_end) -> tuple:
 
 
 def _cached_rate(symbol: str):
-    import cache_store as cs
+    from data import cache_store as cs
     c = cs.load_column(symbol, "Close")
     return None if c is None or c.empty else c
 
@@ -238,7 +240,7 @@ def _in_fund_currency(prices: dict, quote: str, fund: str, load_rate) -> tuple:
     """{day: price} converted from the quote currency (major unit) into the
     fund currency, each at the rate of its own day (fx.resolve_rate, carried
     forward at most fx.FFILL_DAYS); (None, reason) if a rate is missing."""
-    import fx
+    from engine import fx
     if quote == fund:
         return prices, None
     days = pd.DatetimeIndex(sorted(prices))
@@ -328,7 +330,7 @@ def latest_cap(ticker: str, meta: dict, close: pd.Series | None = None) -> dict 
     if not meta.get("to") or not has:
         return None
     if close is None:
-        import cache_store as cs
+        from data import cache_store as cs
         close = cs.load_column(ticker, "Close")
     ccy = (meta.get("info") or {}).get("currency") or meta.get("currency") or ""
     cap, _ = cap_at(ticker, meta["to"], close, meta, ccy)

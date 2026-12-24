@@ -26,9 +26,9 @@ import json
 import time
 from pathlib import Path
 
-import cache_store as cs
-import workspace as ws
-from update_schedule import ROME, RUN_SLOTS, STATUS_NAME, is_due, next_scheduled  # noqa: F401
+from data import cache_store as cs
+from data import workspace as ws
+from data.update_schedule import ROME, RUN_SLOTS, STATUS_NAME, is_due, next_scheduled  # noqa: F401
 
 RETRIES = 3
 BACKOFF_S = 2.0                    # 2 s, 4 s, ...
@@ -44,7 +44,7 @@ def tickers_to_update(extra_file: Path | None = None, personal: bool = True) -> 
     never), and the symbols of `extra_file` (one per line, # comments).
     Instruments only in the catalog are never downloaded. Only public symbols:
     no portfolio, watchlist or other personal data is involved."""
-    import indices
+    from data import indices
     out = list(indices.core_tickers())
     for t in (cs.cached_tickers() if personal else []):
         if t not in out and cs.auto_update_enabled(t):
@@ -108,7 +108,7 @@ def update(tickers: list, retries: int = RETRIES, backoff: float = BACKOFF_S,
     started = dt.datetime.now(ROME)
     out = {k: [] for k in OUTCOMES if k != "failed"}
     failed = {}
-    from catalog import bulk_download_info
+    from data.catalog import bulk_download_info
     before = {tk: _last_date(tk) for tk in tickers}
 
     def check(df):
@@ -190,7 +190,7 @@ def failed_status(error: str, started: dt.datetime | None = None) -> dict:
 @ws.consistent_read
 def latest_status():
     """The most recent status among mine (Update button) and seed/ (scheduled run)."""
-    import workspace as ws
+    from data import workspace as ws
     found = []
     for folder, origin in ((ws.folder(), "Update button"), (cs._seed_dir(), "Scheduled")):
         if folder is None:

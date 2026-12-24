@@ -3,7 +3,7 @@ import io
 
 import pytest
 
-from csv_import import detect_csv_extras, import_history_csv
+from data.csv_import import detect_csv_extras, import_history_csv
 
 NAMED = """Date,Open,High,Low,Close,Adj Close,Volume,Dividends
 2024-01-02,10,11,9,10.5,10.1,100,0
@@ -92,8 +92,8 @@ def test_mixed_header_without_close_is_an_error():
     ("___.csv", "IMPORTED"),
 ])
 def test_ticker_from_filename(name, expected):
-    import cache_store as cs
-    from csv_import import ticker_from_filename
+    from data import cache_store as cs
+    from data.csv_import import ticker_from_filename
     got = ticker_from_filename(name)
     assert got == expected and cs.is_valid_ticker(got)
 
@@ -108,12 +108,12 @@ def test_ticker_from_filename(name, expected):
     (b"\n\n", [], []),
 ])
 def test_parse_ticker_list(content, valid, invalid):
-    from csv_import import parse_ticker_list
+    from data.csv_import import parse_ticker_list
     assert parse_ticker_list(content) == (valid, invalid)
 
 
 def test_blank_volume_becomes_zero(tmp_path, monkeypatch):
-    import cache_store as cs
+    from data import cache_store as cs
     monkeypatch.setattr(cs, "CACHE_DIR", tmp_path)
     df = import_history_csv(f("Date,Close,Volume\n2024-01-02,10,\n2024-01-03,11,5\n"))
     cs.save_imported("BLANKVOL", df)

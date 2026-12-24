@@ -10,10 +10,10 @@ import zipfile
 import pandas as pd
 import streamlit as st
 
-import cache_store as cs
-import table_tools as tt
-import ui
-from ui import count, show_euro_note
+from app import table_tools as tt
+from app import ui
+from app.ui import count, show_euro_note
+from data import cache_store as cs
 
 CACHE_SORT_FIELDS = ["Ticker", "Category", "Name", "Type", "Sector", "Index", "Currency",
                      "Source", "From", "To", "Rows", "Coverage (years)", "Size (KB)",
@@ -143,7 +143,7 @@ def repair_plan(selected: list, overview: pd.DataFrame) -> dict:
     fetch (missing, refetched from Yahoo), present (already stored),
     imported (a CSV import: never touched), not_applicable (exchange and
     risk-free rates: no adjusted series)."""
-    import indices
+    from data import indices
     o = overview.set_index("Ticker")
     plan = {"fetch": [], "present": [], "imported": [], "not_applicable": []}
     for tk in selected:
@@ -276,8 +276,8 @@ def usage(tickers) -> dict:
     """{ticker: ["watchlist 'x'", "saved portfolio 'y'", ...]} for the tickers
     used in one of MY watchlists or saved portfolios (removing their history
     keeps them there: they are downloaded again when needed)."""
-    import watchlists as wl
-    from saved_portfolios import list_allocations, load_allocation
+    from data import watchlists as wl
+    from data.saved_portfolios import list_allocations, load_allocation
     out = {t: [f"watchlist '{n}'" for n in ns] for t, ns in wl.using(tickers).items()}
     want = set(tickers)
     for stem in list_allocations():
@@ -293,7 +293,7 @@ def usage(tickers) -> dict:
 
 @st.dialog("Remove from my cache")
 def confirm_delete_dialog(tickers: list):
-    import indices
+    from data import indices
     core = [t for t in tickers if t in set(indices.core_tickers()) | cs.seed_tickers()]
     tickers = [t for t in tickers if t not in core]
     if core:
@@ -335,7 +335,7 @@ def confirm_delete_dialog(tickers: list):
 def _market_data_monitor(overview):
     """Automatic daily update (GitHub Actions, 18:15 and 22:45 Europe/Rome) of the core
     data: last run, next run, outcome, freshness; and "Update my cache now"."""
-    import market_update as mu
+    from data import market_update as mu
     exp = st.expander(":material/schedule: Market data updates", key="cache_mon_open", on_change="rerun")
     if not exp.open:                    # built only when opened
         return
@@ -393,7 +393,7 @@ def _market_data_monitor(overview):
 def _metrics(overview: pd.DataFrame):
     """My cache in numbers: assets, coverage, last observation, last update,
     freshness, automatic updates, storage (mine vs the server's)."""
-    import workspace as ws
+    from data import workspace as ws
     cat = overview["Category"]
     personal = overview[cat != "Core"]
     fresh = overview["Freshness"].value_counts()
@@ -536,7 +536,7 @@ def render():
                        "are **never overwritten by updates**. Clear a cell to go back to Yahoo's "
                        "value. Types, currencies and sectors are checked against Yahoo Finance. "
                        "The rows follow the filters above.")
-            import catalog
+            from data import catalog
             query = st.text_input("Search within filtered labels", key="cache_label_search")
             label_view = catalog.filter_frame(view, query)
             st.caption(f"{count(len(label_view), 'instrument')} in the label editor")
@@ -556,7 +556,7 @@ def render():
 
 def _actions(selected: list, overview: pd.DataFrame):
     """Actions on the selected rows."""
-    import market_update as mu
+    from data import market_update as mu
     n_sel, has_sel = len(selected), bool(selected)
     cat = overview.set_index("Ticker")["Category"]
     personal = [t for t in selected if cat.get(t) == "Personal"]
@@ -624,7 +624,7 @@ def _actions(selected: list, overview: pd.DataFrame):
 
 
 def _backup_block():
-    import backup
+    from data import backup
     exp = st.expander(":material/save: Workspace Backup & Restore", key="cache_bk_open", on_change="rerun")
     if exp.open:
         with exp:

@@ -19,8 +19,8 @@ import re
 import secrets
 from pathlib import Path
 
-import cache_store as cs
-import workspace as ws
+from data import cache_store as cs
+from data import workspace as ws
 
 MAX_NAME = 80
 MAX_TICKERS = 2000
@@ -176,7 +176,7 @@ def read_import(raw: bytes, filename: str = "") -> tuple:
             raise ValueError("not a watchlist file")
         tks, bad = cs.normalize_tickers(" ".join(map(str, d.get("tickers") or [])))
         return str(d.get("name") or stem)[:MAX_NAME], tks, bad
-    from csv_import import parse_ticker_list
+    from data.csv_import import parse_ticker_list
     tks, bad = parse_ticker_list(raw)
     if not tks:
         raise ValueError("no tickers found in the file" + (

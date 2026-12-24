@@ -8,7 +8,7 @@
 # trigger (17-21 December 2026). The job is therefore triggered every 15
 # minutes, all day: a run is never far from the slots, and a lost evening is
 # recovered in the night. The update runs only on the first trigger at or after
-# each slot (CET or CEST, update_schedule.py). A standard-library preflight
+# each slot (CET or CEST, data/update_schedule.py). A standard-library preflight
 # (tools/due.py) decides that before any dependency is installed: the other
 # triggers end in seconds (Actions are free for a public repository). Series updated:
 # the core series (indices.core_tickers) plus the symbols of

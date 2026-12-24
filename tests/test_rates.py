@@ -3,8 +3,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import cache_store as cs
-import rates
+from data import cache_store as cs
+from engine import rates
 
 
 @pytest.mark.parametrize(("observed", "estr", "sonia"), [
@@ -91,7 +91,7 @@ def test_estr_is_a_cached_history_of_type_risk_free(yahoo, monkeypatch):
     yahoo.data["^IRX"] = yahoo.data["AAPL"].assign(Close=4.0)
     cs.get_data("^IRX")
     assert cs.asset_info("^IRX")["type"] == "Risk-free"          # Yahoo says Index
-    import frontier as fr
+    from engine import frontier as fr
     assert not fr.is_title("ESTR") and not fr.is_title("^IRX")
 
     def down(*a, **k):
@@ -106,7 +106,7 @@ def test_estr_is_a_cached_history_of_type_risk_free(yahoo, monkeypatch):
 
 
 def test_estr_expected_value_on_weekends():
-    import cache_store as cs
+    from data import cache_store as cs
     # 2026-12-03 is a Thursday; Friday's €STR is published on Monday. Times are
     # UTC; the value of D-1 is expected from 16:00 Frankfurt (15:00 UTC in winter)
     for now, want in [("2026-12-05 10:00", "2026-12-03"), ("2026-12-06 10:00", "2026-12-03"),
@@ -133,7 +133,7 @@ def test_expected_values_follow_the_publication_calendars():
         assert got == pd.Timestamp(want), (key, now, got)
         # never a value the provider has not published yet: the rule behind r_f
         assert rates.publication_dates(key, pd.DatetimeIndex([got]))[0] <= pd.Timestamp(now)
-    import market_update as mu
+    from data import market_update as mu
     assert mu.market_closed_today("ESTR", "2026-12-25 12:00")
     assert not mu.market_closed_today("ESTR", "2026-12-28 12:00")
     assert mu.market_closed_today("SONIA", "2026-12-28 12:00")
@@ -157,8 +157,9 @@ def test_sonia_database_availability_includes_its_extra_business_day():
 
 
 def test_capm_risk_free_history_is_indexed_by_availability(monkeypatch):
-    import frontier as fr
     from types import SimpleNamespace
+
+    from engine import frontier as fr
 
     quotes = pd.Series([1., 8.], index=pd.to_datetime(["2026-04-01", "2026-04-02"]))
     monkeypatch.setattr(cs, "load_column", lambda *args: quotes)

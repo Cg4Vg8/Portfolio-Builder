@@ -46,8 +46,8 @@ import zipfile
 
 import pandas as pd
 
-import cache_store as cs
-import workspace as ws
+from data import cache_store as cs
+from data import workspace as ws
 
 SCHEMA = "portfolio-builder/workspace"
 VERSION = 1
@@ -57,7 +57,7 @@ MAX_UNZIPPED = 300_000_000
 MAX_RATIO = 100                       # uncompressed / compressed, per member
 MAX_FILES = 4000
 _MEMBER_RE = re.compile(r"^(workspace\.json|imported/[A-Za-z0-9_^=&.-]{1,40}\.(parquet|json))$")
-from capm_settings import KEYS as CAPM_KEYS
+from engine.capm_settings import KEYS as CAPM_KEYS
 
 SETTINGS_KEYS = ("mk_start", "mk_end", "mk_base", "mk_rf_sel", "mk_rf", "mk_cons_on",
                  "mk_short", "mk_lo", "mk_lo_s", "mk_hi", "mk_gross", "mk_borrow",
@@ -87,8 +87,8 @@ def _settings(state) -> dict:
 
 @ws.consistent_read
 def export_config(state=None) -> dict:
-    import saved_portfolios
-    import watchlists as wl
+    from data import saved_portfolios
+    from data import watchlists as wl
     w = ws.load()
     pf = []
     for s in saved_portfolios.list_allocations():
@@ -135,8 +135,7 @@ def _num(v) -> bool:
 
 
 def _check_settings(s: dict):
-    import capm_settings
-    import fx
+    from engine import capm_settings, fx
     capm_settings.validate_settings(s, cs.is_valid_ticker)
     for k, v in s.items():
         if k not in SETTINGS_KEYS or v is None:
@@ -181,8 +180,8 @@ def _check_settings(s: dict):
 
 
 def _check_config(c) -> dict:
-    import saved_portfolios
-    import watchlists as wl
+    from data import saved_portfolios
+    from data import watchlists as wl
     if not isinstance(c, dict) or c.get("schema") != SCHEMA:
         raise ValueError("not a Portfolio Builder workspace backup")
     if not isinstance(c.get("version"), int) or isinstance(c["version"], bool) \
@@ -209,7 +208,7 @@ def _check_config(c) -> dict:
                 any(f not in cs.INFO_FIELDS or not isinstance(v, str) or len(v) > 200
                     for f, v in lab.items()):
             raise ValueError(f"invalid labels for {t!r}")
-    import index_groups
+    from data import index_groups
     index_groups.check_backup(c.get("groups", {}), c.get("members", {}), cs.is_valid_ticker)
     for w in c.get("watchlists", []):
         if not (isinstance(w, dict) and isinstance(w.get("name"), str)
@@ -422,8 +421,8 @@ def _restored_name(name: str, taken: set) -> str:
 
 
 def _apply(cfg, frames, portfolios, replace, times=None) -> dict:
-    import saved_portfolios
-    import watchlists as wl
+    from data import saved_portfolios
+    from data import watchlists as wl
     rep = {"watchlists": [], "portfolios": [], "imported": [], "skipped": [], "renamed": []}
     # an import named like a core series (e.g. ACWI before it became one) is
     # restored as "<T>-CSV", with the backup's references to it
@@ -521,7 +520,7 @@ def restore(cfg: dict, files: dict, replace: bool = False) -> dict:
     are kept and the restored ones renamed, unless `replace`. Returns a report:
     what was restored, renamed, skipped, what is available on the server and
     what must be downloaded (never downloaded here)."""
-    import saved_portfolios
+    from data import saved_portfolios
     cfg = _check_config(cfg)                     # validate everything first
     frames = getattr(files, "frames", None)
     if frames is None:
@@ -546,7 +545,7 @@ def apply_pending(state):
     s = state.pop(PENDING, None)
     if not s:
         return
-    import capm_settings
+    from engine import capm_settings
     s = capm_settings.migrate_settings(dict(s))
     if any(k.startswith("mk_") for k in s):
         for k in list(state):
@@ -563,7 +562,7 @@ def apply_pending(state):
         elif k == "mk_limits_per":
             v = {t: tuple(x) for t, x in (v or {}).items()}
         if k == "mk_assets":
-            import ui
+            from app import ui
             ui.set_selection("mk_uni", v or [])
         state[k] = v
         if k in ("mk_capm_mapping", "mk_capm_premiums"):
@@ -578,7 +577,7 @@ def apply_pending(state):
 def render():
     import streamlit as st
 
-    import market_update as mu
+    from data import market_update as mu
     st.caption("Everything private to you — your cache list and preferences, labels, "
                "watchlists, saved portfolios, Markowitz settings and download preferences — "
                "in one file. **On Streamlit Community Cloud your workspace is lost when the "
@@ -610,7 +609,7 @@ def render():
             st.error(f"Not restored: {e}")
     rep = ss.get("_bk_report")
     if rep:
-        from ui import count, failed_text
+        from app.ui import count, failed_text
         st.success(f"Restored: {count(len(rep['watchlists']), 'watchlist')}, "
                    f"{count(len(rep['portfolios']), 'portfolio')}, "
                    f"{count(len(rep['imported']), 'imported history', 'imported histories')}, "

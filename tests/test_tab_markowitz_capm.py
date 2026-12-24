@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 from test_tab_markowitz import app, calculate, ready  # noqa: F401  (fixture)
 
-import saved_portfolios
+from data import saved_portfolios
 
 TITLES = ("AAPL", "MSFT", "ENI.MI")
 
@@ -65,13 +65,13 @@ def test_hybrid_endpoints(app, yahoo, alpha):
 
 
 def test_optional_shrinkage_ui(app, yahoo):
-    from covariance import LEDOIT_WOLF, ledoit_wolf
+    from engine.covariance import LEDOIT_WOLF, ledoit_wolf
     at = _capm(app, yahoo)
     at.selectbox(key='mk_cov_estimator').set_value(LEDOIT_WOLF).run()
     at.checkbox(key='mk_capm_beta_adjusted').check().run()
     at.number_input(key='mk_capm_beta_shrinkage').set_value(25.).run()
     res = calculate(at).session_state['mk_frontier']
-    import frontier as fr
+    from engine import frontier as fr
     assert res['estimates'].frequency == 'Weekly'           # US + Milan close apart
     weekly = fr.period_returns(res['panel'].prices, end=res['panel'].requested[1])
     expected, a = ledoit_wolf(weekly, 52)
@@ -92,13 +92,13 @@ def test_optional_shrinkage_ui(app, yahoo):
 def test_historical_ledoit_wolf_save_invalidate_and_reopen(app, yahoo):
     from conftest import open_tab
 
-    from covariance import LEDOIT_WOLF, SAMPLE, ledoit_wolf
+    from engine.covariance import LEDOIT_WOLF, SAMPLE, ledoit_wolf
     at = ready(app, TITLES)
     yahoo.calls.clear()
     at.selectbox(key="mk_cov_estimator").set_value(LEDOIT_WOLF).run()
     res = calculate(at).session_state["mk_frontier"]
     assert not _benchmark_calls(yahoo) and not res["capm_rows"]
-    import frontier as fr
+    from engine import frontier as fr
     weekly = fr.period_returns(res["panel"].prices, end=res["panel"].requested[1])
     sigma, a = ledoit_wolf(weekly, 52)
     np.testing.assert_allclose(res["frontier"].sigma, sigma)
@@ -154,7 +154,7 @@ def test_saved_beta_frequency_is_restored(app, yahoo, frequency):
 
 @pytest.mark.parametrize("estimator", ["CAPM", "Hybrid"])
 def test_historical_is_the_default_market_premium(app, yahoo, estimator):
-    import capm
+    from engine import capm
     at = _capm(app, yahoo, estimator)
     radio = at.radio(key="mk_capm_premium_mode")
     assert radio.value == "Historical" and list(radio.options) == ["Manual", "Historical"]
@@ -171,7 +171,7 @@ def test_an_earlier_benchmark_is_a_custom_one_fetched_on_request(app, yahoo):
     """IUSQ.DE, SXR8.DE, SXRW.DE, IMIB.MI and ISF.L are no longer shipped: an analysis that uses
     one (e.g. saved before) downloads it only with Fetch benchmark histories,
     then computes as before; nothing is silently swapped for another ETF."""
-    import cache_store as cs
+    from data import cache_store as cs
     yahoo.data["IUSQ.DE"] = yahoo.data["ACWI"].copy()
     assert not cs.is_core("IUSQ.DE") and "IUSQ.DE" not in cs.cached_tickers()
     ready(app, TITLES)

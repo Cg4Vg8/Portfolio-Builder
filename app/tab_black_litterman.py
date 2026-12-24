@@ -10,17 +10,17 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-import saved_portfolios
-import black_litterman as bl
-import cache_store as cs
-import constraints as cn
-import frontier as fr
-import fx
-import tab_markowitz as mk
-import shares as sh
-import ui
-import workspace as ws
-from black_litterman_settings import (
+from app import tab_markowitz as mk
+from app import ui
+from data import cache_store as cs
+from data import saved_portfolios
+from data import shares as sh
+from data import workspace as ws
+from engine import black_litterman as bl
+from engine import constraints as cn
+from engine import frontier as fr
+from engine import fx
+from engine.black_litterman_settings import (
     BAYESIAN,
     CAL,
     DEFAULT_VIEW_ERROR,
@@ -35,9 +35,8 @@ from black_litterman_settings import (
     objective_seed,
     validate_settings,
 )
-from black_litterman_settings import DATES as _DATES
-from capm_settings import LEDOIT_WOLF
-
+from engine.black_litterman_settings import DATES as _DATES
+from engine.capm_settings import LEDOIT_WOLF
 
 _ACTIVE_INPUTS = tuple(k for k in INPUT_KEYS if k not in {
     'bl_ref', 'bl_method', 'bl_cal', 'bl_benchmark', 'bl_anchor', 'bl_historical',
@@ -475,7 +474,7 @@ def _show_changes(selected, w, optimized, prior, mu, names):
         c: ui.pct_col() for c in table.columns if c != 'Ticker'})
     if not change.any():
         return
-    from charts import MARKET_PAIR, market_weights_chart, pair_data, show_remembered
+    from app.charts import MARKET_PAIR, market_weights_chart, pair_data, show_remembered
     top = table.head(CHART_ASSETS)
     show_remembered('bl_weights', (len(top),), lambda: market_weights_chart(len(top)),
                     pair_data(top, MARKET_PAIR, names))
@@ -542,7 +541,7 @@ def render():
     st.markdown('### 1. Investment universe')
     source=st.radio('Asset selection',['Manual selection','Saved watchlist','Saved portfolio'],key='bl_source',horizontal=True)
     if source!='Manual selection':
-        import watchlists
+        from data import watchlists
         opts=watchlists.names() if source=='Saved watchlist' else saved_portfolios.list_allocations()
         selected_source=st.selectbox('Source',opts,index=None,key='bl_source_id_'+source,format_func=(lambda x:saved_portfolios.summary(x)['name']) if source=='Saved portfolio' else str)
         if st.button('Use selected source',disabled=selected_source is None,key='btn_bl_source'):

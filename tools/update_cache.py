@@ -14,10 +14,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import cache_store as cs  # noqa: E402
-import indices  # noqa: E402
-import market_update as mu  # noqa: E402
-import workspace as ws  # noqa: E402
+from data import cache_store as cs  # noqa: E402
+from data import indices  # noqa: E402
+from data import market_update as mu  # noqa: E402
+from data import workspace as ws  # noqa: E402
 
 
 def main():

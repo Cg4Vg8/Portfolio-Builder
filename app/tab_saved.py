@@ -8,9 +8,9 @@ import re
 
 import streamlit as st
 
-import saved_portfolios
-import tab_markowitz
-from ui import flow_row, fmt_time, metric_row, show_df
+from app import tab_markowitz
+from app.ui import flow_row, fmt_time, metric_row, show_df
+from data import saved_portfolios
 
 
 def _num(data, key, fmt):              # files from older versions may lack a field

@@ -26,7 +26,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-import fx
+from engine import fx
 
 
 class ShortNotSupported(ValueError):

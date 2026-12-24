@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from capm_settings import (  # noqa: F401
+from engine.capm_settings import (  # noqa: F401
     DEFAULTS,
     FREQUENCIES,
     GLOBAL,
@@ -42,7 +42,7 @@ class Resolution:
 
 
 def _effective_groups(ticker):
-    import index_groups
+    from data import index_groups
     return [g for g, _ in index_groups.groups_of(ticker)]
 
 
@@ -60,14 +60,14 @@ def resolve_benchmarks(tickers, mode, global_ticker, local, overrides=None,
       4. otherwise the asset needs a manual benchmark.
     `local`: {group id or shipped display name: benchmark}; `custom`: {group
     id: benchmark} of my groups (default: from my workspace)."""
-    import indices
+    from data import indices
     overrides = {t: str(b).strip().upper() for t, b in (overrides or {}).items()
                  if str(b or "").strip()}
     loc = {}
     for k, v in (local or {}).items():
         loc[indices.id_of(k) or k] = str(v or "").strip().upper()
     if custom is None:
-        import index_groups
+        from data import index_groups
         custom = {g: v.get("benchmark", "") for g, v in index_groups.custom_groups().items()}
     for g, b in custom.items():
         loc.setdefault(g, str(b or "").strip().upper())
@@ -96,7 +96,7 @@ def resolve_benchmarks(tickers, mode, global_ticker, local, overrides=None,
             r.unresolved[t] = (f"{t}: its index groups use different benchmarks "
                                f"({', '.join(found)}) — choose one.")
         elif gids:
-            import index_groups
+            from data import index_groups
             names = ", ".join(index_groups.name_of(g) for g in gids)
             r.unresolved[t] = (f"{t}: its index group ({names}) has no benchmark — set one "
                                "for the group or assign a benchmark to the asset.")
@@ -123,7 +123,7 @@ def _returns_with_starts(p, frequency, end=None):
     months (a period without any price ends the chain: no stretched return)."""
     freq = {"Weekly": "W-FRI", "Monthly": "M"}.get(frequency)
     if freq:
-        from frontier import complete_period_prices
+        from engine.frontier import complete_period_prices
         p = complete_period_prices(p, freq, end)
     if not len(p):
         return p, pd.DatetimeIndex([])
@@ -215,7 +215,7 @@ def estimate_cached(tickers, end, base, rf, historical, settings, rf_history=Non
     rf_history: annual arithmetic rates by date of the same series (None for a
     custom rate), used for the excess returns behind beta and the historical
     premium, so that the premium is mean(R_m - r_f) over its own sample."""
-    import frontier as fr
+    from engine import frontier as fr
     mapping = settings['mk_capm_mapping']; premiums = settings['mk_capm_premiums']
     if set(mapping) != set(tickers):
         raise fr.DataError("Every asset needs exactly one benchmark.")
@@ -223,7 +223,7 @@ def estimate_cached(tickers, end, base, rf, historical, settings, rf_history=Non
     rows = {}
     # Load each series once, convert before pairing; independent pairwise samples
     # do not change the historical covariance panel.
-    import fx
+    from engine import fx
     all_t = list(dict.fromkeys(list(tickers)+list(mapping.values())))
     p, ccys, problems = (fr.load_adjusted(all_t) if settings.get('adj_only', True)
                          else fr.load_adjusted(all_t, adj_only=False))

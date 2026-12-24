@@ -12,7 +12,7 @@ from conftest import make_history
 from streamlit.testing.v1 import AppTest
 from test_workspace_isolation import Users
 
-import cache_store as cs
+from data import cache_store as cs
 
 
 @pytest.fixture
@@ -74,7 +74,7 @@ def test_a_failed_replacement_never_mixes_adjustment_bases(yahoo, monkeypatch):
     assert df["Close"].pct_change().abs().max() < 0.5      # no artificial 75% drop
     assert cs.fetch_error("AAPL")[0] == "adjustment_pending"
     assert cs._read_meta("AAPL").get("adjustment_pending")
-    import market_update as mu
+    from data import market_update as mu
     st = mu.update(["AAPL"], retries=1, sleep=lambda s: None, pause=0)
     assert "AAPL" in st["failed"] and st["status"] == "failed"
     monkeypatch.setattr(cs.yf, "download", real)           # provider back: reconciled
@@ -113,7 +113,7 @@ def test_large_special_dividends_are_kept_and_unit_errors_dropped():
 
 # --- FX coverage --------------------------------------------------------------------------
 def test_fx_direct_series_without_coverage_does_not_hide_the_inverse():
-    import fx
+    from engine import fx
     rates = {"USDEUR=X": pd.Series([1.20], index=pd.to_datetime(["2020-01-01"])),
              "EURUSD=X": pd.Series([0.80], index=pd.to_datetime(["2025-01-01"]))}
     s, how = fx.resolve_rate("USD", "EUR", rates.get,
@@ -122,7 +122,7 @@ def test_fx_direct_series_without_coverage_does_not_hide_the_inverse():
 
 
 def test_fx_prefers_the_direct_path_when_it_covers_and_never_mixes_paths():
-    import fx
+    from engine import fx
     idx = pd.bdate_range("2024-01-01", periods=20)
     calls = []
 
@@ -141,7 +141,7 @@ def test_fx_prefers_the_direct_path_when_it_covers_and_never_mixes_paths():
 
 
 def test_fx_cross_rate_used_when_no_direct_or_inverse_covers():
-    import fx
+    from engine import fx
     idx = pd.bdate_range("2025-01-01", periods=5)
     rates = {"CHFEUR=X": pd.Series([1.0], index=pd.to_datetime(["2010-01-01"])),
              "CHFUSD=X": pd.Series(1.1, index=idx), "USDEUR=X": pd.Series(0.9, index=idx)}
@@ -153,8 +153,8 @@ def test_fx_cross_rate_used_when_no_direct_or_inverse_covers():
 def test_core_import_migration_moves_my_index_memberships_too():
     import os
 
-    import index_groups as ig
-    import workspace as ws
+    from data import index_groups as ig
+    from data import workspace as ws
     gid = ig.save_group("World ETFs", "EXS1.DE")           # before the legacy file exists
     df = make_history("2020-01-01", "2024-12-31", base=77.0)
     cs.save_imported("LEGACY", df)
@@ -174,7 +174,7 @@ def test_core_import_migration_moves_my_index_memberships_too():
 def test_a_worker_thread_never_falls_back_to_another_workspace(monkeypatch):
     import threading
 
-    import workspace as ws
+    from data import workspace as ws
     monkeypatch.delenv("OHLCV_USER_SPACE")
     out = {}
 
@@ -200,7 +200,7 @@ def test_a_worker_thread_never_falls_back_to_another_workspace(monkeypatch):
 
 
 def test_add_assets_reads_the_workspace_once(monkeypatch):
-    import workspace as ws
+    from data import workspace as ws
     ws.add_assets(["A", "B", "C"])
     calls = []
     real = ws.assets
@@ -222,8 +222,8 @@ def _update_seed_module():
 def test_an_abandoned_update_lock_never_blocks_later_runs(tmp_path, monkeypatch):
     import threading
 
-    import market_update as mu
-    import workspace as ws
+    from data import market_update as mu
+    from data import workspace as ws
     mod = _update_seed_module()
     monkeypatch.setattr(mod, "SEED", tmp_path)
     ran = []
@@ -259,8 +259,8 @@ def test_the_first_slot_follows_the_european_close_and_preflight_is_dependency_f
     import subprocess
     import sys
 
-    import market_update as mu
-    import update_schedule as rs
+    from data import market_update as mu
+    from data import update_schedule as rs
     root = Path(__file__).resolve().parents[1]
     # At the first slot today's European session is already expected ...
     for t in ("MIBA.MI", "SXR8.DE", "^FTSE"):
@@ -271,7 +271,7 @@ def test_the_first_slot_follows_the_european_close_and_preflight_is_dependency_f
     # ... and the preflight imports no heavy dependency.
     code = ("import sys, runpy; runpy.run_path(r'%s', run_name='due')['main']([]);"
             "print(sorted(m for m in sys.modules if m.split('.')[0] in "
-            "('pandas','numpy','yfinance','streamlit','cache_store')))" % (root / "tools" / "due.py"))
+            "('pandas','numpy','yfinance','streamlit') or m == 'data.cache_store'))" % (root / "tools" / "due.py"))
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                          timeout=60, check=False)
     assert out.returncode == 0, out.stderr
@@ -327,7 +327,7 @@ def _slow(yahoo, monkeypatch, delay=0.3):
 def test_the_engine_downloads_concurrently_in_order_with_one_workspace_write(yahoo, monkeypatch):
     import time as _t
 
-    import workspace as ws
+    from data import workspace as ws
     names = [f"T{i}" for i in range(9)]
     for i, t in enumerate(names):
         yahoo.data[t] = yahoo.data["AAPL"].iloc[-300:].copy()
@@ -384,8 +384,8 @@ def test_an_active_reading_session_is_not_pruned(users):
     import os
     import time as _t
 
-    import watchlists as wl
-    import workspace as ws
+    from data import watchlists as wl
+    from data import workspace as ws
     users.anon("A")
     wl.save("mine", [])
     old = _t.time() - 10 * 86400                      # nothing written for 10 days ...
@@ -399,14 +399,14 @@ def test_an_active_reading_session_is_not_pruned(users):
 
 
 def test_touching_activity_never_creates_a_private_folder(users):
-    import workspace as ws
+    from data import workspace as ws
     users.anon("B")
     assert not ws.folder().exists()
     assert ws.touch_activity() is False and not ws.folder().exists()
 
 
 def test_export_version_changes_when_prices_are_rewritten_with_the_same_dates(yahoo):
-    import tab_cache
+    from app import tab_cache
     cs.get_data("AAPL")
     v1 = tab_cache.data_version(["AAPL"])
     df, meta = cs.load_cache("AAPL")
@@ -416,14 +416,14 @@ def test_export_version_changes_when_prices_are_rewritten_with_the_same_dates(ya
 
 
 def test_autofit_measures_a_bounded_sample():
-    import ui
+    from app import ui
     df = pd.DataFrame({"T": ["x"] * 50_000 + ["a much longer value"], "N": [None] * 50_001})
     cfg = ui.autofit_columns(df, index=False)
     assert cfg["T"].get("width") == len("a much longer value") * 8 + 32   # in the tail
 
 
 def test_a_backup_restore_decodes_the_histories_once_and_keeps_the_import_time(users, monkeypatch):
-    import backup
+    from data import backup
     users.anon("C")
     hist = make_history("2020-01-02", "2021-06-30", base=10.0)[["Open", "High", "Low", "Close", "Volume"]]
     cs.save_imported("MYCSV", hist, imported_at="2021-07-01 09:00:00")
@@ -441,7 +441,7 @@ def test_a_backup_restore_decodes_the_histories_once_and_keeps_the_import_time(u
 
 # --- eligibility and registry --------------------------------------------------------------
 def test_eligibility_requires_adjusted_close_and_fx_coverage(yahoo):
-    import frontier as fr
+    from engine import frontier as fr
     cs.get_data("AAPL", extras=True)                       # USD, Adj Close
     cs.get_data("MSFT")                                    # no Adj Close requested
     end = cs.expected_last_session("AAPL")
@@ -460,7 +460,7 @@ def test_eligibility_requires_adjusted_close_and_fx_coverage(yahoo):
 
 
 def test_the_registry_states_only_what_it_knows():
-    import indices
+    from data import indices
     for d in indices.REGISTRY.values():
         assert (d.policy == "Accumulating") == ("(acc)" in d.benchmark_name.lower())
     dax = indices.REGISTRY["dax40"]
@@ -471,7 +471,7 @@ def test_the_registry_states_only_what_it_knows():
 
 
 def test_use_adjusted_close_only_is_on_by_default_and_close_is_an_explicit_choice(yahoo):
-    import frontier as fr
+    from engine import frontier as fr
     cs.get_data("AAPL", extras=True)
     cs.get_data("MSFT")                                    # Close only
     end = cs.expected_last_session("AAPL")
@@ -482,7 +482,7 @@ def test_use_adjusted_close_only_is_on_by_default_and_close_is_an_explicit_choic
     assert st_.at["MSFT", "Status"] == "Eligible" and "dividends not included" in st_.at["MSFT", "Reason"]
     panel = fr.build_panel(["AAPL", "MSFT"], start, end, "USD", adj_only=False)
     assert panel.diagnostics["close_used"] == ["MSFT"]               # AAPL keeps Adj Close
-    import tab_markowitz as opt
+    from app import tab_markowitz as opt
     front = fr.compute_frontier(*fr.estimate(panel.R), rf=.02)
     report = opt.saved_report({"panel": panel, "frontier": front, "rf_txt": "Custom", "inputs": {}},
                               front.gmv, "Minimum variance", 1000., None)
@@ -544,7 +544,7 @@ def test_exports_read_one_column_and_build_the_zip_one_instrument_at_a_time(yaho
     import io as _io
     import zipfile as _zip
 
-    import tab_cache
+    from app import tab_cache
     for t in ("AAPL", "MSFT"):
         cs.get_data(t)
     expected = {t: cs.load_cache(t)[0] for t in ("AAPL", "MSFT")}
@@ -585,8 +585,8 @@ def test_single_ui_downloads_run_as_their_own_job(yahoo):
 
 def test_the_ui_wraps_its_single_downloads_in_a_job():
     import ast
-    for name in ("frontier.py", "tab_markowitz.py"):
-        tree = ast.parse((Path(cs.__file__).parent / name).read_text(encoding="utf-8"))
+    for name in ("engine/frontier.py", "app/tab_markowitz.py"):
+        tree = ast.parse((Path(cs.__file__).parents[1] / name).read_text(encoding="utf-8"))
         parents = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
         calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
                  and getattr(n.func, "attr", "") == "get_data"]
@@ -599,7 +599,7 @@ def test_the_ui_wraps_its_single_downloads_in_a_job():
 
 
 def test_the_gmv_active_set_matches_an_independent_slsqp_solve():
-    import frontier as fr
+    from engine import frontier as fr
     rng = np.random.default_rng(11)
     for n in (5, 40, 120):
         f = rng.normal(0, 0.01, (1000, 3))
@@ -614,8 +614,8 @@ def test_the_gmv_active_set_matches_an_independent_slsqp_solve():
 
 
 def test_eligibility_resolves_one_exchange_rate_per_currency(yahoo, monkeypatch):
-    import frontier as fr
-    import fx
+    from engine import frontier as fr
+    from engine import fx
     for t in ("AAPL", "MSFT", "ACWI", "EURUSD=X"):
         cs.get_data(t, extras=True)
     calls = []
@@ -636,7 +636,7 @@ def test_adj_close_download_options_are_visible_and_on_by_default(app):
 
 
 def test_extend_and_full_history_follow_the_adj_close_option(yahoo, monkeypatch):
-    import market_update as mu
+    from data import market_update as mu
     seen = []
     real = cs.fetch_many
 
@@ -653,7 +653,7 @@ def test_extend_and_full_history_follow_the_adj_close_option(yahoo, monkeypatch)
 def test_a_csv_with_infinite_prices_is_refused_before_saving(users):
     import io as _io
 
-    import csv_import
+    from data import csv_import
     users.anon("E")
     good = make_history("2020-01-02", "2020-06-30", base=10.0)[["Open", "High", "Low", "Close",
                                                                 "Volume"]]
@@ -672,10 +672,9 @@ def test_a_valid_import_exports_and_restores(users):
     import io as _io
     from pathlib import Path as _P
 
-    import backup
-    import csv_import
+    from data import backup, csv_import
     users.anon("F")
-    sample = _P(cs.__file__).parent / "sample_csv"
+    sample = _P(cs.__file__).parents[1] / "sample_csv"
     plain = csv_import.import_history_csv(open(sample / "vanguard500_ohlcv.csv", "rb"))
     extra = csv_import.import_history_csv(open(sample / "pimco_income_with_adj_div.csv", "rb"),
                                           has_adj=True, has_div=True)

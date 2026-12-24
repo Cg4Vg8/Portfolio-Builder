@@ -12,12 +12,12 @@ import pandas as pd
 import pytest
 from test_tab_markowitz import app, calculate, ready  # noqa: F401  (fixture and helpers)
 
-import cache_store as cs
-import constraints as cn
-import frontier as fr
-import market_update as mu
-import tab_markowitz as ot
-import rates
+from app import tab_markowitz as ot
+from data import cache_store as cs
+from data import market_update as mu
+from engine import constraints as cn
+from engine import frontier as fr
+from engine import rates
 
 
 def _sample(n=4, seed=3):
@@ -141,7 +141,7 @@ def test_custom_rate_must_be_finite_and_above_minus_100(bad):
 
 
 def test_series_without_a_valid_value_is_not_available(yahoo, monkeypatch):
-    __import__("cache_store").get_data("ESTR")
+    cs.get_data("ESTR")
     first = cs.load_column("ESTR", "Close").dropna().index.min()
     before = first - pd.Timedelta(days=30)
     c = {x["key"]: x for x in fr.rf_choices("EUR", before)}["ESTR"]

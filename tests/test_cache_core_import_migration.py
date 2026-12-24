@@ -5,11 +5,10 @@ import os
 import pandas as pd
 from conftest import make_history
 
-import saved_portfolios
-import backup
-import cache_store as cs
-import watchlists as wl
-import workspace as ws
+from data import backup, saved_portfolios
+from data import cache_store as cs
+from data import watchlists as wl
+from data import workspace as ws
 
 
 def _legacy_acwi():

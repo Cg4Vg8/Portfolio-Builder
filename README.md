@@ -101,6 +101,14 @@ python -m pytest -q
 - **Private.** Each visitor has a separate space for imports, watchlists and portfolios,
   which can be exported and restored.
 
+| Code | What it holds |
+|---|---|
+| [`app/`](app) | the pages, with their tables and charts |
+| [`engine/`](engine) | estimates, critical-line algorithm, weight limits, Black-Litterman |
+| [`data/`](data) | downloads, price cache, catalog, private spaces and backups |
+| [`risk.py`](risk.py), [`risk_model.py`](risk_model.py) | VaR, CVaR and the risk reports |
+| [`tests/`](tests) | the tests, with no network |
+
 Built with Streamlit, NumPy, pandas, SciPy, Clarabel, Altair and Parquet.
 
 ## Documentation

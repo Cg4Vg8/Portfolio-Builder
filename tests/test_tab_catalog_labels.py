@@ -16,10 +16,9 @@ from streamlit.delta_generator import DeltaGenerator
 from streamlit.testing.v1 import AppTest
 from test_app_ui import APP
 
-import cache_store as cs
-import tab_download
-import ui
-import workspace as ws
+from app import tab_download, ui
+from data import cache_store as cs
+from data import workspace as ws
 
 
 class Upload(io.BytesIO):

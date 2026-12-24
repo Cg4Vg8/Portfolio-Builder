@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 
-import indices
+from data import indices
 
 USER_SUFFIX = " (mine)"
 MAX_GROUPS = 100
@@ -27,7 +27,7 @@ _ID_PREFIX = "my_"
 def _ws_data(data=None) -> dict:
     if data is not None:
         return data
-    import workspace as ws
+    from data import workspace as ws
     try:
         return ws.load()
     except Exception:                                                # noqa: BLE001
@@ -111,8 +111,8 @@ def _new_id(name: str, taken) -> str:
 def save_group(name: str, benchmark: str = "", gid: str | None = None) -> str:
     """Create (gid None) or update one of my groups; returns its id. The name
     may not be the one of a shipped index or of another of my groups."""
-    import cache_store as cs
-    import workspace as ws
+    from data import cache_store as cs
+    from data import workspace as ws
     name = _clean_name(name)
     benchmark = str(benchmark or "").strip().upper()
     if benchmark and (not cs.is_valid_ticker(benchmark) or cs.is_private(benchmark)):
@@ -139,7 +139,7 @@ def save_group(name: str, benchmark: str = "", gid: str | None = None) -> str:
 
 def delete_group(gid: str):
     """Delete one of my groups and my assignments to it."""
-    import workspace as ws
+    from data import workspace as ws
 
     def fn(d):
         d["groups"].pop(gid, None)
@@ -155,7 +155,7 @@ def delete_group(gid: str):
 def set_members(ticker: str, gids):
     """My memberships of `ticker` (shipped or my groups; official ones need
     not be listed: they cannot be removed)."""
-    import workspace as ws
+    from data import workspace as ws
     known = set(indices.REGISTRY) | set(custom_groups())
     official = set(indices.official_ids(ticker))
     ids = []

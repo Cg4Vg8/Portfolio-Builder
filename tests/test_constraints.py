@@ -7,8 +7,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import constraints as cn
-import frontier as fr
+from engine import constraints as cn
+from engine import frontier as fr
 
 
 def problem(n=6, seed=1):

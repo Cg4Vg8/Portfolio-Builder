@@ -9,23 +9,23 @@ import time
 import pandas as pd
 import streamlit as st
 
-import app_logging as al
-import cache_store as cs
-import catalog
-import ui
-from csv_import import (
-    detect_csv_extras,
-    parse_ticker_list,
-    read_history_csv,
-    ticker_from_filename,
-)
-from ui import (
+from app import ui
+from app.ui import (
     FAIL_REASONS,
     edit_df,
     fail_reason,
     info_editor,
     render_download_summary,
     show_ticker,
+)
+from data import app_logging as al
+from data import cache_store as cs
+from data import catalog
+from data.csv_import import (
+    detect_csv_extras,
+    parse_ticker_list,
+    read_history_csv,
+    ticker_from_filename,
 )
 
 _LOG = al.get("download")
@@ -38,8 +38,8 @@ def fx_needs(currencies: list) -> dict:
     """{currency of the selection: [analysis currencies it cannot be converted
     to with the exchange rates in the cache]}. Only the core FX series are read, and
     remembered until the stored data change."""
-    import frontier as fr
-    import fx
+    from engine import frontier as fr
+    from engine import fx
     out = {}
     for c in sorted({fx.major_currency(c)[0] for c in currencies if c} - {None}):
         out[c] = [b for b in fx.BASE_CURRENCIES
@@ -51,7 +51,7 @@ def _catalog_block(start, end, period: str, search_text=None):
     """Browse the catalog (metadata only), select instruments, add them to my
     cache (from the shared storage when possible, else downloaded) or to a
     watchlist."""
-    from ui import PICK_FILTERS, pick
+    from app.ui import PICK_FILTERS, pick
     cat = catalog.with_status(start=start, end=end).rename(columns={"Type": "Asset class"})
     filters = tuple("Asset class" if f == "Type" else f for f in PICK_FILTERS)
     picked = pick(cat, "cat", filters=filters, search_text=search_text, start_full=True)
@@ -86,7 +86,7 @@ def _catalog_block(start, end, period: str, search_text=None):
 
 
 def render():
-    from ui import add_to_watchlist, coverage_input
+    from app.ui import add_to_watchlist, coverage_input
     with st.expander(":material/list_alt: Asset catalog — browse, select, add to my cache", expanded=True):
         c1, c2 = st.columns([1, 1])
         search = c1.text_input("Search ticker or name", key="cat_text")
@@ -347,7 +347,7 @@ def _render_csv_import(want_ext: bool):
                          type="primary"):
                 loaded, failed, read = [], [], {}
                 t0 = time.perf_counter()
-                import workspace as ws
+                from data import workspace as ws
                 mine = set(cs.private_tickers()) | set(ws.assets())
                 by_name = {f.name: f for f in imp_files}
                 seen = set()

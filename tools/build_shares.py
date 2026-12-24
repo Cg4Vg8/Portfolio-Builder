@@ -20,8 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import catalog
-import shares
+from data import catalog, shares
 
 MAX_AGE_DAYS = 7
 # Yahoo has no total assets for these share classes (nor for their other

@@ -60,7 +60,7 @@ def parse_ticker_list(raw_bytes: bytes) -> tuple:
     are not tickers (names, weights) gives its first column.
     Returns (valid, invalid) as cache_store.normalize_tickers; an empty or
     unreadable file gives ([], []) instead of an error."""
-    from cache_store import is_valid_ticker, normalize_tickers
+    from data.cache_store import is_valid_ticker, normalize_tickers
     try:
         text = _text(raw_bytes)
     except ValueError:
@@ -440,6 +440,6 @@ def import_history_csv(uploaded_file, has_adj: bool = False,
 
 def _checked(out: pd.DataFrame) -> pd.DataFrame:
     """The parsed history, if the cache (and a later backup restore) accepts it."""
-    import cache_store as cs
+    from data import cache_store as cs
     cs.check_prices("The CSV", out)
     return out

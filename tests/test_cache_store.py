@@ -13,7 +13,8 @@ import pandas as pd
 import pytest
 from conftest import make_history
 
-import cache_store as cs
+from data import cache_store as cs
+from data import workspace as ws
 
 EURO = pd.Timestamp("2002-01-01")
 OHLCV = ["Open", "High", "Low", "Close", "Volume"]
@@ -123,7 +124,7 @@ def _write_old_cache(yahoo, ticker, fmt):
         meta.update(rows=len(old), columns=list(old.columns), last_close=1.0,
                     to=str(old.index.max().date()), **{"from": str(old.index.min().date())})
     (cs.CACHE_DIR / f"{ticker}.json").write_text(json.dumps(meta))
-    __import__("workspace").add_assets([ticker])            # in this user's cache
+    ws.add_assets([ticker])            # in this user's cache
 
 
 @pytest.mark.parametrize("fmt", ["csv", "parquet"])
@@ -352,7 +353,7 @@ def test_adj_close_matches_backward_adjustment_formula():
 def test_corrupt_cache_file_is_rebuilt_not_fatal(yahoo):
     (cs.CACHE_DIR / "AAPL.parquet").write_bytes(b"not a parquet file")
     (cs.CACHE_DIR / "AAPL.json").write_text('{"schema": 3}')
-    __import__("workspace").add_assets(["AAPL"])
+    ws.add_assets(["AAPL"])
     ov = cs.cache_overview().set_index("Ticker")           # listed, with its error
     assert ov.at["AAPL", "Error"]
     df, src = cs.get_data("AAPL")                           # no exception
@@ -482,7 +483,7 @@ def test_file_memory_rereads_changed_files_and_returns_copies(yahoo):
 
 def test_fetch_info_falls_back_when_yahoo_refuses_ticker_info(monkeypatch):
     """On servers Yahoo often refuses Ticker.info (HTTP 401 Invalid Crumb)."""
-    import cache_store as cs_
+    from data import cache_store as cs_
 
     class Refused:
         def __init__(self, t):
@@ -756,13 +757,12 @@ def test_labels_set_after_download_are_private_and_available_immediately(yahoo):
     assert cs.ticker_currency("AAPL") == "GBp"
     assert cs.asset_info("AAPL", auto_only=True)["currency"] == "USD"
     assert cs.cache_overview().set_index("Ticker").at["AAPL", "Country"] == "WORLD"
-    import catalog
+    from data import catalog
     assert catalog.with_status().set_index("Ticker").at["AAPL", "Country"] == "WORLD"
 
 
 # --- snapshots see every write of this process ------------------------------------------
 def _save_history(ticker, end):
-    import workspace as ws
     cs.save_cache(ticker, make_history("2020-01-01", end), {})
     ws.add_assets([ticker])
 
@@ -781,7 +781,7 @@ def test_a_snapshot_sees_a_write_made_by_a_worker_thread():
     """Download workers run in their own thread (without the page's snapshot):
     the process-wide write counter still clears what the page remembered."""
     import threading
-    import workspace as ws
+
     _save_history("SNAP", "2024-06-28")
     space = ws.space()
     with cs.snapshot():

@@ -55,9 +55,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-import fx
-import rates
-import workspace as ws
+from data import workspace as ws
+from engine import fx, rates
 
 PPY = 252                 # trading days per year (annualisation, applied once)
 MIN_RETURNS = 20          # fewer common daily returns: the calculation is refused
@@ -108,13 +107,13 @@ class Panel:
 
 def is_title(ticker: str) -> bool:
     """A risky title: not an exchange rate and not an index (indices are not investable)."""
-    import cache_store as cs
+    from data import cache_store as cs
     return cs.asset_info(ticker)["type"] not in ("Index", "Currency", "Risk-free")
 
 
 def cache_rate(symbol: str):
     """FX Close from the local cache (None if not cached). Nothing is downloaded."""
-    import cache_store as cs
+    from data import cache_store as cs
     c = cs.load_column(symbol, "Close")
     return None if c is None or c.empty else c
 
@@ -125,13 +124,13 @@ def load_adjusted(tickers: list, adj_only: bool = True):
     Close only" switched off) a title without Adjusted Close uses its Close
     (price only: dividends not included); those titles are listed in
     prices.attrs["close_used"]. Adjusted Close is always preferred."""
-    import cache_store as cs
+    from data import cache_store as cs
     with cs.composite_read():         # one snapshot, one lock for all the titles
         return _load_adjusted(tickers, adj_only)
 
 
 def _load_adjusted(tickers: list, adj_only: bool):
-    import cache_store as cs
+    from data import cache_store as cs
     cols, ccys, problems, close_used = {}, {}, {}, []
     for t in tickers:                 # only the Adj Close column is read from each file
         adj = cs.load_column(t, "Adj Close")
@@ -309,7 +308,7 @@ CLOSE_NOTE = "Close used instead of Adjusted Close (price only, dividends not in
 def build_panel(tickers: list, start, end, base: str, adj_only: bool = True) -> Panel:
     """Return panel of `tickers` from the local cache (no download); see
     load_adjusted for `adj_only`."""
-    import cache_store as cs
+    from data import cache_store as cs
     with cs.snapshot():
         prices, ccys, problems = load_adjusted(tickers, adj_only)
     if problems:
@@ -337,7 +336,7 @@ def universe_status(tickers: list, start, end, base: str, adj_only: bool = True)
     eligible titles that start after the start date get a note (they shorten
     the common sample). Invalid prices are found when the frontier is
     calculated. Nothing is excluded for its returns or Sharpe ratio."""
-    import cache_store as cs
+    from data import cache_store as cs
     with cs.snapshot():
         return _universe_status(cs, tickers, start, end, base, adj_only)
 
@@ -515,8 +514,8 @@ def index_prices(panel: Panel, indices: list, adj_only: bool = True) -> pd.DataF
     """Adjusted prices of the index-model indices in the panel currency, on
     the panel dates (NaN where an index has no price). An index that is also a
     title is taken from the panel. Nothing is downloaded."""
-    import cache_store as cs
-    import fx
+    from data import cache_store as cs
+    from engine import fx
     own = [b for b in indices if b in panel.prices.columns]
     need = [b for b in indices if b not in own]
     out = panel.prices[own].copy()
@@ -563,7 +562,7 @@ def estimate_panel(panel: Panel, frequency: str = "Automatic", method: str | Non
     x52 (sample covariance, T - 1). Index model: `index_map` {title: index};
     titles and indices use the same dates (those of the panel on which every
     index has a price), so the betas pair synchronous returns."""
-    from covariance import ESTIMATORS, INDEX_MODELS, SAMPLE, index_model
+    from engine.covariance import ESTIMATORS, INDEX_MODELS, SAMPLE, index_model
     method = method or SAMPLE
     if method != SAMPLE and method not in ESTIMATORS and method not in INDEX_MODELS:
         raise ValueError("Unknown covariance estimator.")
@@ -958,7 +957,7 @@ def rate_quotes(key: str, end=None, download: bool = False):
     Yahoo Finance). Only the cache is read, unless `download` (an explicit user
     action) AND the cached series is missing or ends more than STALE_RATE_DAYS
     before `end`: then it is updated first (on failure the cached data is used)."""
-    import cache_store as cs
+    from data import cache_store as cs
     q = cs.load_column(key, "Close")
     have = q is not None and not q.dropna().empty
     end = pd.Timestamp(end) if end is not None else pd.Timestamp.today().normalize()
@@ -991,7 +990,7 @@ def rf_choices(base: str, end) -> list:
     before `end` (causal). Default first: the series of the base currency.
     Nothing is downloaded. [{key, name, currency, rate (RiskFree or None),
     asof, default}]."""
-    import cache_store as cs
+    from data import cache_store as cs
     out = []
     for t in cs.cached_tickers():
         if t not in rates.RATE_SERIES or cs.asset_info(t).get("type") != "Risk-free":
@@ -1039,7 +1038,7 @@ def rf_history(rf, end=None):
     """Annual arithmetic rates (the scale of mu) by date of the series behind
     `rf` (a rates.RiskFree), indexed by provider availability. None stands for
     a custom rate. An unavailable market history returns an empty series."""
-    import cache_store as cs
+    from data import cache_store as cs
     key = getattr(rf, "source", None)
     if key not in rates.RATE_SERIES:
         return None
@@ -1089,7 +1088,7 @@ def compute_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int = N_POINT
         if front is not None:
             return front
     if limits is not None and not limits.is_default:
-        import constraints
+        from engine import constraints
         if len(mu) < 2:
             raise FrontierError("At least two assets are needed.")
         return constraints.compute(mu, sigma, limits, n_points, rf)
@@ -1124,7 +1123,7 @@ def _cla_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int, rf, limits)
     corner portfolios. None when the path cannot be certified (singular Σ on
     the titles held, a single-point frontier, numerical trouble): the caller
     then uses the point-by-point solvers."""
-    import critical_line
+    from engine import critical_line
     if list(sigma.index) != list(mu.index) or list(sigma.columns) != list(mu.index):
         raise FrontierError("μ and Σ are not aligned on the same assets.")
     names = list(mu.index)
@@ -1138,7 +1137,7 @@ def _cla_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int, rf, limits)
     if default:
         gmv = min_variance(mu, sigma)
     else:
-        import constraints
+        from engine import constraints
         if constraints.feasibility(lim, names):
             return None                       # the generic path reports why
         gmv = constraints.point(mu, sigma, lim)
@@ -1153,7 +1152,7 @@ def _cla_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int, rf, limits)
     if default:
         top = float(m.max())
     else:
-        import constraints
+        from engine import constraints
         top, _ = constraints.max_return(m, lim)
         if top is None:
             return None
@@ -1168,7 +1167,7 @@ def _cla_frontier(mu: pd.Series, sigma: pd.DataFrame, n_points: int, rf, limits)
             chk = _check(w, m, target, np.ones(n, bool))
             ok = chk["ok"]
         else:
-            import constraints
+            from engine import constraints
             chk = constraints.check(w, lim, m, target)
             ok = chk["ok"]
         stat, signs = critical_line.kkt_residual(w, m, S, lo, hi)
@@ -1279,14 +1278,14 @@ def end_prices(tickers: list, end, base: str):
     """Close (not Adj Close) of each title on its last date on or before `end`,
     converted to `base` with the cached FX rate as of that date
     (allocation.end_prices). Nothing is downloaded."""
-    import cache_store as cs
+    from data import cache_store as cs
     with cs.composite_read():
         return _end_prices(tickers, end, base)
 
 
 def _end_prices(tickers: list, end, base: str):
-    import allocation as alloc
-    import cache_store as cs
+    from data import cache_store as cs
+    from engine import allocation as alloc
     close = {}
     for t in tickers:
         c = cs.load_column(t, "Close")
@@ -1362,7 +1361,7 @@ def frontier_point(front: Frontier, target: float) -> Point:
     if front.path is not None:
         return _path_point(front, front.path.at_return(m), target=m)
     if front.limits is not None:
-        import constraints
+        from engine import constraints
         return constraints.point(front.mu, front.sigma, front.limits, target=m,
                                  w0=near.weights.to_numpy())
     return min_variance(front.mu, front.sigma, target=m, w0=near.weights.to_numpy())
@@ -1402,9 +1401,9 @@ def _path_point(front: Frontier, w: np.ndarray, target: float | None = None) -> 
     if front.limits is None:
         chk = _check(w, m, target, np.ones(len(m), bool))
     else:
-        import constraints
+        from engine import constraints
         chk = constraints.check(w, front.limits, m, target)
-    import critical_line
+    from engine import critical_line
     P = front.path
     stat, signs = critical_line.kkt_residual(w, m, S, P.lo, P.hi)
     chk["stationarity"], chk["multiplier signs"] = stat, signs

@@ -1,9 +1,9 @@
 """Lightweight CAPM defaults and saved-settings validation; no network or solver."""
 import math
 
-from indices import GLOBAL_BENCHMARK as GLOBAL  # noqa: F401
-from indices import LOCAL_BENCHMARKS as LOCAL  # noqa: F401  (re-exported)
-from indices import LOCAL_BY_ID
+from data.indices import GLOBAL_BENCHMARK as GLOBAL  # noqa: F401
+from data.indices import LOCAL_BENCHMARKS as LOCAL  # noqa: F401  (re-exported)
+from data.indices import LOCAL_BY_ID
 
 SAMPLE = "Historical sample"
 LEDOIT_WOLF = "Ledoit–Wolf"                       # target: scaled identity (2004)

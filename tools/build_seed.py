@@ -13,8 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import cache_store as cs  # noqa: E402
-import indices  # noqa: E402
+from data import cache_store as cs  # noqa: E402
+from data import indices  # noqa: E402
 
 SEED = ROOT / "seed"
 

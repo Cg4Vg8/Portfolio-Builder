@@ -7,13 +7,12 @@ import pandas as pd
 import pytest
 from conftest import make_history
 
-import allocation as alloc
-import cache_store as cs
-import frontier as fr
-import fx
-import indices
-import market_update as mu
-import rates
+from data import cache_store as cs
+from data import indices
+from data import market_update as mu
+from engine import allocation as alloc
+from engine import frontier as fr
+from engine import fx, rates
 
 IDX = pd.bdate_range("2024-01-01", periods=300)
 
@@ -122,7 +121,7 @@ def test_daily_update_includes_the_new_instruments(yahoo):
 
 
 def test_catalog_period_and_extension(yahoo):
-    import catalog
+    from data import catalog
     cat = catalog.load()
     assert len(cat) == len(indices.catalog_tickers()) and cat["Ticker"].is_unique
     assert set(catalog.filter_frame(cat, "", Index=["DAX 40"])["Ticker"]) == set(indices.DAX40)
@@ -155,7 +154,7 @@ def test_ftse_index_is_no_longer_core_but_can_be_added_by_hand(yahoo):
 
 
 def test_earlier_group_names_still_select_the_same_components():
-    import catalog
+    from data import catalog
     cat = catalog.load()
     for old, new in (("FTSE 100 (top 50)", "FTSE 100"), ("FTSE MIB 40", "FTSE MIB")):
         assert indices.group_name(old) == new

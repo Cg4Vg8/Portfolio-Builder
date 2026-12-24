@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import allocation as alloc
+from engine import allocation as alloc
 
 W = pd.Series({"A": 0.5, "B": 0.3, "C": 0.2})
 P = pd.Series({"A": 101.3, "B": 55.2, "C": 1530.0})

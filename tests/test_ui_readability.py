@@ -3,8 +3,9 @@ timestamps and percentages, percentages shown ×100 on a copy only."""
 from pathlib import Path
 
 import pandas as pd
+from conftest import app_sources
 
-import ui
+from app import ui
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,7 +20,7 @@ def test_style_wraps_metrics_labels_and_buttons_instead_of_cutting_them():
 
 
 def test_the_css_lives_only_in_ui():
-    for f in ROOT.glob("*.py"):
+    for f in app_sources():
         if f.name != "ui.py":
             assert "<style>" not in f.read_text(encoding="utf-8"), f.name
 
@@ -42,6 +43,6 @@ def test_percent_view_is_a_display_copy():
 
 
 def test_cache_metrics_use_wrapping_rows_with_full_timestamps():
-    src = (ROOT / "tab_cache.py").read_text(encoding="utf-8")
+    src = (ROOT / "app" / "tab_cache.py").read_text(encoding="utf-8")
     assert "ui.metric_row(" in src and "st.columns(4)" not in src
     assert "ui.fmt_time(" in src and "ui.DATE_FMT" in src

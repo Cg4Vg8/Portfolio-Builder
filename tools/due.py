@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import update_schedule as rs
+from data import update_schedule as rs
 
 
 def main(argv) -> int:

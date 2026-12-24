@@ -21,11 +21,19 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-import frontier as fr
-import cache_store as cs
-from cache_store import cached_tickers, display_name
-from fx import BASE_CURRENCIES
-from ui import count, fail_reason, failed_text, metric_row, money_col, pct_col, show_df
+from app.ui import (
+    count,
+    fail_reason,
+    failed_text,
+    metric_row,
+    money_col,
+    pct_col,
+    show_df,
+)
+from data import cache_store as cs
+from data.cache_store import cached_tickers, display_name
+from engine import frontier as fr
+from engine.fx import BASE_CURRENCIES
 
 TAB_TITLE = "Markowitz optimization"
 DEFAULT_YEARS = 5
@@ -64,7 +72,7 @@ def _apply_pending_load(titles: list):
     load = st.session_state.pop("_mk_load", None)
     if not load:
         return
-    import capm
+    from engine import capm
     s = capm.migrate_settings(dict(load.get("settings", {}) or {}))
     for k in list(st.session_state):
         if str(k).startswith(("mk_capm_erp_", "mk_capm_override_")):
@@ -115,7 +123,7 @@ def set_universe(tickers: list, source: str | None = None, titles=None):
     analysis). The instruments not in my cache are not dropped silently:
     they are kept in mk_missing, shown with *Download missing data* / *Use the
     available ones only*, and the calculation waits for that choice."""
-    from ui import set_selection
+    from app.ui import set_selection
     ss = st.session_state
     for k in ("mk_loaded", "_mk_autocalc"):          # a saved analysis still waiting for assets
         ss.pop(k, None)
@@ -136,7 +144,7 @@ MIN_5Y = ("5-10 years", "10-20 years", "20+ years")
 def _universe_table(titles: list) -> pd.DataFrame:
     """The cached titles with their catalog metadata and coverage (metadata
     only), remembered until the stored data change."""
-    import catalog
+    from data import catalog
     df = catalog.with_status()
     df = df[df["Ticker"].isin(titles)].copy()
     first = pd.to_datetime(df["Ticker"].map(lambda t: cs._read_meta_ro(t).get("from")),
@@ -156,8 +164,8 @@ def _universe_source(titles: list):
     """Fill the selection from a watchlist or a saved analysis (only instruments
     in the cache; nothing is downloaded). Market groups are the Index filter of the
     table below (then *Select all filtered*)."""
-    import watchlists as wl
-    from saved_portfolios import list_allocations, load_allocation
+    from data import watchlists as wl
+    from data.saved_portfolios import list_allocations, load_allocation
     sources = ["Manual selection", "Saved watchlist", "Saved portfolio"]
     if st.session_state.get("mk_uni_src") not in (None, *sources):     # earlier versions
         st.session_state["mk_uni_src"] = "Manual selection"
@@ -174,7 +182,7 @@ def _universe_source(titles: list):
                   on_click=lambda: set_universe((wl.load(name) or {}).get("tickers", []),
                                                 f"watchlist '{name}'", titles))
     else:
-        from saved_portfolios import summary
+        from data.saved_portfolios import summary
         stems = list_allocations()
         stem = c1.selectbox("Saved portfolio", stems, key="mk_uni_pf", index=None,
                             placeholder="Choose a saved portfolio",
@@ -201,7 +209,7 @@ def _universe_block(titles: list, start, end, base: str) -> list:
     """Investment Universe: the source, the selectable table (filters keep the
     selection), and the eligibility of the selected titles. Returns the
     selected eligible titles: the only ones the optimizer uses."""
-    from ui import pick, set_selection
+    from app.ui import pick, set_selection
     ss = st.session_state
     st.markdown("**Investment Universe**")
     _universe_source(titles)
@@ -222,7 +230,7 @@ def _universe_block(titles: list, start, end, base: str) -> list:
                           placeholder="Watchlist name")
     if w2.button(f"Save as watchlist ({len(selected)})", key="btn_mk_uni_save",
                  disabled=not (selected and wname.strip())):
-        import watchlists as wl
+        from data import watchlists as wl
         try:
             wl.save(wname, selected, overwrite=False)
             st.success(f"Watchlist '{wname.strip()}' saved ({count(len(selected), 'asset')}).")
@@ -286,7 +294,7 @@ def missing_block(prefix: str, titles: list) -> list:
     c1, c2, _ = st.columns([1.3, 1.3, 1.4])
     if c1.button(f":material/download: Download missing data ({len(t)})", key=f"btn_{prefix}_missing",
                  type="primary", width="stretch"):
-        import market_update as mu
+        from data import market_update as mu
         bar = st.progress(0.0, text="Downloading...")
         miss["failed"] = mu.update(
             t, start=cs.history_start(cs.DEFAULT_PERIOD),
@@ -307,7 +315,7 @@ def _data_block(titles: list):
         ss["mk_assets"] = []
     elif any(t not in titles for t in ss["mk_assets"]):         # removed from my cache
         ss["mk_assets"] = [t for t in ss["mk_assets"] if t in titles]
-        from ui import set_selection
+        from app.ui import set_selection
         set_selection("mk_uni", ss["mk_assets"])
     with st.container(border=True):
         c1, c2, c3 = st.columns([1, 1, 1.2])
@@ -353,7 +361,7 @@ def _data_block(titles: list):
             for k in ("mk_loaded", "_mk_autocalc"):    # no longer the saved analysis
                 st.session_state.pop(k, None)
         note = st.empty()                              # what a saved analysis brought back
-        import constraints as cn
+        from engine import constraints as cn
         infeasible = bool(limits is not None and selected and cn.feasibility(limits, selected))
         pending = bool((st.session_state.get("mk_missing") or {}).get("tickers"))
         blocked = len(selected) < 2 or rf is None or infeasible or pending or not capm_ready
@@ -432,7 +440,7 @@ def covariance_inputs(prefix: str, titles=(), *, default=None) -> dict:
     {prefix}_cov_frequency), shared by the Markowitz and Black–Litterman tabs.
     With an index model also {prefix}_cov_index_map {title: index}, shown in a
     compact table."""
-    from capm_settings import COV_ESTIMATORS, COV_FREQUENCIES, INDEX_MODELS
+    from engine.capm_settings import COV_ESTIMATORS, COV_FREQUENCIES, INDEX_MODELS
     c1, c2 = st.columns([1.4, 1])
     default_index = COV_ESTIMATORS.index(default) if default is not None else 0
     est = c1.selectbox("Covariance estimation", list(COV_ESTIMATORS),
@@ -442,7 +450,7 @@ def covariance_inputs(prefix: str, titles=(), *, default=None) -> dict:
                         key=f"{prefix}_cov_frequency", help=FREQ_HELP)
     out = {f"{prefix}_cov_estimator": est, f"{prefix}_cov_frequency": freq}
     if est in INDEX_MODELS and titles:
-        import covariance
+        from engine import covariance
         mapping, notes = covariance.index_map(list(titles), est)
         out[f"{prefix}_cov_index_map"] = mapping
         with st.expander(f"Indices of the model ({len(set(mapping.values()))})",
@@ -459,9 +467,9 @@ def covariance_inputs(prefix: str, titles=(), *, default=None) -> dict:
 
 
 def _capm_block(selected, start, end):
-    import cache_store as cs
-    import capm
-    import indices
+    from data import cache_store as cs
+    from data import indices
+    from engine import capm
     ss = st.session_state
     method = st.selectbox("Expected returns estimation", list(RETURN_LABELS),
                           key="mk_estimator", format_func=RETURN_LABELS.get)
@@ -533,10 +541,8 @@ def _local_benchmarks(selected, local):
     """Local CAPM: benchmarks of the index groups used by the selection, the
     resolved benchmark of every asset (a compact table) and optional per-asset
     overrides. A configured benchmark held as an asset is its own benchmark."""
-    import capm
-    import index_groups
-    import indices
-    import workspace
+    from data import index_groups, indices, workspace
+    from engine import capm
     ss = st.session_state
     st.caption("Each asset uses the benchmark of its index group; an asset that is "
                "itself a configured benchmark uses itself (beta = 1). Benchmarks trade on "
@@ -682,7 +688,7 @@ def _rf_block(base: str, end, prefix="mk"):
 def _limits_block(selected: list, prefix="mk"):
     """Weight limits and short selling (appendix A/B). Defaults: 0%-100%, no
     short selling -> None (the original long-only engine)."""
-    import constraints as cn
+    from engine import constraints as cn
     ss = st.session_state
     with st.expander("Weight limits and short selling", expanded=bool(
             ss.get(f"{prefix}_cons_on") or ss.get(f"{prefix}_short"))):
@@ -749,7 +755,7 @@ def data_inputs(titles, currencies, base: str, rf_key) -> list:
     """Every cached series a result depends on: the titles, each exchange rate
     the conversion may use (fx.rate_symbols) and the risk-free series (none for
     a custom rate)."""
-    import fx
+    from engine import fx
     deps = set(titles)
     for ccy in {fx.major_currency(c)[0] for c in currencies if c}:
         if ccy and ccy != base:
@@ -762,7 +768,7 @@ def data_inputs(titles, currencies, base: str, rf_key) -> list:
 def data_changed(res: dict) -> bool:
     """True when a cached series behind `res` was rewritten (light check: file
     metadata only, see cache_store.fingerprint)."""
-    import cache_store as cs
+    from data import cache_store as cs
     return "deps" in res and cs.fingerprint(res["deps"]) != res["fp"]
 
 
@@ -780,7 +786,7 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
         with st.spinner("Estimating μ and Σ and computing the frontier..."):
             panel = fr.build_panel(tickers, start, end, base,
                                    (capm_settings or {}).get("adj_only", True))
-            from covariance import SAMPLE
+            from engine.covariance import SAMPLE
             covariance_method = (capm_settings or {}).get("mk_cov_estimator", SAMPLE)
             est = fr.estimate_panel(panel, (capm_settings or {}).get("mk_cov_frequency",
                                                                      "Automatic"),
@@ -791,7 +797,7 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
             capm_rows, capm_ccys = {}, []
             historical_mu = mu.copy()
             if capm_settings and capm_settings["mk_estimator"] != "Historical":
-                import capm
+                from engine import capm
                 mu, capm_rows, capm_ccys = capm.estimate_cached(
                     tickers, end, base, rf.rate, mu, capm_settings,
                     rf_history=fr.rf_history(rf, end))
@@ -803,7 +809,7 @@ def _calculate(tickers: list, start, end, base: str, rf, rf_txt: str, sig: tuple
                 except fr.FrontierError as e:
                     comparison_error = str(e)
             prices = fr.end_prices(panel.titles, panel.prices.index[-1], base)
-        import cache_store as cs
+        from data import cache_store as cs
         index_ccys = [cs.ticker_currency(b) for b in set(est.index_map.values())]
         deps = data_inputs(panel.titles + list({r["benchmark"] for r in capm_rows.values()})
                            + list(set(est.index_map.values())),
@@ -926,7 +932,7 @@ def chart_extent(front: fr.Frontier, names: dict) -> tuple:
 def show_frontier(key: str, front: fr.Frontier, names: dict, p, x_dom=None, y_dom=None):
     """The frontier chart with the selected portfolio `p`: drawn once per result
     and zoom, another portfolio only moves its markers."""
-    from charts import show_remembered
+    from app.charts import show_remembered
     marks = chart_marks(front, 0, p)
     # labels in the right half of the plot are written to the left of their
     # point, so a long one ("Max Sharpe (optimal) (selected)") is never cut off
@@ -942,7 +948,7 @@ def frontier_chart(front: fr.Frontier, names: dict, x_dom=None, y_dom=None):
     marks outside are clipped."""
     import altair as alt
 
-    from charts import _white, halo_text
+    from app.charts import _white, halo_text
     titles, line, cml = chart_lines(front, names)
     marks = alt.NamedData("marks")
     color = alt.Color("Kind:N", scale=alt.Scale(domain=KINDS, range=COLORS),
@@ -1000,7 +1006,7 @@ def weights_table(p, names: dict, capital: float | None = None, prices=None,
     | Total; with a capital also the amounts and, from the end-date prices, the
     share quantities and the actual amounts and weights. Full-precision values:
     only the display rounds them."""
-    import allocation
+    from engine import allocation
     held = p.weights[p.weights.abs() > ZERO_W]        # negative: short (limits)
     cash = float(getattr(p, "cash", 0.0) or 0.0)
     rows = [{"Asset": _title(x, names), "Ticker": x, "Weight": float(v)} for x, v in held.items()]
@@ -1035,7 +1041,7 @@ def weights_table(p, names: dict, capital: float | None = None, prices=None,
                               ignore_index=True)
             t["Actual weight"] = t[f"Actual amount{cur}"] / capital
     if (held < 0).any():
-        import constraints as cn
+        from engine import constraints as cn
         e = cn.exposures(held)
         note = (note + " " if note else "") + (
             f"Exposure of the risky assets: long {e['long']:.2%}, short {e['short']:.2%}, "
@@ -1456,7 +1462,7 @@ def _results():
     s1, s2 = st.columns([3, 1], vertical_alignment="bottom")
     name = s1.text_input("Portfolio name", key="mk_save_name", placeholder="e.g. max_sharpe_5y")
     if s2.button(":material/save: Save portfolio", key="btn_save_portfolio", width="stretch"):
-        import saved_portfolios
+        from data import saved_portfolios
         if not name.strip():
             st.warning("Enter a name first.")
         else:
@@ -1490,11 +1496,11 @@ def _rf_at_split(rf, cut, base):
     series on or before `cut`, with the conventions of the rest of the app
     (rates.from_series); a custom rate is kept. Raises ValueError, with the
     reason, if the series has no usable value then."""
-    import rates
+    from engine import rates
     key = getattr(rf, "source", None)
     if rf is None or key not in rates.RATE_SERIES:
         return rf
-    import cache_store as cs
+    from data import cache_store as cs
     name = rates.RATE_SERIES[key].name.split(" — ")[0]
     q = cs.load_column(key, "Close")
     try:
@@ -1542,7 +1548,7 @@ def oos_returns(res: dict, p, kind: str, on_cml: bool):
     rf = res["rf"]
     rf_cut = _rf_at_split(rf, cut, panel.base)          # known at the split, not at the end
     if inputs.get("mk_estimator", "Historical") != "Historical":
-        import capm
+        from engine import capm
         mu, _, _ = capm.estimate_cached(panel.titles, cut, panel.base, rf_cut.rate, est.mu,
                                         inputs, rf_history=fr.rf_history(rf, cut))
     tf = fr.compute_frontier(mu, est.sigma, rf=None if front.rf is None else rf_cut.rate,
@@ -1585,16 +1591,16 @@ def analytics_block(res: dict, p, names: dict, prefix="mk"):
                       key=f"{prefix}_analytics_open", on_change="rerun")
     if not exp.open:
         return
-    import portfolio_analytics as pa
-    from charts import (
-        correlation_heatmap,
+    from app.charts import (
         RISK_PAIR,
+        correlation_heatmap,
         pair_data,
         risk_split_chart,
         show_remembered,
         track_chart,
         track_data,
     )
+    from engine import portfolio_analytics as pa
     panel, front = res["panel"], res["frontier"]
     sigma = front.sigma
     w = p.weights.reindex(sigma.index).fillna(0.0)
@@ -1664,7 +1670,7 @@ def _var_block(res: dict, p, capital: float, prefix="mk", oos=None):
     """VaR and CVaR of the selected portfolio (historical or parametric normal).
     oos: optional callable -> (out-of-sample daily returns, description)."""
     import risk
-    from charts import show_remembered, var_chart, var_data
+    from app.charts import show_remembered, var_chart, var_data
     st.subheader("VaR and CVaR")
     base = res["panel"].base
     v1, v2, v3, v4 = st.columns([1.3, 0.8, 0.8, 1.4])

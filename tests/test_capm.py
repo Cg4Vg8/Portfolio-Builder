@@ -5,12 +5,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import cache_store as cs
-import capm
-import capm_settings as cfg
-import catalog
-import frontier as fr
-import indices
+from data import cache_store as cs
+from data import catalog, indices
+from engine import capm
+from engine import capm_settings as cfg
+from engine import frontier as fr
 
 
 def prices():
@@ -133,8 +132,7 @@ def test_invalid_saved_settings(key,value):
 
 
 def test_saved_and_backup_settings_roundtrip():
-    import saved_portfolios
-    import backup
+    from data import backup, saved_portfolios
     s={**settings('Hybrid'), 'mk_assets':['A','B']}
     pf={'name':'CAPM test','kind':'frontier','weights':{'A':.5,'B':.5},'settings':s}
     assert saved_portfolios.parse_import(json.dumps(pf).encode())[0]['settings']==s
@@ -148,7 +146,7 @@ def test_saved_and_backup_settings_roundtrip():
 
 
 def test_catalog_count_and_global_core_configuration():
-    import market_update
+    from data import market_update
     assert len(indices.FTSE100)==len(set(indices.FTSE100))==100
     assert len(indices.catalog_tickers())==294
     assert set(catalog.load().Ticker)==set(indices.catalog_tickers())

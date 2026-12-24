@@ -30,7 +30,7 @@ import secrets
 
 import pandas as pd
 
-import workspace as ws
+from data import workspace as ws
 
 SCHEMA = "portfolio-builder/portfolios"
 VERSION = 2
@@ -207,7 +207,7 @@ def _finite(v) -> bool:
 
 def validate(p) -> dict:
     """A portfolio checked field by field (ValueError with the reason)."""
-    import cache_store as cs
+    from data import cache_store as cs
     if not isinstance(p, dict):
         raise ValueError("a portfolio must be an object")
     name = str(p.get("name") or "").strip()
@@ -228,14 +228,14 @@ def validate(p) -> dict:
     if s is not None:
         if not isinstance(s, dict):
             raise ValueError(f"'{name}': settings must be an object")
-        import capm_settings
+        from engine import capm_settings
         capm_settings.validate_settings(s, cs.is_valid_ticker)
         assets = s.get("mk_assets", [])
         if not (isinstance(assets, list) and all(isinstance(t, str) and cs.is_valid_ticker(t)
                                                  for t in assets)):
             raise ValueError(f"'{name}': invalid list of selected assets")
     if p.get("optimization_model") == "Black-Litterman" or p.get("kind") == "black_litterman":
-        import black_litterman_settings
+        from engine import black_litterman_settings
         black_litterman_settings.validate_settings(s, cs.is_valid_ticker)
         params = s.get("bl_objective_parameters")
         if params is not None and p.get("objective") != params["objective"]:

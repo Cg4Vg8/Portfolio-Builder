@@ -1,7 +1,7 @@
 """
 Portfolio Optimizer — Streamlit entry point.
 
-Only configuration, navigation and dispatch live here: each tab is a module
+Only configuration, navigation and dispatch live here: each tab is a module of app/
 (tab_download = Catalog, tab_cache, tab_watchlists, tab_markowitz, tab_saved,
 tab_readme), imported and
 run only while its tab is open. Opening the app reads nothing from the
@@ -13,10 +13,10 @@ import time
 _RUN_T0 = time.perf_counter()
 import streamlit as st
 
-import code_refresh
+from app import code_refresh
 
 _NEW_CODE = code_refresh.check()          # first: the imports below read the new version
-import app_logging as al
+from data import app_logging as al
 
 _LOG = al.get("app")
 _IMPORT_S = time.perf_counter() - _RUN_T0
@@ -48,7 +48,7 @@ _NOT_SETTABLE = ("btn_", "dl_", "mk_dl_", "info_editor_", "imp_", "mk_limits_edi
 
 
 def _keep_widget_state():
-    import indices
+    from data import indices
     ss = st.session_state
     for k in ("cat_group", "mk_uni_grp"):               # single-group selectors, removed
         ss.pop(k, None)
@@ -70,8 +70,7 @@ def _housekeeping():
     logs; never shown in the app): one INFO summary, details at DEBUG."""
     import logging
 
-    import cache_store
-    import workspace
+    from data import cache_store, workspace
     timings = {}
     with al.Timer() as t:
         pruned = workspace.prune_anonymous()
@@ -99,17 +98,17 @@ with al.Timer() as _t:
     _housekeeping()
 _T["housekeeping_ms"] = _t.s * 1000
 _keep_widget_state()
-import workspace
+from data import workspace
 
 with contextlib.suppress(OSError, ValueError, RuntimeError):   # in use: not pruned
     workspace.touch_activity()
-import backup
+from data import backup
 
 with al.Timer() as _t:
     if backup.recover():                 # a restore interrupted by a crash: rolled back
         al.event(_LOG, al.logging.WARNING, "backup.recovered")
 _T["backup_recover_ms"] = _t.s * 1000
-import cache_store as cs
+from data import cache_store as cs
 
 if _NEW_CODE:
     al.event(_LOG, al.logging.INFO, "app.code_reloaded", commit=cs.running_commit())
@@ -118,7 +117,7 @@ for _old, _new in cs.migrate_core_imports().items():   # an import named like a 
             "the app. Watchlists and saved portfolios that used your file were updated.")
 if "_ws_restore_settings" in st.session_state:          # a workspace backup was restored
     backup.apply_pending(st.session_state)
-import ui
+from app import ui
 
 ui.apply_styles()
 st.title("Portfolio Optimizer")
@@ -141,31 +140,31 @@ tabs = st.tabs(TAB_LABELS, key="main_tab", on_change="rerun")
 with cs.snapshot():
     if tabs[0].open:
         with tabs[0]:
-            import tab_download
+            from app import tab_download
             tab_download.render()
     elif tabs[1].open:
         with tabs[1]:
-            import tab_cache
+            from app import tab_cache
             tab_cache.render()
     elif tabs[2].open:
         with tabs[2]:
-            import tab_watchlists
+            from app import tab_watchlists
             tab_watchlists.render(MARKOWITZ, BLACK_LITTERMAN)
     elif tabs[3].open:
         with tabs[3]:
-            import tab_markowitz
+            from app import tab_markowitz
             tab_markowitz.render()
     elif tabs[4].open:
         with tabs[4]:
-            import tab_black_litterman
+            from app import tab_black_litterman
             tab_black_litterman.render()
     elif tabs[5].open:
         with tabs[5]:
-            import tab_saved
+            from app import tab_saved
             tab_saved.render(MARKOWITZ, BLACK_LITTERMAN)
     elif tabs[6].open:
         with tabs[6]:
-            import tab_readme
+            from app import tab_readme
             tab_readme.render()
 
 _T["total_ms"] = (time.perf_counter() - _RUN_T0) * 1000

@@ -4,11 +4,11 @@ import pandas as pd
 import pytest
 from test_capm import prices, settings
 
-import capm
-import capm_settings as cfg
-import frontier as fr
-from capm import adjusted_beta
-from covariance import LEDOIT_WOLF, SAMPLE, ledoit_wolf
+from engine import capm
+from engine import capm_settings as cfg
+from engine import frontier as fr
+from engine.capm import adjusted_beta
+from engine.covariance import LEDOIT_WOLF, SAMPLE, ledoit_wolf
 
 
 @pytest.mark.parametrize('shape', [(250, 5), (20, 50), (100, 1), (100, 10)])
@@ -88,8 +88,7 @@ def test_invalid_settings(key,value):
 def test_persistence():
     import json
 
-    import saved_portfolios
-    import backup
+    from data import backup, saved_portfolios
     s = {'mk_cov_estimator':LEDOIT_WOLF,'mk_capm_beta_adjusted':True,'mk_capm_beta_shrinkage':25.}
     assert cfg.DEFAULTS['mk_cov_estimator'] == SAMPLE
     assert not cfg.DEFAULTS['mk_capm_beta_adjusted']
@@ -107,7 +106,7 @@ def test_persistence():
 
 # --- index model (Sharpe; Benninga & Mofkadi §12.5) ----------------------------------------------
 def _factor_panel(T=600, seed=5):
-    import covariance as cv  # noqa: F401
+    from engine import covariance as cv  # noqa: F401
     rng = np.random.default_rng(seed)
     idx = pd.bdate_range('2021-01-04', periods=T + 1)
     g = rng.normal(.0003, .01, T)
@@ -125,7 +124,7 @@ def _factor_panel(T=600, seed=5):
 
 
 def test_global_index_model_is_benninga_sim(monkeypatch):
-    import covariance as cv
+    from engine import covariance as cv
     panel, iprices = _factor_panel()
     monkeypatch.setattr(fr, 'index_prices', lambda p, b, adj_only=True: iprices[b])
     mapping = {t: 'ACWI' for t in panel.titles}
@@ -140,7 +139,7 @@ def test_global_index_model_is_benninga_sim(monkeypatch):
 
 
 def test_local_index_model_links_markets_through_their_indices(monkeypatch):
-    import covariance as cv
+    from engine import covariance as cv
     panel, iprices = _factor_panel()
     monkeypatch.setattr(fr, 'index_prices', lambda p, b, adj_only=True: iprices[b])
     mapping = {'SAP.DE': 'EXS1.DE', 'ALV.DE': 'EXS1.DE', 'ENI.MI': 'ACWI'}
@@ -155,7 +154,7 @@ def test_local_index_model_links_markets_through_their_indices(monkeypatch):
 
 
 def test_index_model_needs_index_prices_on_the_title_dates(monkeypatch):
-    import covariance as cv
+    from engine import covariance as cv
     panel, iprices = _factor_panel()
     sparse = iprices.copy()
     sparse.iloc[::3] = np.nan                                 # a third of the dates missing
@@ -167,13 +166,13 @@ def test_index_model_needs_index_prices_on_the_title_dates(monkeypatch):
 
 
 def test_index_map_global_and_local_fallback():
-    import covariance as cv
+    from engine import covariance as cv
     titles = ['SAP.DE', 'XYZ.ZZ']
     g, notes = cv.index_map(titles, cv.INDEX_GLOBAL)
     assert set(g.values()) == {capm.GLOBAL} and not notes
     loc, notes = cv.index_map(titles, cv.INDEX_LOCAL, groups_of=lambda t: ['dax40'] if t == 'SAP.DE' else [],
                               custom={})
-    import indices
+    from data import indices
     assert loc == {'SAP.DE': indices.LOCAL_BY_ID['dax40'], 'XYZ.ZZ': capm.GLOBAL}
     assert notes and 'XYZ.ZZ' in notes[0]
 

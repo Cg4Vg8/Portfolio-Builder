@@ -17,7 +17,7 @@ pandas only). Every estimator returns an annualised covariance.
 import numpy as np
 import pandas as pd
 
-from capm_settings import (  # noqa: F401
+from engine.capm_settings import (  # noqa: F401
     INDEX_GLOBAL,
     INDEX_LOCAL,
     INDEX_MODELS,
@@ -105,8 +105,8 @@ def index_map(titles, model: str, global_index: str | None = None, groups_of=Non
     index group, as in the local CAPM (capm.resolve_benchmarks with the
     shipped benchmarks and my groups'); a title outside every group, or whose
     groups disagree, falls back to the global index (stated in the notes)."""
-    import capm
-    import indices
+    from data import indices
+    from engine import capm
     g = (global_index or capm.GLOBAL).strip().upper()
     if model == INDEX_GLOBAL:
         return {t: g for t in titles}, []

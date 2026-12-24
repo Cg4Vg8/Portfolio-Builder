@@ -409,7 +409,7 @@ def exposures(w: pd.Series) -> dict:
 def point(mu: pd.Series, sigma: pd.DataFrame, lim: Limits, target=None, rf=None, w0=None,
           qp=None):
     """frontier.Point under the limits (verified and KKT-certified, or failed)."""
-    import frontier as fr
+    from engine import frontier as fr
     names = list(mu.index)
     m = mu.to_numpy(float)
     S = sigma.loc[names, names].to_numpy(float)
@@ -435,7 +435,7 @@ def point(mu: pd.Series, sigma: pd.DataFrame, lim: Limits, target=None, rf=None,
 def compute(mu: pd.Series, sigma: pd.DataFrame, lim: Limits, n_points: int, rf=None):
     """frontier.Frontier under the limits: GMV first, then increasing targets up
     to the highest attainable net return; max Sharpe inserted among them."""
-    import frontier as fr
+    from engine import frontier as fr
     names = list(mu.index)
     why = feasibility(lim, names)
     if why:

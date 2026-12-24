@@ -18,9 +18,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ["OHLCV_NO_SEED"] = "1"            # seed/ itself is the store here
 
-import cache_store as cs
-import market_update as mu
-import workspace as ws
+from data import cache_store as cs
+from data import market_update as mu
+from data import workspace as ws
 
 SEED = ROOT / "seed"
 

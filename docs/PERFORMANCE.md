@@ -125,7 +125,7 @@ s, 100 more 17.3 s at 0.12 s). No 429 in any run. Constants:
 
 A download asks Yahoo for prices only: catalog tickers take their metadata
 from the catalog (also a single ticker, since 2026-12-12) and shares
-outstanding never come with a download (`shares.py`). Fresh stock, live Yahoo:
+outstanding never come with a download (`data/shares.py`). Fresh stock, live Yahoo:
 about 0.6 s instead of about 2 s (prices 0.6 s + info 0.6 s + shares 0.8 s).
 
 Markowitz, local cache, 5 years, EUR (eligibility table + panel + frontier with

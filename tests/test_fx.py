@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import fx
+from engine import fx
 
 
 def test_major_currency():
@@ -100,7 +100,7 @@ def test_cross_checks_each_leg_on_the_valuation_date():
 
 
 def test_cross_rate_dates_in_allocation_prices():
-    import allocation
+    from engine import allocation
     idx = pd.to_datetime(['2026-01-08', '2026-01-15'])
     rates = {'GBPUSD=X': pd.Series([1.25], index=idx[:1]),
              'USDCHF=X': pd.Series([.8], index=pd.to_datetime(['2026-01-01']))}
@@ -115,8 +115,8 @@ def test_cross_rate_dates_in_allocation_prices():
 def test_cross_rate_dates_in_black_litterman_capitalizations(monkeypatch):
     import datetime as dt
 
-    import frontier as fr
-    import tab_black_litterman as tbl
+    from app import tab_black_litterman as tbl
+    from engine import frontier as fr
     today = pd.Timestamp(dt.date.today())
     caps = [{'Ticker': t, 'Amount': 1e9, 'Currency': c, 'Issuer': t}
             for t, c in (('A', 'GBP'), ('B', 'CHF'))]

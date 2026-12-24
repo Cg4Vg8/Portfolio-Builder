@@ -12,14 +12,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import saved_portfolios
-import backup
-import cache_store as cs
-import catalog
-import fx
 import risk
-import watchlists as wl
-import workspace as ws
+from data import backup, catalog, saved_portfolios
+from data import cache_store as cs
+from data import watchlists as wl
+from data import workspace as ws
+from engine import fx
 
 
 def _pf(name, w=None):
@@ -440,8 +438,8 @@ def _proc_add(users_dir, i, q):
     _os.environ["OHLCV_USERS_DIR"] = users_dir
     _os.environ["OHLCV_USER_SPACE"] = "test"
     try:
-        import saved_portfolios as an
-        import watchlists as w
+        from data import saved_portfolios as an
+        from data import watchlists as w
         w.add("Shared", [f"P{i:02d}"])
         an.save_allocation(f"Proc {i}", {"weights": {"AAPL": 1.0}})
         q.put(None)

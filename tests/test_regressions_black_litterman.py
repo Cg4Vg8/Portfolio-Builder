@@ -9,12 +9,11 @@ from pathlib import Path
 
 import pytest
 
-import saved_portfolios
-import backup
-import black_litterman_settings as bs
-import cache_store as cs
-import watchlists as wl
-import workspace as ws
+from data import backup, saved_portfolios
+from data import cache_store as cs
+from data import watchlists as wl
+from data import workspace as ws
+from engine import black_litterman_settings as bs
 
 
 def _saved(method=bs.METHODS[0]):
@@ -141,9 +140,9 @@ def test_old_live_lock_cannot_be_stolen_by_another_thread():
 
 def test_dead_process_releases_lock(private_space,tmp_path):
     ready=tmp_path/'ready'
-    code=('import os,time,workspace as w\nfrom pathlib import Path\n'
+    code=('import os,time\nfrom pathlib import Path\nfrom data import workspace as w\n'
           'with w.user_lock():\n Path(os.environ["LOCK_READY"]).touch()\n time.sleep(60)\n')
-    child=subprocess.Popen([sys.executable,'-c',code],cwd=Path(ws.__file__).parent,
+    child=subprocess.Popen([sys.executable,'-c',code],cwd=ws.APP_DIR,
                            env={**os.environ,'LOCK_READY':str(ready)})
     try:
         until=time.monotonic()+10
@@ -225,7 +224,7 @@ def test_first_read_recovers_interrupted_restore_without_startup_hook():
 
 
 def test_private_status_read_recovers_interrupted_restore():
-    import market_update as mu
+    from data import market_update as mu
     before={'status':'ok','finished':'2026-01-01T16:00:00+01:00'}
     path=mu.write_status(before)
     with ws.user_lock():

@@ -49,8 +49,8 @@ Data hygiene (save_cache), any market:
 import contextlib
 import contextvars
 import copy
-import functools
 import datetime
+import functools
 import importlib
 import json
 import logging
@@ -65,7 +65,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-import workspace as ws
+from data import workspace as ws
 
 
 class _LazyModule:
@@ -96,7 +96,7 @@ from pandas.tseries.holiday import (
     sunday_to_monday,
 )
 
-CACHE_DIR = Path(__file__).parent / "cache"
+CACHE_DIR = Path(__file__).parents[1] / "cache"
 CACHE_DIR.mkdir(exist_ok=True)
 
 # Risk-free rate series kept in the cache like any history (Close = quote in % p.a.);
@@ -224,7 +224,7 @@ def _closed_weekdays(market: str, year: int) -> frozenset:
         return frozenset(d for d in _NYSE_HOLIDAYS if d.year == year)
     if market not in _HOLIDAYS_OF:
         return frozenset()
-    import rates
+    from engine import rates
     days = set(rates.publication_holidays(_HOLIDAYS_OF[market], year, year).tolist())
     if market == "DE" or (market == "MI" and year <= 2026):
         days |= {datetime.date(year, 12, 24), datetime.date(year, 12, 31)}
@@ -398,7 +398,7 @@ def _paths(ticker: str):
 
 def _private_paths(ticker: str):
     """(parquet, json) of the current user's CSV import of `ticker`."""
-    import workspace as ws
+    from data import workspace as ws
     d = ws.folder("imported")
     s = file_stem(ticker)
     return d / f"{s}.parquet", d / f"{s}.json"
@@ -410,7 +410,7 @@ def is_private(ticker: str) -> bool:
     return _private_paths(ticker)[0].exists()
 
 
-SEED_DIR = Path(__file__).parent / "seed"
+SEED_DIR = Path(__file__).parents[1] / "seed"
 
 
 def _seed_dir():
@@ -429,7 +429,7 @@ def _in_seed(ticker: str) -> bool:
 def is_core(ticker: str) -> bool:
     """Official core series (exchange rates, risk-free rates):
     never replaced by a user's CSV import."""
-    import indices
+    from data import indices
     return ticker in CB_SERIES or ticker in indices.core_tickers() or _in_seed(ticker)
 
 
@@ -708,7 +708,7 @@ def _layer_meta(pq: Path, js: Path) -> dict:
 
 def _write_lock(ticker: str, layer: str | None):
     """Lock serialising the writes of one dataset (Parquet + JSON, state)."""
-    import workspace as ws
+    from data import workspace as ws
     pq = _private_paths(ticker)[0] if layer == "private" else _paths(ticker)[0]
     return ws.locked(pq)
 
@@ -1065,7 +1065,7 @@ def _save_cache(ticker: str, df: pd.DataFrame, meta: dict) -> pd.DataFrame:
         "digest": f"{int(pd.util.hash_pandas_object(df).sum()) & (2**64 - 1):016x}",
         "saved": pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%dT%H:%M:%S.%fZ"),   # UTC: comparable across machines
     })
-    import shares
+    from data import shares
     meta["market_cap"] = shares.latest_cap(ticker, meta, df["Close"] if len(df) else None)
     data = json.dumps(_clean_meta(meta), indent=1, default=str)
     # the pair is written under the dataset's lock (two writers never interleave
@@ -1100,7 +1100,7 @@ def delete_cached_ticker(ticker: str) -> bool:
     """Remove `ticker` from MY cache: my CSV import is deleted, the instrument
     leaves my list; the shared public history is deleted only when no other
     user lists it. Core data (seed/) are protected: False, nothing done."""
-    import workspace as ws
+    from data import workspace as ws
     if _in_seed(ticker):
         return False
     try:
@@ -1165,7 +1165,7 @@ def shared_tickers() -> list:
 @ws.consistent_read
 def private_tickers() -> list:
     """The current user's CSV imports."""
-    import workspace as ws
+    from data import workspace as ws
     return sorted(ticker_of(s) for s in _stems(ws.folder("imported"), ("parquet",)))
 
 
@@ -1173,7 +1173,7 @@ def private_tickers() -> list:
 def cached_tickers() -> list:
     """MY cache: core data (seed/), the shared histories in my workspace, my
     CSV imports."""
-    import workspace as ws
+    from data import workspace as ws
     shared = {ticker_of(s) for s in _stems(CACHE_DIR, ("parquet", "csv"))}
     mine = set(ws.assets()) & (shared | seed_tickers())
     return sorted(mine | seed_tickers() | set(private_tickers()))
@@ -1183,7 +1183,7 @@ def migrate_legacy_imports() -> int:
     """CSV imports stored by older versions in the shared cache/ are moved to
     the private space "local" (users/local/imported/): never shown to the
     visitors of a shared server. Returns how many were moved."""
-    import workspace as ws
+    from data import workspace as ws
     n = 0
     dest = ws.root() / "local" / "imported"
     for s in _stems(CACHE_DIR, ("json",)):
@@ -1206,7 +1206,7 @@ def migrate_legacy_imports() -> int:
 
 def running_commit() -> str:
     """Short hash of the checked-out commit (read from .git, no subprocess)."""
-    g = Path(__file__).parent / ".git"
+    g = Path(__file__).parents[1] / ".git"
     try:
         head = (g / "HEAD").read_text().strip()
         if not head.startswith("ref:"):
@@ -1256,7 +1256,7 @@ def storage_check(tickers=None, full: bool = False, now=None) -> dict:
     Returns {"commit", "seed", "core", "available", "missing", "mismatch",
     "orphans", "corrupt", "rebuilt", "states", "stale", "duration_s",
     "series": [per-series dict]} — lists hold tickers or public file names."""
-    import indices
+    from data import indices
     t0 = time.perf_counter()
     seed = ("off" if os.environ.get("OHLCV_NO_SEED") == "1"
             else "on" if _seed_dir() is not None else "missing")
@@ -1357,7 +1357,7 @@ def log_storage_check(report: dict | None = None):
     """The storage check in the server log: one INFO summary; per series at
     DEBUG; problems at WARNING (missing, inconsistent, orphan, stale,
     rebuilt metadata) or ERROR (corrupt or unreadable)."""
-    import app_logging as al
+    from data import app_logging as al
     log = al.get("storage")
     try:
         r = report or storage_check()
@@ -1398,12 +1398,12 @@ def adopt_legacy_cache(app_dir: Path | None = None) -> int:
     portfolios of the old app folders watchlists/ and portfolios/ are imported
     (copied; the old files are left in place). Done once (the workspace file
     then exists). Returns how many histories."""
-    import saved_portfolios
-    import watchlists as wl
-    import workspace as ws
+    from data import saved_portfolios
+    from data import watchlists as wl
+    from data import workspace as ws
     if not os.environ.get("OHLCV_USER_SPACE") or (ws.folder() / ws.WORKSPACE).exists():
         return 0
-    app_dir = Path(app_dir or Path(__file__).parent)
+    app_dir = Path(app_dir or Path(__file__).parents[1])
     mine = sorted(shared_tickers())
     ws.add_assets(mine)
     if not (ws.folder() / ws.WORKSPACE).exists():                   # nothing to add: mark it
@@ -1504,11 +1504,11 @@ def migrate_core_imports() -> dict:
     """Rename the current user's private imports whose symbol is now a core
     series; returns {old: new} (empty when there is nothing to do). Idempotent and safe to rerun after a crash: references
     are rewritten first, the Parquet file (which defines the import) moves last."""
-    import workspace as ws
+    from data import workspace as ws
     if not _core_imports():
         return {}
-    import saved_portfolios
-    import watchlists as wl
+    from data import saved_portfolios
+    from data import watchlists as wl
     with ws.user_lock():
         legacy = [t for t in private_tickers() if is_core(t)]
         mapping = {}
@@ -1710,7 +1710,7 @@ def _cb_download(ticker: str, start=None, now=None, extras: bool = False,
     """A rate series from its central bank (€STR: ECB, SONIA: Bank of England)
     as a history: Open = High = Low = Close = the quote in % p.a., Volume 0
     (and Adj Close = Close, no dividends)."""
-    import rates
+    from engine import rates
     cols = OHLCV_COLS + (EXTRA_COLS if extras else [])
     try:
         q = getattr(rates, rates.OFFICIAL_DOWNLOADS[ticker])()
@@ -2023,7 +2023,7 @@ def _full_download(ticker: str, meta: dict, reason: str, extras: bool, now=None,
                      "fund_assets", "cap_checked")}
     if info:
         meta["info"] = {**meta.get("info", {}), **info}
-    import shares
+    from data import shares
     meta.update(shares.ensure(ticker, meta))  # outside the catalog: once, with the first download
     meta.update({"schema": SCHEMA_VERSION, "last_checked": _now_str(),
                  "last_full_download": _now_str(), "full_download_reason": reason})
@@ -2280,7 +2280,7 @@ def _get_data(ticker, force, extras, now, start, end, info_hint=None):
             return df, "cache"
 
     _retry_incomplete_info(ticker, meta)
-    import shares
+    from data import shares
     upd = shares.ensure(ticker, meta)        # a history saved before: its capitalization
     if upd:
         meta.update(upd)
@@ -2398,7 +2398,7 @@ def note_failure(ticker: str, why):
 def _cap_columns(ticker: str, meta: dict) -> dict:
     """Market capitalization at the last Close (stored with the prices; for a
     history saved before, computed from the same metadata)."""
-    import shares
+    from data import shares
     cap = meta.get("market_cap")
     if cap is not None and cap.get("v") != shares.CAP_VERSION:
         cap = None                          # stored by an older version: computed again
@@ -2414,8 +2414,7 @@ def cache_overview(now=None) -> pd.DataFrame:
     """One row per history of MY cache (core data, my shared histories, my
     imports). Uses the stats stored in the metadata, so the data files are only
     read for caches that predate them."""
-    import index_groups
-    import indices
+    from data import index_groups, indices
     core = set(indices.core_tickers()) | seed_tickers()
     wsdata = ws.load()
     rows = []
@@ -2523,7 +2522,7 @@ def asset_info(ticker: str, auto_only: bool = False) -> dict:
     it has none) > guessed from the symbol.
     auto_only=True ignores the user's values (what Yahoo / the symbol say)."""
     meta = _read_meta_ro(ticker)                         # read only: new dicts built below
-    import indices
+    from data import indices
     yahoo = dict(meta.get("info") or {})
     if ticker in indices.BENCHMARK_MARKETS:
         country, currency = indices.BENCHMARK_MARKETS[ticker]
@@ -2532,14 +2531,14 @@ def asset_info(ticker: str, auto_only: bool = False) -> dict:
     elif ticker == "ACWI":
         yahoo["country"] = "WORLD"
     elif not yahoo.get("country"):               # downloaded before the app kept it
-        import catalog
+        from data import catalog
         yahoo["country"] = catalog.country(ticker)
     if meta.get("currency"):                             # stored by older versions
         yahoo.setdefault("currency", meta["currency"])
     if auto_only:
         user = {}
     else:
-        import workspace as ws
+        from data import workspace as ws
         user = ws.labels(ticker)                         # the current user's labels only
     guess = _inferred_info(ticker)
     if ticker in RISK_FREE_INFO:                         # a rate, whatever Yahoo calls it
@@ -2553,7 +2552,7 @@ def set_user_info(ticker: str, **fields):
     for a ticker, in their private workspace: other users keep the provider's
     values. An empty value removes the override. Only labels: the ticker, its
     file and its updates never change."""
-    import workspace as ws
+    from data import workspace as ws
     user = dict(ws.labels(ticker))
     for f, v in fields.items():
         if f not in INFO_FIELDS:
@@ -2638,7 +2637,7 @@ def auto_update_enabled(ticker: str) -> bool:
     """The current user's preference: include this history of my cache in the
     updates of my cache (on by default for downloads; never CSV imports; core
     data are always updated by the scheduled job)."""
-    import workspace as ws
+    from data import workspace as ws
     if is_private(ticker):
         return False
     p = ws.assets().get(ticker)
@@ -2646,7 +2645,7 @@ def auto_update_enabled(ticker: str) -> bool:
 
 
 def set_auto_update(ticker: str, on: bool):
-    import workspace as ws
+    from data import workspace as ws
     ws.set_pref([ticker], "auto_update", bool(on))
 
 

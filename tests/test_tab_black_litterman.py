@@ -8,11 +8,10 @@ from conftest import open_tab
 from streamlit.testing.v1 import AppTest
 from test_tab_markowitz import APP, chart_markers, load
 
-import saved_portfolios
-import backup
-import black_litterman as bl
-import black_litterman_settings as bs
-import cache_store as cs
+from data import backup, saved_portfolios
+from data import cache_store as cs
+from engine import black_litterman as bl
+from engine import black_litterman_settings as bs
 
 TITLES = ["AAPL", "MSFT", "ENI.MI"]
 
@@ -226,7 +225,7 @@ def test_requested_objective_restored_in_the_widget(bl_app,objective,prefix):
     assert objective in selector.options
     selector.set_value(objective).run()
     widget=next(x for x in at.number_input if x.key and x.key.startswith(prefix))
-    import frontier as fr
+    from engine import frontier as fr
     front=at.session_state["bl_result"]["front"]
     if objective=="Target expected return":
         target=(front.ok_points[0].ret+front.ok_points[-1].ret)*50
@@ -255,7 +254,7 @@ def _outdated(at):
 def test_prior_invalidated_when_a_cached_fx_rate_changes(bl_app):
     import os
 
-    import cache_store as cs
+    from data import cache_store as cs
     at = _prior(bl_app)
     deps = at.session_state["bl_prior"]["deps"]
     assert "USDEUR=X" in deps                        # USD titles in a EUR analysis
@@ -383,7 +382,7 @@ def test_index_model_covariance_and_view_tables(bl_app):
     """The covariance estimator is offered in Black-Litterman too: the global
     index model regresses every title on MSCI ACWI. Absolute views have no
     comparison column."""
-    import covariance as cv
+    from engine import covariance as cv
     cs.get_data("ACWI", extras=True)
     at = bl_app
     at.selectbox(key="bl_cov_estimator").set_value(cv.INDEX_GLOBAL).run()

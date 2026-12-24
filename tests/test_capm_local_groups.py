@@ -11,12 +11,12 @@ import pytest
 from conftest import make_history
 from test_tab_markowitz import app, calculate, ready  # noqa: F401  (fixture)
 
-import cache_store as cs
-import capm
-import capm_settings as cfg
-import index_groups as ig
-import indices
-import workspace as ws
+from data import cache_store as cs
+from data import index_groups as ig
+from data import indices
+from data import workspace as ws
+from engine import capm
+from engine import capm_settings as cfg
 
 NO_CUSTOM = {}
 
@@ -112,8 +112,7 @@ def test_capm_defaults_use_stable_ids():
 
 
 def test_legacy_positional_keys_are_migrated_everywhere():
-    import saved_portfolios
-    import backup
+    from data import backup, saved_portfolios
     old = {"mk_estimator": "CAPM", "mk_capm_mode": "Local", "mk_capm_local_2": "FTSEMIB.MI",
            "mk_capm_local_0": "CSPX.L"}
     s = dict(old)
@@ -154,7 +153,7 @@ def test_my_groups_and_memberships_are_private_and_marked(monkeypatch):
 
 
 def test_the_index_filter_reads_official_and_my_groups():
-    import catalog
+    from data import catalog
     gid = ig.save_group("Banks")
     ig.set_members("ISP.MI", [gid])
     ig.set_members("AAPL", ["ftsemib"])                 # a user-assigned shipped index
@@ -179,7 +178,7 @@ def test_custom_group_benchmark_drives_the_local_capm():
 
 
 def test_groups_and_memberships_round_trip_through_the_backup(monkeypatch):
-    import backup
+    from data import backup
     gid = ig.save_group("Banks", "FTSEMIB.MI")
     ig.set_members("ISP.MI", [gid])
     cfg_out = json.loads(backup.export_json())
@@ -196,7 +195,7 @@ def test_groups_and_memberships_round_trip_through_the_backup(monkeypatch):
 
 
 def test_old_backups_without_groups_still_restore():
-    import backup
+    from data import backup
     c = json.loads(backup.export_json())
     for k in ("groups", "members"):
         c.pop(k)
@@ -251,7 +250,7 @@ def _store(yahoo, *tickers, extras=True):
 
 
 def test_adj_close_export_never_falls_back_to_close(yahoo):
-    import tab_cache
+    from app import tab_cache
     _store(yahoo, "AAPL")
     _store(yahoo, "MSFT", extras=False)                  # no Adj Close stored
     p = tab_cache.export_payload(["AAPL", "MSFT"], "adj", tab_cache.EXPORT_FORMATS[0],
@@ -274,7 +273,7 @@ def test_adj_close_export_never_falls_back_to_close(yahoo):
 
 
 def test_wide_csv_zip_and_full_exports(yahoo):
-    import tab_cache
+    from app import tab_cache
     _store(yahoo, "AAPL", "MSFT")
     wide = tab_cache.export_payload(["AAPL", "MSFT"], "close", tab_cache.EXPORT_FORMATS[0],
                                     today="2026-12-07")
@@ -294,7 +293,7 @@ def test_wide_csv_zip_and_full_exports(yahoo):
 
 
 def test_repair_plan_skips_imports_and_rates(yahoo):
-    import tab_cache
+    from app import tab_cache
     ov = pd.DataFrame([
         {"Ticker": "AAPL", "Category": "Personal", "Source": "Yahoo", "Type": "Stock",
          "Adj Close": True},
@@ -312,7 +311,7 @@ def test_repair_plan_skips_imports_and_rates(yahoo):
 
 
 def test_export_is_invalidated_when_the_data_change(yahoo):
-    import tab_cache
+    from app import tab_cache
     _store(yahoo, "AAPL")
     before = tab_cache.data_version(["AAPL"])
     df, meta = cs.load_cache("AAPL")

@@ -4,11 +4,11 @@ Markowitz and Black-Litterman tabs (AppTest, fake Yahoo: no network)."""
 import numpy as np
 import pandas as pd
 import pytest
-from test_tab_markowitz import app, calculate, ready  # noqa: F401  (fixture)
 from test_tab_black_litterman import _prior, bl_app  # noqa: F401  (fixture)
+from test_tab_markowitz import app, calculate, ready  # noqa: F401  (fixture)
 
-import charts
-import portfolio_analytics as pa
+from app import charts
+from engine import portfolio_analytics as pa
 
 
 @pytest.fixture
@@ -113,7 +113,7 @@ def test_markowitz_analytics_built_only_when_opened(app):  # noqa: F811
     stats = next(d.value for d in app.dataframe if "Max drawdown" in d.value.columns)
     assert list(stats["Series"]) == ["Selected portfolio", "Equal weight (1/n)"]
     # the default selection is the max-Sharpe portfolio: its track is the one VaR measures
-    import tab_markowitz as mk
+    from app import tab_markowitz as mk
     res = app.session_state["mk_frontier"]
     r = mk.portfolio_daily_returns(res["panel"].R, res["frontier"].tangency, res["frontier"].rf)
     vol = stats["Annualised volatility"] / 100                    # shown ×100 (ui.PCT)

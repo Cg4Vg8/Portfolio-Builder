@@ -4,9 +4,9 @@
 
 | Layer | What it holds | Where | Read when |
 |---|---|---|---|
-| **Asset catalog** | every known instrument, metadata only (ticker, name, type, index, sector, industry, country, exchange, currency, first date) — 294 instruments; market groups S&P 100, DAX 40, FTSE MIB, FTSE 100 (one multiple-choice filter everywhere: union, empty = all, `catalog.in_groups`) | `catalog/assets.csv`, `catalog.py` | Catalog tab, Watchlists, Investment Universe (metadata only) |
-| **Shared public histories** | core data shipped read-only, plus every public history downloaded by any user — one physical copy each | `seed/` (core, read-only) + `cache/` (shared) — `cache_store.py` | on demand, column-projected Parquet reads |
-| **Personal workspace** | which shared histories are in *my* cache, my labels, auto-update preferences, my CSV imports, watchlists, saved portfolios, the status of my Update runs | `users/<space>/` — `workspace.py` (resolution, atomic writes, locks), `watchlists.py`, `saved_portfolios.py`, `backup.py` | per user, never shared |
+| **Asset catalog** | every known instrument, metadata only (ticker, name, type, index, sector, industry, country, exchange, currency, first date) — 294 instruments; market groups S&P 100, DAX 40, FTSE MIB, FTSE 100 (one multiple-choice filter everywhere: union, empty = all, `catalog.in_groups`) | `catalog/assets.csv`, `data/catalog.py` | Catalog tab, Watchlists, Investment Universe (metadata only) |
+| **Shared public histories** | core data shipped read-only, plus every public history downloaded by any user — one physical copy each | `seed/` (core, read-only) + `cache/` (shared) — `data/cache_store.py` | on demand, column-projected Parquet reads |
+| **Personal workspace** | which shared histories are in *my* cache, my labels, auto-update preferences, my CSV imports, watchlists, saved portfolios, the status of my Update runs | `users/<space>/` — `data/workspace.py` (resolution, atomic writes, locks), `watchlists.py`, `saved_portfolios.py`, `backup.py` | per user, never shared |
 | **Investment universe** | the assets chosen for one optimisation (empty by default) | `st.session_state["mk_assets"]`; reusable as **watchlists** | Markowitz tab |
 
 The three are independent: deleting a history keeps the instrument in the catalog
@@ -19,53 +19,63 @@ optimisation; they are never rewritten by later data updates.
 
 ## Modules
 
-**Pages** (Streamlit). A page is imported and run only while it is open.
+Three folders of code, each with one job; the entry point is in the main folder.
+
+**Pages**: `app/` (Streamlit). A page is imported and run only while it is open.
 
 | Module | What it does |
 |---|---|
-| `ohlcv_app.py` | entry point: configuration, housekeeping, the seven tabs |
-| `tab_download.py` | Catalog: table of the instruments, downloads, CSV import |
-| `tab_cache.py` | Cache: my histories, updates, export, backup and restore |
-| `tab_watchlists.py` | Watchlists |
-| `tab_markowitz.py` | Markowitz: universe, estimates, frontier, allocation, risk |
-| `tab_black_litterman.py` | Black-Litterman: market equilibrium, views, portfolio |
-| `tab_saved.py` | Saved portfolios |
-| `tab_readme.py` | README: how each page works, with the formulas |
-| `ui.py`, `table_tools.py`, `charts.py` | shared widgets and styles; sort and filters of the tables; charts |
-| `code_refresh.py` | a new version on the server is loaded without a restart |
+| [`ohlcv_app.py`](../ohlcv_app.py) | entry point: configuration, housekeeping, the seven tabs |
+| [`tab_download.py`](../app/tab_download.py) | Catalog: table of the instruments, downloads, CSV import |
+| [`tab_cache.py`](../app/tab_cache.py) | Cache: my histories, updates, export, backup and restore |
+| [`tab_watchlists.py`](../app/tab_watchlists.py) | Watchlists |
+| [`tab_markowitz.py`](../app/tab_markowitz.py) | Markowitz: universe, estimates, frontier, allocation, risk |
+| [`tab_black_litterman.py`](../app/tab_black_litterman.py) | Black-Litterman: market equilibrium, views, portfolio |
+| [`tab_saved.py`](../app/tab_saved.py) | Saved portfolios |
+| [`tab_readme.py`](../app/tab_readme.py) | README: how each page works, with the formulas |
+| [`ui.py`](../app/ui.py), [`table_tools.py`](../app/table_tools.py), [`charts.py`](../app/charts.py) | shared widgets and styles; sort and filters of the tables; charts |
+| [`code_refresh.py`](../app/code_refresh.py) | a new version on the server is loaded without a restart |
 
-**Engine** (NumPy, pandas, SciPy, Clarabel). No module here imports Streamlit.
-
-| Module | What it does |
-|---|---|
-| `frontier.py` | prices to returns in one currency, estimates, frontier, minimum variance, maximum Sharpe |
-| `critical_line.py` | the critical-line algorithm: the whole frontier under box limits, exactly |
-| `constraints.py` | weight limits and short selling with Clarabel, with KKT certificates |
-| `covariance.py` | sample, Ledoit-Wolf and index-model covariance |
-| `capm.py`, `capm_settings.py` | CAPM and blended expected returns; defaults and checks of the settings |
-| `black_litterman.py`, `black_litterman_settings.py` | equilibrium returns and posterior; checks of the views |
-| `risk.py` | VaR and CVaR; risk contributions, market risk, drawdown and currency reports |
-| `risk_model.py`, `decay_calibration.py` | portfolio risk report with exponentially weighted VaR, its decay calibrated on the data (not on a page yet) |
-| `portfolio_analytics.py` | risk split, implied correlations, growth and drawdown of a portfolio |
-| `allocation.py` | from weights to whole shares, with prices, exchange rates and costs at the end date |
-| `fx.py`, `rates.py` | currency conversion date by date; risk-free rates and their conventions |
-
-**Data and private storage**
+**Engine**: `engine/` (NumPy, pandas, SciPy, Clarabel). No module here imports Streamlit.
 
 | Module | What it does |
 |---|---|
-| `cache_store.py` | downloads, Parquet files and their metadata, freshness, locks |
-| `market_update.py`, `update_schedule.py` | the one path of every update; when the scheduled job must run |
-| `catalog.py`, `indices.py`, `index_groups.py` | the instruments; the shipped indices; my own groups |
-| `shares.py` | market capitalization of stocks (shares × Close) and funds (fund size moved with the price) |
-| `csv_import.py` | reading of the user's CSV histories |
-| `workspace.py` | who the user is and where the private data live: the only place that resolves a private path |
-| `watchlists.py`, `saved_portfolios.py`, `backup.py` | watchlists; saved portfolios; export and restore of the private data |
-| `app_logging.py` | one log line per event, with private data removed |
+| [`frontier.py`](../engine/frontier.py) | prices to returns in one currency, estimates, frontier, minimum variance, maximum Sharpe |
+| [`critical_line.py`](../engine/critical_line.py) | the critical-line algorithm: the whole frontier under box limits, exactly |
+| [`constraints.py`](../engine/constraints.py) | weight limits and short selling with Clarabel, with KKT certificates |
+| [`covariance.py`](../engine/covariance.py) | sample, Ledoit-Wolf and index-model covariance |
+| [`capm.py`](../engine/capm.py), [`capm_settings.py`](../engine/capm_settings.py) | CAPM and blended expected returns; defaults and checks of the settings |
+| [`black_litterman.py`](../engine/black_litterman.py), [`black_litterman_settings.py`](../engine/black_litterman_settings.py) | equilibrium returns and posterior; checks of the views |
+| [`portfolio_analytics.py`](../engine/portfolio_analytics.py) | risk split, implied correlations, growth and drawdown of a portfolio |
+| [`allocation.py`](../engine/allocation.py) | from weights to whole shares, with prices, exchange rates and costs at the end date |
+| [`fx.py`](../engine/fx.py), [`rates.py`](../engine/rates.py) | currency conversion date by date; risk-free rates and their conventions |
+
+**Risk reports**, in the main folder. No Streamlit here either.
+
+| Module | What it does |
+|---|---|
+| [`risk.py`](../risk.py) | VaR and CVaR; risk contributions, market risk, drawdown and currency reports |
+| [`risk_model.py`](../risk_model.py), [`decay_calibration.py`](../decay_calibration.py) | portfolio risk report with exponentially weighted VaR, its decay calibrated on the data (not on a page yet) |
+
+**Data and private storage**: `data/`. Code only: the files are in the folders below.
+
+| Module | What it does |
+|---|---|
+| [`cache_store.py`](../data/cache_store.py) | downloads, Parquet files and their metadata, freshness, locks |
+| [`market_update.py`](../data/market_update.py), [`update_schedule.py`](../data/update_schedule.py) | the one path of every update; when the scheduled job must run |
+| [`catalog.py`](../data/catalog.py), [`indices.py`](../data/indices.py), [`index_groups.py`](../data/index_groups.py) | the instruments; the shipped indices; my own groups |
+| [`shares.py`](../data/shares.py) | market capitalization of stocks (shares × Close) and funds (fund size moved with the price) |
+| [`csv_import.py`](../data/csv_import.py) | reading of the user's CSV histories |
+| [`workspace.py`](../data/workspace.py) | who the user is and where the private data live: the only place that resolves a private path |
+| [`watchlists.py`](../data/watchlists.py), [`saved_portfolios.py`](../data/saved_portfolios.py), [`backup.py`](../data/backup.py) | watchlists; saved portfolios; export and restore of the private data |
+| [`app_logging.py`](../data/app_logging.py) | one log line per event, with private data removed |
 
 ## Folders
 
 ```
+app/                pages, with their widgets, tables and charts
+engine/             estimates, frontier, constraints, Black-Litterman, currencies and rates
+data/               downloads, cache, catalog, private spaces and backups
 catalog/            assets.csv (metadata of the instruments), shares.json (shares outstanding
                     and fund sizes, refreshed weekly)
 seed/               core data shipped with the app: 13 series, their status, extra_tickers.txt

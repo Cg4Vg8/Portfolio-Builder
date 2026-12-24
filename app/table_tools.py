@@ -170,8 +170,7 @@ def _filter_columns(df, prefix, columns, grid):
                 mask &= s.notna() & (s >= rng[0]) & (s <= rng[1])
                 active.append(f"{c}: {rng[0]:g} → {rng[1]:g}")
         elif c == "Index":                    # market groups: membership, union
-            import catalog
-            import indices
+            from data import catalog, indices
             opts = catalog.group_options(s)
             if box is not None:
                 counts = {g: int(catalog.in_groups(s, [g]).sum()) for g in opts}

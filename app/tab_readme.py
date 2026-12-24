@@ -142,7 +142,7 @@ def _doc(name: str) -> str:
     """A guide of docs/ without its title (the section has one), with smaller headings and
     links to the other guides on GitHub. Read at every run, so that a new version of a
     guide shows at once, also when no module changed."""
-    text = (Path(__file__).parent / "docs" / name).read_text(encoding="utf-8")
+    text = (Path(__file__).parents[1] / "docs" / name).read_text(encoding="utf-8")
     text = re.sub(r"\A# .*\n+", "", text)
     text = re.sub(r"^#+ ", "#### ", text, flags=re.M)
     return re.sub(r"\]\((\w+\.md)\)", rf"]({GUIDES}\1)", text)

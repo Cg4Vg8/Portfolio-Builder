@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-import black_litterman as bl
+from engine import black_litterman as bl
 
 S = np.array([[.04, .01], [.01, .09]])
 w = np.array([.6, .4])
@@ -91,7 +91,7 @@ def test_bayesian_matches_independent_precision_formula():
 def test_reference_recovered_by_existing_solver():
     import pandas as pd
 
-    import frontier as fr
+    from engine import frontier as fr
     idx=['A','B']; cov=pd.DataFrame(S,index=idx,columns=idx)
     for post in (bl.textbook(S,mu,{},.5).adjusted,bl.bayesian(S,mu,[],[]).adjusted):
         p=fr.max_sharpe(pd.Series(post,index=idx),cov,rf)
@@ -104,7 +104,7 @@ def test_reference_recovered_by_existing_solver():
     ("Relative", {"Versus": "A"}, "Relative view 2: choose a different comparison asset"),
 ])
 def test_view_errors_identify_table_and_row(kind, invalid, message):
-    import black_litterman_settings as settings
+    from engine import black_litterman_settings as settings
 
     absolute = {"Type": "Absolute", "Asset": "A", settings.VIEW_VALUE: 4,
                 settings.VIEW_ERROR: 2}

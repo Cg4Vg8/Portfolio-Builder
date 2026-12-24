@@ -4,9 +4,9 @@ Markowitz starts from the historical sample covariance and the raw CAPM beta,
 Black–Litterman from the Ledoit–Wolf covariance. The covariance
 options (historical sample, Ledoit–Wolf, index model global or local) are
 available in Markowitz and Black–Litterman (Σ of the prior and of the
-posterior); adjusted beta only in Markowitz. Code: covariance.py. None changes the common
+posterior); adjusted beta only in Markowitz. Code: `engine/covariance.py`. None changes the common
 adjusted-return panel or the constraints. Every estimator works on the returns
-chosen by *Covariance returns* (daily ×252 or weekly ×52, see frontier.py
+chosen by *Covariance returns* (daily ×252 or weekly ×52, see `engine/frontier.py`
 §2b: Automatic = weekly when the assets close at different times). Weekly returns
 use completed weeks only: the current one counts once Friday has a price or is over.
 

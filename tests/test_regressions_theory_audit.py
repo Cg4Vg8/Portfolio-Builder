@@ -5,11 +5,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import capm
-import critical_line
-import constraints as cn
-import frontier as fr
-import covariance as cv
+from engine import capm, critical_line
+from engine import constraints as cn
+from engine import covariance as cv
+from engine import frontier as fr
 
 
 def factor_returns(n=12, T=750, seed=0):

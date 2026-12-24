@@ -17,9 +17,9 @@ import pandas as pd
 import pytest
 from conftest import make_history
 
-import backup
-import cache_store as cs
-import workspace as ws
+from data import backup
+from data import cache_store as cs
+from data import workspace as ws
 
 TICKERS = ["SONIA", "EURUSD=X", "^IRX", "AAPL"]
 

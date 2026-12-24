@@ -5,12 +5,13 @@ Nothing here touches the network or the real cache/ folder.
 """
 import logging
 import os
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-import cache_store as cs
+from data import cache_store as cs
 
 # the app does not copy the shipped seed/ histories into the test caches
 os.environ["OHLCV_NO_SEED"] = "1"
@@ -86,11 +87,11 @@ def yahoo(tmp_path, monkeypatch):
     monkeypatch.setattr(cs, "CACHE_DIR", tmp_path)
     monkeypatch.setattr(cs.yf, "download", fake.download)
     monkeypatch.setattr(cs, "fetch_info", lambda t: {"currency": "EUR" if "." in t else "USD"})
-    import shares
+    from data import shares
     monkeypatch.setattr(shares, "fetch", lambda t: None)              # no network
     monkeypatch.setattr(shares, "fetch_fund", lambda t: None)
     # the ECB (EUR risk-free rate) is never contacted: a synthetic €STR in % p.a.
-    import rates
+    from engine import rates
     estr_idx = pd.bdate_range("2019-10-01", cs.expected_last_session("AAPL"))
     estr = pd.Series(2.0 + 0.5 * np.sin(np.linspace(0, 6, len(estr_idx))), index=estr_idx)
     monkeypatch.setattr(rates, "ecb_download", lambda *a, **k: estr.copy())
@@ -118,6 +119,15 @@ def yahoo(tmp_path, monkeypatch):
         fx_hist[["Open", "High", "Low", "Close", "Adj Close"]] /= 10
         fake.data[pair] = fx_hist
     return fake
+
+
+def app_sources() -> list:
+    """Every source file of the app: the entry point, the modules next to it and the folders."""
+    root = Path(__file__).resolve().parents[1]
+    files = [f for folder in (".", "app", "engine", "data") for f in sorted((root / folder).glob("*.py"))
+             if f.name != "__init__.py"]
+    assert len(files) >= 40                                  # none left out by a move
+    return files
 
 
 def open_tab(at, name: str):

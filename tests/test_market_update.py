@@ -11,8 +11,9 @@ import pandas as pd
 from conftest import make_history, open_tab
 from streamlit.testing.v1 import AppTest
 
-import cache_store as cs
-import market_update as mu
+from data import cache_store as cs
+from data import market_update as mu
+from data import workspace as ws
 
 ROME = mu.ROME
 
@@ -92,7 +93,7 @@ def test_update_script_waits_for_the_run_hour(monkeypatch):
 
 
 def test_cache_tab_monitor_and_update_button(yahoo, monkeypatch):
-    import indices
+    from data import indices
     monkeypatch.setattr(indices, "core_tickers", lambda: ["AAPL", "MSFT"])
     monkeypatch.setattr(mu, "PAUSE_S", 0)
     cs.get_data("AAPL")
@@ -105,7 +106,7 @@ def test_cache_tab_monitor_and_update_button(yahoo, monkeypatch):
     assert "Next scheduled update (Rome)" in labels and "Last successful update (Rome)" in labels
     at.button(key="btn_market_update").click().run()
     assert not at.exception
-    assert mu.read_status(__import__("workspace").folder() / mu.STATUS_NAME)["status"] == "ok"
+    assert mu.read_status(ws.folder() / mu.STATUS_NAME)["status"] == "ok"
     assert "MSFT" in cs.cached_tickers()
 
 

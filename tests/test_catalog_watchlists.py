@@ -12,12 +12,11 @@ import pytest
 from conftest import open_tab
 from streamlit.testing.v1 import AppTest
 
-import cache_store as cs
-import catalog
-import frontier as fr
-import indices
-import market_update as mu
-import watchlists as wl
+from data import cache_store as cs
+from data import catalog, indices
+from data import market_update as mu
+from data import watchlists as wl
+from engine import frontier as fr
 
 APP = str(Path(__file__).resolve().parents[1] / "ohlcv_app.py")
 
@@ -29,7 +28,7 @@ def wdir(private_space):
 
 @pytest.fixture
 def app(yahoo, wdir):
-    __import__("cache_store").get_data("ESTR")
+    cs.get_data("ESTR")
     at = AppTest.from_file(APP, default_timeout=300)
     at.run()
     assert not at.exception
@@ -93,7 +92,7 @@ def test_catalog_tab_group_selection_persists_and_downloads(app, yahoo):
 
 # --- core data and cache ---------------------------------------------------------------
 def test_core_data_are_protected_and_usage_is_reported(yahoo, wdir):
-    import tab_cache
+    from app import tab_cache
     wl.save("Mine", ["AAPL", "SAP.DE"])
     used = tab_cache.usage(["AAPL", "MSFT"])
     assert used == {"AAPL": ["watchlist 'Mine'"]}

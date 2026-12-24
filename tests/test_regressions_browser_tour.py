@@ -13,24 +13,20 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import make_history, open_tab
+import test_tab_markowitz as mkt
+from conftest import app_sources, make_history, open_tab
 from streamlit.testing.v1 import AppTest
 from test_tab_black_litterman import bl_app  # noqa: F401  (a fixture)
 
-import black_litterman_settings as bs
-import cache_store as cs
-import catalog
-import csv_import
-import frontier as fr
-import fx
-import index_groups
-import indices
-import market_update as mu
-import rates
-import saved_portfolios as sp
-import test_tab_markowitz as mkt
-import ui
-import watchlists as wl
+from app import ui
+from data import cache_store as cs
+from data import catalog, csv_import, index_groups, indices
+from data import market_update as mu
+from data import saved_portfolios as sp
+from data import watchlists as wl
+from engine import black_litterman_settings as bs
+from engine import frontier as fr
+from engine import fx, rates
 
 APP = str(Path(__file__).resolve().parents[1] / "ohlcv_app.py")
 
@@ -214,7 +210,7 @@ def test_the_header_of_a_semicolon_file_shows_its_columns():
 def test_every_analysis_currency_is_reached_with_the_core_series_only():
     """Analyses in CHF and JPY left out every European and US title until a rate
     was downloaded by hand: the core series reach them through sterling."""
-    root = Path(cs.__file__).parent / "seed"
+    root = Path(cs.__file__).parents[1] / "seed"
     core = {f"{p}=X": pd.read_parquet(root / f"{p}=X.parquet", columns=["Close"])["Close"]
             for p in ("EURUSD", "GBPUSD", "GBPEUR", "GBPCHF", "GBPJPY")}
     last = min(s.index.max() for s in core.values())
@@ -231,8 +227,8 @@ def test_every_analysis_currency_is_reached_with_the_core_series_only():
 
 
 def test_a_swiss_franc_analysis_accepts_european_titles(app, yahoo):
-    import frontier as fr
-    import tab_markowitz as mk
+    from app import tab_markowitz as mk
+    from engine import frontier as fr
     for pair, level in (("GBPEUR=X", 1.15), ("GBPCHF=X", 1.1)):
         h = make_history("2010-01-04", cs.expected_last_session(pair), base=level * 10)
         h[["Open", "High", "Low", "Close", "Adj Close"]] /= 10
@@ -574,8 +570,8 @@ def test_a_long_history_shows_its_years_and_whole_dates(yahoo):
     cs.get_data("AAPL", extras=True)
 
     def page():
-        import cache_store
-        import ui as u
+        from app import ui as u
+        from data import cache_store
         u.show_ticker("AAPL", cache_store.load_cache("AAPL")[0], "cache", extended=True, key="t")
     at = AppTest.from_function(page, default_timeout=60).run()
     assert not at.exception, at.exception
@@ -612,7 +608,8 @@ def test_the_removal_dialog_says_what_is_lost(yahoo):
 
     def page():
         import streamlit as st
-        import tab_cache
+
+        from app import tab_cache
         tab_cache.confirm_delete_dialog(st.session_state["titles"])
     said = {}
     for titles in (["AAPL"], ["AAPL", "MYFUND"]):
@@ -691,8 +688,8 @@ def test_large_numbers_are_easy_to_read(bl_app):  # noqa: F811
     assert len(amounts) == 3 and all(a > 1e9 and a == int(a) for a in amounts)
 
     def page():
-        import cache_store
-        import ui as u
+        from app import ui as u
+        from data import cache_store
         u.show_ticker("AAPL", cache_store.load_cache("AAPL")[0], "cache", extended=True, key="t")
     one = AppTest.from_function(page, default_timeout=60).run()
     volume = json.loads(one.dataframe[-1].proto.columns)["Volume"]["type_config"]
@@ -789,8 +786,8 @@ def test_the_missing_rate_is_told_until_another_one_is_chosen(app):
 def test_the_rows_of_the_correlations_keep_their_names(n):
     """With 12 titles one name of the columns was missing, with 46 every other
     name of the rows was."""
-    import charts
-    import tab_markowitz as mk
+    from app import charts
+    from app import tab_markowitz as mk
     assert n <= mk.HEATMAP_MAX == 60         # above, the map is not drawn
     t = [f"T{i}" for i in range(n)]
     spec = charts.correlation_heatmap(pd.DataFrame(np.eye(n), t, t), {}).to_dict()
@@ -807,7 +804,7 @@ def test_the_rows_of_the_correlations_keep_their_names(n):
 def test_every_title_has_its_name_in_the_risk_chart(n):
     """With 4 to 8 titles the browser hid every other name: the rows were lower
     than the names (about 95 px of the height go to the axis and the legend)."""
-    import charts
+    from app import charts
     spec = charts.risk_split_chart([f"T{i}" for i in range(n)]).to_dict()
     assert (spec["height"] - 95) / n >= 22
     y = next(x["encoding"]["y"] for x in spec["layer"] if "y" in x["encoding"])
@@ -843,7 +840,7 @@ def test_every_date_is_written_year_month_day(bl_app):  # noqa: F811
 
 
 def test_a_long_name_leaves_room_for_the_weights():
-    import tab_markowitz as mk
+    from app import tab_markowitz as mk
     df = pd.DataFrame({"Asset": ["An extremely long name of an exchange-traded fund" * 2, "Eni"],
                        "Weight": [0.4, 0.6]})
     assert ui.autofit_columns(df, mk.table_config(df), index=False)["Asset"]["width"] <= 220
@@ -857,7 +854,7 @@ def test_a_long_name_leaves_room_for_the_weights():
 
 def test_the_advice_for_an_imported_title_can_be_followed(yahoo):
     """It said to fetch in the Cache tab what only the user's file can hold."""
-    import frontier as fr
+    from engine import frontier as fr
     end = cs.expected_last_session("AAPL")
     cs.get_data("AAPL", extras=False)
     cs.save_imported("MYFUND", make_history("2015-01-02", end)[["Open", "High", "Low", "Close",
@@ -1169,8 +1166,8 @@ def test_a_visit_survives_an_hour_without_a_connection():
 # --- speed: the same numbers in less time --------------------------------------------------------
 def test_the_prices_of_many_titles_are_read_under_one_lock(yahoo, monkeypatch):
     """One lock file per title and per read: half the time of a calculation."""
-    import frontier as fr
-    import workspace as ws
+    from data import workspace as ws
+    from engine import frontier as fr
     for t in ("AAPL", "MSFT", "ENI.MI"):
         yahoo.data[t] = make_history("2020-01-02", cs.expected_last_session(t))
         cs.get_data(t, extras=True)
@@ -1189,7 +1186,7 @@ def test_the_prices_of_many_titles_are_read_under_one_lock(yahoo, monkeypatch):
 def test_the_last_price_of_each_complete_period(rule):
     """The definition, written plainly: the last price of the periods that end
     on or before the cutoff."""
-    import frontier as fr
+    from engine import frontier as fr
     rng = np.random.default_rng(7)
     days = pd.bdate_range("2024-01-01", "2026-06-30")
     for _ in range(40):
@@ -1212,7 +1209,7 @@ def test_the_guide_follows_the_app():
     root = Path(APP).parent
     guide, readme, notes, features = (
         (root / f).read_text(encoding="utf-8")
-        for f in ("tab_readme.py", "README.md", "docs/ARCHITECTURE.md", "docs/FEATURES.md"))
+        for f in ("app/tab_readme.py", "README.md", "docs/ARCHITECTURE.md", "docs/FEATURES.md"))
     many = str(len(catalog.load()))
     assert re.findall(r"(?:app knows|lists the) (\d+)", guide) == [many] * 2
     for text in (readme, notes, features):
@@ -1245,7 +1242,7 @@ def test_the_links_of_the_documents_lead_somewhere():
     for name, file in re.findall(r"\[`(test_\w+)`\]\(([\w/.]+)\)", docs[0].read_text(encoding="utf-8")):
         assert f"def {name}(" in (root / file).read_text(encoding="utf-8"), name
     listed = (root / "docs/ARCHITECTURE.md").read_text(encoding="utf-8")
-    assert not [p.name for p in root.glob("*.py") if f"`{p.name}`" not in listed]
+    assert not [p.name for p in app_sources() if f"`{p.name}`" not in listed]
 
 
 def test_no_formula_of_the_documents_turns_into_italics():
@@ -1258,9 +1255,9 @@ def test_no_formula_of_the_documents_turns_into_italics():
 
 def test_a_new_version_of_a_guide_shows_without_a_restart(tmp_path, monkeypatch):
     """The app kept the text of its first visit: a change of docs/ alone never showed."""
-    import tab_readme
+    from app import tab_readme
     (tmp_path / "docs").mkdir()
-    monkeypatch.setattr(tab_readme, "__file__", str(tmp_path / "tab_readme.py"))
+    monkeypatch.setattr(tab_readme, "__file__", str(tmp_path / "app" / "tab_readme.py"))
     for text in ("old", "new"):
         (tmp_path / "docs" / "G.md").write_text(f"# Title\n\n{text}", encoding="utf-8")
         assert tab_readme._doc("G.md") == text
@@ -1312,7 +1309,7 @@ def test_a_tick_ends_the_automatic_selection(app):
 
 
 def test_both_optimizations_start_with_the_same_coverage(bl_app):  # noqa: F811
-    import tab_markowitz as mk
+    from app import tab_markowitz as mk
     at = bl_app
     bl_start, bl_end = (at.date_input(key=k).value for k in ("bl_start", "bl_end"))
     bl_shown = at.multiselect(key="bl_uni_f_Coverage").value
@@ -1354,8 +1351,7 @@ def test_a_page_opened_before_the_labels_changed_keeps_its_tab(app):
 def test_one_style_of_icons():
     """Material symbols in the labels, no emoji anywhere in the interface."""
     emoji = re.compile("[\U0001F300-\U0001FAFF\u2B00-\u2BFF\uFE0F]")
-    root = Path(ui.__file__).parent
-    found = {f.name: emoji.findall(f.read_text(encoding="utf-8")) for f in root.glob("*.py")}
+    found = {f.name: emoji.findall(f.read_text(encoding="utf-8")) for f in app_sources()}
     assert {k: v for k, v in found.items() if v} == {"ohlcv_app.py": ["\U0001F4CA"]}   # browser tab
 
 
@@ -1365,7 +1361,7 @@ def test_charts_follow_the_dark_theme(monkeypatch):
 
     import streamlit as st
 
-    import charts
+    from app import charts
     shown = []
     monkeypatch.setattr(charts.st, "session_state", {})
     monkeypatch.setattr(charts.st, "vega_lite_chart", lambda spec, **k: shown.append(spec))

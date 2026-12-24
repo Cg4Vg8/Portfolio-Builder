@@ -12,16 +12,16 @@ import pytest
 from conftest import open_tab
 from streamlit.testing.v1 import AppTest
 
-import saved_portfolios
-import frontier as fr
+from data import cache_store as cs
+from data import saved_portfolios
+from engine import frontier as fr
 
 APP = str(Path(__file__).resolve().parents[1] / "ohlcv_app.py")
 
 
 @pytest.fixture
 def app(yahoo, tmp_path, monkeypatch):
-    __import__("cache_store").get_data("ESTR")                       # €STR and ^IRX in the cache, as shipped in seed/
-    import cache_store as cs
+    cs.get_data("ESTR")                       # €STR and ^IRX in the cache, as shipped in seed/
     cs.get_data("^IRX")
     at = AppTest.from_file(APP, default_timeout=300)
     at.run()
@@ -101,7 +101,7 @@ def typed(at, key, pct):
 
 def selected(at):
     """The selected portfolio as the page computes it."""
-    import tab_markowitz as ot
+    from app import tab_markowitz as ot
     f = at.session_state["mk_frontier"]["frontier"]
     return ot._point(f, ot._space(f), at.session_state["mk_sel"]["x"])
 
@@ -129,7 +129,7 @@ def test_before_calculation_only_inputs_assumptions_and_button(app):
     ready(app)
     assert app.selectbox(key="mk_base").value == "EUR"
     assert app.date_input(key="mk_end").value == dt.date.today()
-    import tab_markowitz as ot
+    from app import tab_markowitz as ot
     assert "USDEUR=X" not in ot.cached_titles()                       # not a title
     cap = " ".join(c.value for c in app.caption)
     assert "Long-only, fully invested" in cap and "converted to EUR" in cap
@@ -283,9 +283,8 @@ def test_changing_the_risk_free_rate_discards_the_result(app):
 
 
 def test_risk_free_rate_from_the_cached_series(app, yahoo):
-    import cache_store as cs
-    import rates
-    __import__("cache_store").get_data("ESTR")                                              # ESTR in the cache
+    from engine import rates
+    cs.get_data("ESTR")                                              # ESTR in the cache
     calculate(ready(app))
     f = app.session_state["mk_frontier"]["frontier"]
     q = yahoo.estr[yahoo.estr.index <= cs.expected_last_session("ESTR")]   # published T-1
@@ -341,9 +340,8 @@ def test_remove_ineligible_assets_updates_selection(app, titles, remaining):
 
 
 def test_remove_ineligible_keeps_hidden_eligible_titles_and_user_data(app):
-    import cache_store as cs
-    import watchlists as wl
-    import workspace as ws
+    from data import watchlists as wl
+    from data import workspace as ws
     titles = ("AAPL", "MSFT", "ENI.MI", "UNI.MI")
     ready(app, titles=titles, fx=False)                 # USD titles: no USD→EUR rate
     wl.save("Mixed", list(titles))
@@ -493,8 +491,8 @@ def test_selected_table_amounts_shares_csv_and_save(app, private_space):
 def test_var_and_cvar_of_the_selected_portfolio(app):
     import numpy as np
 
-    import tab_markowitz as ot
     import risk as pf_
+    from app import tab_markowitz as ot
     calculate(ready(app))
     res = app.session_state["mk_frontier"]
     p = selected(app)
@@ -521,9 +519,9 @@ def test_var_and_cvar_of_the_selected_portfolio(app):
 def test_out_of_sample_var_reestimates_on_the_first_part(app):
     import numpy as np
 
-    import frontier as fr
-    import tab_markowitz as ot
     import risk as pf_
+    from app import tab_markowitz as ot
+    from engine import frontier as fr
     calculate(ready(app))
     assert any("In-sample" in c.value for c in app.caption)
     app.checkbox(key="mk_var_oos").check().run()
@@ -549,9 +547,8 @@ def test_out_of_sample_uses_the_risk_free_rate_known_at_the_split(app, monkeypat
     import numpy as np
     import pandas as pd
 
-    import cache_store as cs
-    import frontier as fr
-    import tab_markowitz as ot
+    from app import tab_markowitz as ot
+    from engine import frontier as fr
     calculate(ready(app))
     res = app.session_state["mk_frontier"]
     assert res["rf"].source == "ESTR"
@@ -601,9 +598,9 @@ def test_out_of_sample_uses_the_risk_free_rate_known_at_the_split(app, monkeypat
 
 
 def test_out_of_sample_keeps_a_custom_rate(app):
-    import frontier as fr
-    import tab_markowitz as ot
-    import rates
+    from app import tab_markowitz as ot
+    from engine import frontier as fr
+    from engine import rates
     calculate(ready(app))
     res = dict(app.session_state["mk_frontier"])
     res["rf"] = rates.manual(0.03)
@@ -668,7 +665,6 @@ def test_saved_limits_are_restored_and_kept_across_tabs(app, private_space):
     ("Index model (local)", {"AAPL": "OEF", "ENI.MI": "MIBA.MI"}),
 ])
 def test_index_model_frontier_and_out_of_sample(app, yahoo, method, mapping):
-    import cache_store as cs
 
     for benchmark, source in [("OEF", "ACWI"), ("MIBA.MI", "MSFT")]:
         yahoo.data[benchmark] = yahoo.data[source].copy()
@@ -683,7 +679,7 @@ def test_index_model_frontier_and_out_of_sample(app, yahoo, method, mapping):
     assert result["frontier"].ok_points
     est = result["estimates"]
     assert est.method == method and est.index_map == mapping
-    import frontier as fr
+    from engine import frontier as fr
     indices = sorted(set(mapping.values()))                # in the analysis currency
     prices = result["panel"].prices.join(fr.index_prices(result["panel"], indices))
     returns = prices.dropna().pct_change().dropna()
@@ -711,7 +707,7 @@ def test_a_new_result_shows_nothing_remembered_of_the_previous_one(app, monkeypa
     showed the correlation map of the previous universe."""
     import pyarrow as pa
 
-    import tab_markowitz as mk
+    from app import tab_markowitz as mk
     monkeypatch.setattr(mk, "id", lambda result: 1, raising=False)        # the address given again
     load(app, "AAPL, MSFT, ENI.MI, UNI.MI, USDEUR=X")
     app.session_state["mk_analytics_open"] = True
@@ -751,8 +747,7 @@ def test_another_target_sends_the_same_drawings_with_new_tables(app):
 def test_eligibility_reused_until_inputs_or_stored_data_change(yahoo, monkeypatch):
     from unittest.mock import Mock
 
-    import cache_store as cs
-    import tab_markowitz as tab
+    from app import tab_markowitz as tab
 
     # Keep the minute boundary out of this check, retaining the actual storage revisions.
     stamp = cs.storage_stamp
@@ -775,6 +770,6 @@ def test_eligibility_reused_until_inputs_or_stored_data_change(yahoo, monkeypatc
 
 
 def test_portfolios_saved_with_a_title_column_show_the_asset_header():
-    import tab_markowitz as ot
+    from app import tab_markowitz as ot
     t = ot.saved_table({"table": [{"Title": "OEF", "Weight": 1.0}]})
     assert list(t.columns) == ["Asset", "Weight"] and t["Asset"].tolist() == ["OEF"]

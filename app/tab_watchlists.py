@@ -6,10 +6,18 @@ from __future__ import annotations
 
 import streamlit as st
 
-import cache_store as cs
-import watchlists as wl
-from ui import (NEW_WATCHLIST, count, failed_text, flow_row, fmt_time, pick, set_selection,
-                show_outcome)
+from app.ui import (
+    NEW_WATCHLIST,
+    count,
+    failed_text,
+    flow_row,
+    fmt_time,
+    pick,
+    set_selection,
+    show_outcome,
+)
+from data import cache_store as cs
+from data import watchlists as wl
 
 
 def _goto(name):
@@ -44,7 +52,7 @@ def _select_block() -> str | None:
 
 
 def _download_missing(missing: list):
-    import market_update as mu
+    from data import market_update as mu
     bar = st.progress(0.0, text="Downloading...")
     status = mu.update(missing, start=cs.history_start(cs.DEFAULT_PERIOD),
                        progress=lambda f, t: bar.progress(f, text=f"Downloading... {t}"))
@@ -104,7 +112,7 @@ def render(markowitz_label: str, bl_label=None):
     tickers = data["tickers"]
 
     # B. edit assets: one searchable selector of the catalog
-    import catalog
+    from data import catalog
     st.markdown(f"**Assets** · created {fmt_time(data.get('created'))} · modified "
                 f"{fmt_time(data.get('modified'))}")
     key = f"wl_ed_{data.get('id', name)}"
@@ -156,7 +164,7 @@ def render(markowitz_label: str, bl_label=None):
                    help="Sets the Investment Universe to these assets (missing ones are "
                         "listed there, to download or leave out). The watchlist is not "
                         "changed by edits made there."):
-        import tab_markowitz
+        from app import tab_markowitz
         tab_markowitz.set_universe(sel, source=f"watchlist '{name}'")
         st.session_state["_goto_tab"] = markowitz_label
         st.rerun()

@@ -5,7 +5,7 @@ Streamlit reloads the changed modules through the pages open at that moment. Whe
 new version arrives while nobody is connected, or while the only page is being
 reloaded, the old modules stay in memory until the server restarts, and on Streamlit
 Community Cloud a restart can delete private data. So the entry script calls check()
-at every run, before importing anything of the app: one listing of the app folder.
+at every run, before importing anything else of the app: one listing of its folders.
 """
 from __future__ import annotations
 
@@ -17,14 +17,18 @@ from pathlib import Path
 
 import streamlit as st
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
+FOLDERS = (ROOT, ROOT / "app", ROOT / "engine", ROOT / "data")
 
 
 def _sources() -> frozenset:
-    """Name, date and size of every module of the app."""
-    with os.scandir(ROOT) as files:
-        return frozenset((f.name, f.stat().st_mtime_ns, f.stat().st_size)
-                         for f in files if f.name.endswith(".py"))
+    """Path, date and size of every module of the app."""
+    found = []
+    for folder in FOLDERS:
+        with os.scandir(folder) as files:
+            found += [(f.path, f.stat().st_mtime_ns, f.stat().st_size)
+                      for f in files if f.name.endswith(".py")]
+    return frozenset(found)
 
 
 @st.cache_resource(show_spinner=False)
@@ -34,10 +38,11 @@ def _state() -> dict:
 
 
 def _loaded() -> dict:
-    """The modules of the app in memory, except this one and the entry script."""
+    """The modules of the app in memory, except this one and the entry script. The three
+    packages too: a package keeps hold of the modules it has loaded."""
     return {name: m for name, m in list(sys.modules.items())
             if name not in (__name__, "__main__") and getattr(m, "__file__", None)
-            and Path(m.__file__).resolve().parent == ROOT}
+            and Path(m.__file__).resolve().parent in FOLDERS}
 
 
 def check() -> bool:
