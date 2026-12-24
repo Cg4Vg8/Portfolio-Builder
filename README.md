@@ -125,8 +125,7 @@ Built with Streamlit, NumPy, pandas, SciPy, Clarabel, Altair and Parquet.
 
 ## Authors
 
-- **Cosimo Gigante**: engine, app, data and tests ·
-  [Website](https://cg4vg8.github.io) · [LinkedIn](https://www.linkedin.com/in/cosimogigante)
+- **Cosimo Gigante**: engine, app, data and tests
 - **Luca Danciu** ([@lucadanciu](https://github.com/lucadanciu)): risk report and calibrated
   VaR (`risk_model.py`, `decay_calibration.py` and the reports in `risk.py`)
 
