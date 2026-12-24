@@ -1256,6 +1256,16 @@ def test_no_formula_of_the_documents_turns_into_italics():
         assert not re.search(r"[\w)\]]\*[\w(\[]", text), doc.name
 
 
+def test_a_new_version_of_a_guide_shows_without_a_restart(tmp_path, monkeypatch):
+    """The app kept the text of its first visit: a change of docs/ alone never showed."""
+    import tab_readme
+    (tmp_path / "docs").mkdir()
+    monkeypatch.setattr(tab_readme, "__file__", str(tmp_path / "tab_readme.py"))
+    for text in ("old", "new"):
+        (tmp_path / "docs" / "G.md").write_text(f"# Title\n\n{text}", encoding="utf-8")
+        assert tab_readme._doc("G.md") == text
+
+
 def test_the_documents_shown_in_the_app_fit_in_its_guide(app):
     """The link to COVARIANCE.md led nowhere inside the app, and the title of the
     Black-Litterman guide was larger than the section around it."""

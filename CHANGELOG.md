@@ -13,6 +13,7 @@
   working: it is a ticker like any other outside the catalog.
 - **Formulas in the guides**: GitHub took their asterisks for italics and dropped the signs.
   The reference to Black and Litterman (1992) is its DOI: the old link had an expired certificate.
+- A new version of a guide shows in the README tab at once: it used to wait for the code to change.
 
 ## 2026-12-23 — A clearer page, and a Catalog five times faster
 
