@@ -1248,6 +1248,14 @@ def test_the_links_of_the_documents_lead_somewhere():
     assert not [p.name for p in root.glob("*.py") if f"`{p.name}`" not in listed]
 
 
+def test_no_formula_of_the_documents_turns_into_italics():
+    """GitHub read (1-alpha)*mean + alpha*CAPM as italics and dropped its signs."""
+    root = Path(APP).parent
+    for doc in [root / "README.md", root / "CHANGELOG.md", *sorted((root / "docs").glob("*.md"))]:
+        text = re.sub(r"```.*?```|`[^`]*`", "", doc.read_text(encoding="utf-8"), flags=re.S)
+        assert not re.search(r"[\w)\]]\*[\w(\[]", text), doc.name
+
+
 def test_the_documents_shown_in_the_app_fit_in_its_guide(app):
     """The link to COVARIANCE.md led nowhere inside the app, and the title of the
     Black-Litterman guide was larger than the section around it."""

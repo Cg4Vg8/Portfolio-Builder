@@ -1,21 +1,21 @@
 # Expected returns in Markowitz
 
-The existing optimizer takes an annual expected return vector and historical
-sample covariance matrix by default. Optional Ledoit–Wolf covariance and adjusted beta are documented in [COVARIANCE.md](COVARIANCE.md). Historical arithmetic mean (252 times daily mean)
-remains the default. CAPM and Hybrid Historical–CAPM are alternative inputs;
-they do not change the covariance estimator, return panel, constraints, solver,
-capital allocation or historical VaR/CVaR.
+The optimizer needs an expected annual return for each asset and a covariance
+matrix (see [COVARIANCE.md](COVARIANCE.md), also for the adjusted beta). The default
+expected return is the historical arithmetic mean, 252 times the daily mean. CAPM and
+Hybrid Historical–CAPM are alternative inputs: they do not change the covariance
+estimator, return panel, constraints, solver, capital allocation or historical VaR/CVaR.
 
 ## Model
 
 For an asset i and benchmark m, beta is the covariance of their excess returns divided by the variance of the benchmark excess returns.
-The CAPM total expected return is rf + beta * ERP_m, where ERP is the
+The CAPM total expected return is `rf + beta × ERP`, where ERP is the
 annual arithmetic expected excess return of the benchmark in the portfolio
-currency. The same annual arithmetic risk-free rate already used by the
-optimizer is used here. If the effective annual risk-free rate is 4.5%, its
-arithmetic scale is 252*((1.045)^(1/252)-1), about 4.4021%. Historical rates are matched by the date the provider makes them available.
+currency. The risk-free rate is the annual arithmetic one of the
+optimizer. If the effective annual risk-free rate is 4.5%, its
+arithmetic scale is `252 × (1.045^(1/252) − 1)`, about 4.4021%. Historical rates are matched by the date the provider makes them available.
 
-Hybrid = (1-alpha)*historical_mean + alpha*CAPM, with alpha between 0 and 1.
+`Hybrid = (1 − alpha) × historical mean + alpha × CAPM`, with alpha between 0 and 1.
 Example: rf=3%, ERP=6%, beta=1.2, historical mean=14%, alpha=0.5:
 CAPM=10.2%, hybrid=12.1%. Alpha endpoints recover the corresponding estimates.
 
@@ -68,7 +68,7 @@ CAPM=10.2%, hybrid=12.1%. Alpha endpoints recover the corresponding estimates.
   change this annualization. Negative premiums and negative betas are allowed.
 - All prices and FX histories are cache-first. Fetch benchmark histories is
   explicit for custom symbols. All five default benchmark ETFs ship in seed/ and
-  are updated by the existing workflow. Historical daily ERP requires an observed
+  are updated by the daily workflow. Historical daily ERP requires an observed
   density within 85% to 110% of 252 returns per year.
 - Changing estimator, benchmark, premium, frequency, window or weight
   invalidates the result. Benchmark/FX fingerprints invalidate stale results.
@@ -86,4 +86,4 @@ under Conditions of Risk*, Journal of Finance 19(3), 425–442; Lintner (1965),
 *The Valuation of Risk Assets and the Selection of Risky Investments in Stock
 Portfolios and Capital Budgets*, Review of Economics and Statistics 47(1),
 13–37. See also Benninga and Mofkadi, *Financial Modeling*, 5th ed., MIT Press,
-2021, ch. 3 (CAPM), ch. 11 (efficient portfolios), ch. 13 (betas and SML).
+2022, ch. 3 (CAPM), ch. 11 (efficient portfolios), ch. 13 (betas and SML).

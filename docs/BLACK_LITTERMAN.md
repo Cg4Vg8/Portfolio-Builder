@@ -43,4 +43,4 @@ where Q is expressed in excess-return units. With zero views, μ equals μ₀. T
 
 Saved portfolios record the price field used for every asset, the covariance estimator and its sample size. Opening a portfolio for recalculation uses the current market-cap workflow. The app flags older settings and views that need review.
 
-Reference: Fischer Black and Robert Litterman, [Global Portfolio Optimization](https://oldmoodle.novasbe.pt/pluginfile.php/664905/mod_folder/content/0/Articles/Black_Litterman_1992.pdf), Financial Analysts Journal, 1992.
+Reference: Fischer Black and Robert Litterman, [Global Portfolio Optimization](https://doi.org/10.2469/faj.v48.n5.28), Financial Analysts Journal 48(5), 28–43, 1992.

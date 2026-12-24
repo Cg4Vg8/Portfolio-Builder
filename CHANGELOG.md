@@ -11,6 +11,8 @@
 - **FTSE 100** after the December 2026 review, effective from 21 December: Airtel Mobile
   Commerce (AMC.L) in, IG Group (IGG.L) out. Watchlists and portfolios with IGG.L keep
   working: it is a ticker like any other outside the catalog.
+- **Formulas in the guides**: GitHub took their asterisks for italics and dropped the signs.
+  The reference to Black and Litterman (1992) is its DOI: the old link had an expired certificate.
 
 ## 2026-12-23 — A clearer page, and a Catalog five times faster
 

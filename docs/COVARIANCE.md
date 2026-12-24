@@ -1,6 +1,7 @@
 # Covariance estimators and adjusted beta
 
-Historical sample covariance and raw CAPM beta remain defaults. The covariance
+Markowitz starts from the historical sample covariance and the raw CAPM beta,
+Black–Litterman from the Ledoit–Wolf covariance. The covariance
 options (historical sample, Ledoit–Wolf, index model global or local) are
 available in Markowitz and Black–Litterman (Σ of the prior and of the
 posterior); adjusted beta only in Markowitz. Code: covariance.py. None changes the common
@@ -16,8 +17,8 @@ m = trace(S)/n and F = m I. The estimator is 252 [(1-d) S + d F].
 The estimated intensity d = clip(b/a, 0, 1), where
 b = sum_t ||y_t y_t' - S||_F^2 / T^2 and a = ||S-F||_F^2.
 If a is zero, use d=0 (the two matrices coincide). This uses the conventional
-MLE denominator T, not T-1 used by the existing historical estimator.
-The implementation uses row norms to compute b without a T*n*n tensor.
+MLE denominator T, not the T-1 of the historical sample estimator.
+The implementation uses row norms to compute b without a T × n × n tensor.
 The intensity is estimated, not a user-chosen parameter. A positive intensity
 and positive average variance imply positive definiteness; no artificial
 variance floor is applied. Shrinkage reduces estimation variance but introduces
