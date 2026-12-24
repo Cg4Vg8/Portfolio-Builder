@@ -182,7 +182,7 @@ def test_old_cache_file_is_flagged_then_redownloaded_from_2002(yahoo):
 
 
 def test_readme_tab_has_guide_and_backward_adjustment_formula(app):
-    assert "📖 README" in [t.label for t in app.tabs]
+    assert ":material/menu_book: README" in [t.label for t in app.tabs]
     open_tab(app, "README")
     text = " ".join(m.value for m in app.markdown)
     assert "Catalog" in text and "backward adjustment" in text
@@ -194,7 +194,7 @@ def test_readme_tab_has_guide_and_backward_adjustment_formula(app):
 
 def test_single_box_for_one_or_many_tickers(app):
     labels = [t.label for t in app.tabs]
-    assert labels[:2] == ["🔎 Catalog", "🗂️ Cache"]
+    assert labels[:2] == [":material/search: Catalog", ":material/database: Cache"]
     assert not any("Ticker CSV" in l for l in labels)
     assert len(app.radio) == 0 or all(r.key != "single_mode" for r in app.radio)
     assert not app.text_area(key="multi_text").value          # empty by default
@@ -318,8 +318,8 @@ def test_cache_download_includes_adj_close_by_default(app):
     load(app, "AAPL")
     open_tab(app, "Cache")
     labels = [b.label for b in app.button]
-    for prefix in ("⬇️ Download Close", "⬇️ Download Adj Close",
-                   "⬇️ Download OHLCV + Adj + Div"):
+    for prefix in (":material/download: Download Close", ":material/download: Download Adj Close",
+                   ":material/download: Download OHLCV + Adj + Div"):
         assert any(lab.startswith(prefix) for lab in labels), prefix
 
 
@@ -448,7 +448,7 @@ def test_readme_has_a_map_of_all_tabs(app):
 def test_cache_ticker_list_download_and_round_trip(app):
     load(app, "AAPL, MSFT, ENI.MI")
     open_tab(app, "Cache")
-    btn = next(b for b in app.get("download_button") if b.proto.label.startswith("⬇️ Ticker list"))
+    btn = next(b for b in app.get("download_button") if b.proto.label.startswith(":material/download: Ticker list"))
     assert "(3)" in btn.proto.label     # nothing else downloaded: other tabs did not run
     src = src_of("tab_cache")
     ns = {}

@@ -37,8 +37,10 @@ DATE_FMT, TIME_FMT = "%Y-%m-%d", "%Y-%m-%d %H:%M"
 # theme, measured) and still reads as secondary text. The chosen values of a
 # multiselect (e.g. the Index filter) sit on one scrolling line, the first ones
 # hidden behind a fade, and a long value ends in "…": they wrap onto more lines
-# instead, and a long value wraps inside its chip. The only CSS of the
-# app, with the hidden "200MB per file" hint under the file uploaders.
+# instead, and a long value wraps inside its chip. The page is wide, up to 1320 px, with
+# lines of text of at most 54rem (about 110 characters), a compact header and metric
+# values one size smaller. The only CSS of the app, with the hidden "200MB per file"
+# hint under the file uploaders.
 _WRAP = ", ".join(f'[data-testid="{t}"] [data-testid="stMarkdownContainer"]{p}'
                   for t in ("stMetricValue", "stMetricLabel", "stWidgetLabel")
                   for p in ("", " p")) + (', button [data-testid="stMarkdownContainer"], '
@@ -52,6 +54,16 @@ STYLE = (f"<style>{_WRAP}{{white-space:normal;overflow:visible;text-overflow:cli
          "overflow-wrap:break-word}"
          f'[data-testid="stMultiSelect"] div:has(> {_TAGS}){{height:auto;max-height:none}}'
          "[data-testid='stCaptionContainer']{opacity:.8}"
+         "[data-testid='stMainBlockContainer']{max-width:1320px;padding-top:2.25rem}"
+         "@media(min-width:640px){[data-testid='stMainBlockContainer']"
+         "{padding-left:2.5rem;padding-right:2.5rem}}"
+         ":is([data-testid='stMarkdownContainer'],[data-testid='stCaptionContainer'])"
+         ">:is(p,ul,ol){max-width:54rem}"
+         "[data-testid='stMarkdownContainer'] h1{font-size:1.9rem;padding:0}"
+         "[data-testid='stMarkdownContainer'] h2{font-size:1.6rem;padding:.4rem 0}"
+         "[data-testid='stMarkdownContainer'] h3{font-size:1.3rem;padding:.4rem 0}"
+         "[data-testid='stMarkdownContainer'] h4{font-size:1.1rem;padding:.3rem 0}"
+         "[data-testid='stMetricValue']{font-size:1.5rem}"
          "[data-testid='stFileUploaderDropzoneInstructions']{display:none}</style>")
 
 
@@ -82,13 +94,14 @@ def flow_row(gap: str = "small"):
     return st.container(horizontal=True, gap=gap, vertical_alignment="bottom")
 
 
-def metric_row(items, gap: str = "medium"):
+def metric_row(items, gap: str = "medium", width="stretch"):
     """Metrics side by side, wrapping when the width is short: a value is never
-    cut. items: (label, value) or (label, value, help)."""
+    cut. items: (label, value) or (label, value, help). `width` in pixels: the same
+    for all, so that several rows line up."""
     row = flow_row(gap)
     for it in items:
         label, value, hlp = (*it, None)[:3]
-        row.metric(label, value, help=hlp, width="stretch")
+        row.metric(label, value, help=hlp, width=width)
     return row
 
 
@@ -163,18 +176,18 @@ def render_download_summary(loaded: list, failed: list, extended: bool, key: str
     st.write("#### Import summary" if imported else "#### Download summary")
     c_ok, c_ko = st.columns(2)
     with c_ok:
-        st.success(f"✅ Imported: {len(loaded)}" if imported
-                   else f"✅ Downloaded / in cache: {len(loaded)}")
+        st.success(f"Imported: {len(loaded)}" if imported
+                   else f"Downloaded / in cache: {len(loaded)}")
         if loaded:
             st.write(", ".join(t for t, _, _ in loaded))
     with c_ko:
         if failed:
-            st.error(f"❌ Not imported: {len(failed)}" if imported
-                     else f"❌ Not downloaded: {len(failed)}")
+            st.error(f"Not imported: {len(failed)}" if imported
+                     else f"Not downloaded: {len(failed)}")
             for t, why in failed:
                 st.write(f"- **{t}** — {why}")
         else:
-            st.info("No failed tickers 🎉")
+            st.info("No failed tickers")
     show_euro_note([t for t, _, _ in loaded])
     if not loaded:
         return
@@ -216,14 +229,14 @@ def render_download_summary(loaded: list, failed: list, extended: bool, key: str
 
 
 LABELS = {
-    "cache": "📁 From cache (memory)",
-    "imported": "📥 Imported from CSV (not on Yahoo Finance)",
-    "updated": "🔄 Cache updated with new data",
-    "downloaded": "⬇️ Downloaded from scratch",
-    "redownloaded": "♻️ Re-downloaded in full: Yahoo re-adjusted the history "
+    "cache": "From cache (memory)",
+    "imported": "Imported from CSV (not on Yahoo Finance)",
+    "updated": "Cache updated with new data",
+    "downloaded": "Downloaded from scratch",
+    "redownloaded": "Re-downloaded in full: Yahoo re-adjusted the history "
                     "(split or dividend)",
-    "extended": "➕ Re-downloaded to add Adj Close & Dividends",
-    "adjustment_pending": "⚠️ Yahoo re-adjusted the history but the full re-download "
+    "extended": "Re-downloaded to add Adj Close & Dividends",
+    "adjustment_pending": "Yahoo re-adjusted the history but the full re-download "
                           "failed: the stored history is kept unchanged (retried at the "
                           "next update)",
 }
@@ -245,8 +258,7 @@ def autofit_columns(df: pd.DataFrame, config: dict | None = None, index: bool = 
         v = pd.Series(values)
         if len(v) > sample:
             v = pd.concat([v.iloc[:sample // 2], v.iloc[-(sample // 2):]])
-        v = v[v.notna()]
-        return int(v.astype(str).str.len().max()) if len(v) else 0
+        return max((len(str(x)) for x in v.dropna().tolist()), default=0)
 
     config = dict(config or {})
     cols = (["_index"] if index else []) + list(df.columns)
@@ -355,7 +367,7 @@ def info_editor(tickers: list, key: str):
     autosave = st.checkbox(
         "Save automatically", value=False, key=f"info_autosave_{key}",
         help="On: every change is checked against Yahoo Finance and saved as soon as you "
-             "leave the cell. Off: changes are saved only with 💾 Save changes.")
+             "leave the cell. Off: changes are saved only with *Save changes*.")
     edited = edit_df(
         src, width="stretch", key=f"info_editor_{key}_{revision}_{hash(tuple(tickers))}", hide_index=True,
         num_rows="fixed", disabled=["Ticker", "Index (official)", "Yahoo Finance says"],
@@ -374,7 +386,7 @@ def info_editor(tickers: list, key: str):
             "My index groups": st.column_config.MultiselectColumn(
                 "My index groups", options=list(group_ids),
                 help="Your own index memberships (private): shipped indices or your "
-                     "groups (🏷️ Manage my index groups). Used by the Index filter and "
+                     "groups (*Manage my index groups*). Used by the Index filter and "
                      "by the local CAPM benchmark."),
         })
     edit_cols = ["Name", "Type", "Currency", "Country", "Sector", "Industry"]
@@ -386,7 +398,7 @@ def info_editor(tickers: list, key: str):
         src[edit_cols].fillna("").astype(str)) or any(
         _groups(a) != _groups(b) for a, b in zip(edited["My index groups"],
                                                  src["My index groups"], strict=True))
-    clicked = False if autosave else st.button("💾 Save changes", key=f"btn_save_info_{key}")
+    clicked = False if autosave else st.button(":material/save: Save changes", key=f"btn_save_info_{key}")
     if clicked or (autosave and changed):
         saved, notes, errors = [], [], []
         for i, row in edited.iterrows():
@@ -443,7 +455,7 @@ def index_groups_manager(key: str):
         ss[f"grp_done_{key}"] = (gid, text)
         ss[f"info_rev_{key}"] = ss.get(f"info_rev_{key}", 0) + 1
         st.rerun()
-    with st.popover("🏷️ Manage my index groups"):
+    with st.popover(":material/label: Manage my index groups"):
         st.caption("Your own index groups (private). Assign instruments in the "
                    "**My index groups** column. A group's benchmark is used by the local "
                    "CAPM for its members; leave it empty to choose per asset.")
@@ -456,7 +468,7 @@ def index_groups_manager(key: str):
                 ss.pop(f"grp_{k}_{key}_", None)
         opts = ["", *mine]
         gid = st.selectbox("Group", opts, key=f"grp_sel_{key}",
-                           format_func=lambda g: "➕ New group" if not g else mine[g]["name"])
+                           format_func=lambda g: "+ New group" if not g else mine[g]["name"])
         cur = mine.get(gid, {}) if gid else {}
         c1, c2 = st.columns(2)
         name = c1.text_input("Name", value=cur.get("name", ""), key=f"grp_name_{key}_{gid}")
@@ -464,7 +476,7 @@ def index_groups_manager(key: str):
                               key=f"grp_bench_{key}_{gid}",
                               help="A public Yahoo ticker, e.g. an accumulating index ETF.")
         b1, b2 = st.columns(2)
-        if b1.button("💾 Save group", key=f"grp_save_{key}"):
+        if b1.button(":material/save: Save group", key=f"grp_save_{key}"):
             try:
                 new = index_groups.save_group(name, bench, gid or None)
             except ValueError as e:
@@ -472,7 +484,7 @@ def index_groups_manager(key: str):
             else:
                 done(new, f"Group '{index_groups.name_of(new)}' saved: assign instruments to it "
                           "in the My index groups column of the table.")
-        if gid and b2.button("🗑️ Delete group", key=f"grp_del_{key}"):
+        if gid and b2.button(":material/delete: Delete group", key=f"grp_del_{key}"):
             index_groups.delete_group(gid)
             done("", f"Group '{cur.get('name', gid)}' deleted.")
         if said:
@@ -572,7 +584,7 @@ def show_ticker(ticker: str, df: pd.DataFrame, source: str,
         )
         ign = cs.data_notes(ticker)["ignored_dividends"]
         if ign:
-            with st.expander(f"⚠️ {len(ign)} Yahoo dividends ignored — Adj Close recomputed"):
+            with st.expander(f":material/warning: {len(ign)} Yahoo dividends ignored — Adj Close recomputed"):
                 st.write("These dividends are worth half the share price or more, "
                          "so they are treated as data errors (they would make Adj "
                          "Close negative).")
@@ -594,7 +606,7 @@ def show_ticker(ticker: str, df: pd.DataFrame, source: str,
         "Volume": whole_col(),
         **{c: money_col() for c in cols if c not in ("Volume", "Dividends")}})
     st.download_button(
-        f"⬇️ Download {ticker}.csv" + (" (OHLCV + Adj Close + Dividends)" if show_ext
+        f":material/download: Download {ticker}.csv" + (" (OHLCV + Adj Close + Dividends)" if show_ext
                                        else " (OHLCV)"),
         data=df[cols].to_csv(date_format="%Y-%m-%d").encode("utf-8"),
         file_name=f"{ticker}.csv", mime="text/csv", key=f"dl_{key}_{ticker}",
@@ -658,8 +670,8 @@ def pick(df: pd.DataFrame, key: str, filters=PICK_FILTERS, initial=None,
     text = (st.text_input("Search ticker or name", key=key + "_text")
             if search_text is None else search_text)
     chosen = {}
-    # three filters a row (stacked on phones): wide enough for the chosen values
-    grid = [g for _ in range(0, len(cols), 3) for g in st.columns(3)]
+    # four filters a row (stacked on phones): wide enough for the chosen values
+    grid = [g for _ in range(0, len(cols), 4) for g in st.columns(4)]
     for c, place in zip(cols, grid):
         if c == "Index":                                 # market groups: union, fixed order
             chosen[c] = place.multiselect(catalog.GROUP_LABEL, catalog.group_options(df[c]),
@@ -707,13 +719,13 @@ def pick_table(view: pd.DataFrame, df: pd.DataFrame, key: str, height: int = 300
     return sorted(sel, key=lambda t: order.get(t, len(order)))
 
 
-NEW_WATCHLIST = "➕ New watchlist…"
+NEW_WATCHLIST = "+ New watchlist…"
 
 
 def add_to_watchlist(tickers: list, key: str, width="stretch"):
-    """⭐ Add to watchlist: an existing watchlist or a new one, in one popover."""
+    """Add to watchlist: an existing watchlist or a new one, in one popover."""
     import watchlists as wl
-    with st.popover(f"⭐ Add to watchlist ({len(tickers)})", disabled=not tickers,
+    with st.popover(f":material/star: Add to watchlist ({len(tickers)})", disabled=not tickers,
                     width=width):
         names = wl.names()
         target = st.selectbox("Watchlist", [NEW_WATCHLIST] + names, key=f"{key}_wl_target")

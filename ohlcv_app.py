@@ -22,15 +22,16 @@ _LOG = al.get("app")
 _IMPORT_S = time.perf_counter() - _RUN_T0
 
 ABOUT = """
-# 📘 Portfolio Optimizer
+# Portfolio Optimizer
 
 Build portfolios from market data: download prices from Yahoo Finance (or
 import CSV histories), keep them in a local cache and compute the Markowitz
 efficient frontier of the assets you choose. See the **README** tab for details
 and formulas.
 """
-TAB_LABELS = ["🔎 Catalog", "🗂️ Cache", "⭐ Watchlists", "📊 Markowitz optimization",
-              "📈 Black-Litterman optimization", "💼 Saved portfolios", "📖 README"]
+TAB_LABELS = [":material/search: Catalog", ":material/database: Cache", ":material/star: Watchlists",
+              ":material/show_chart: Markowitz", ":material/balance: Black-Litterman",
+              ":material/work: Saved portfolios", ":material/menu_book: README"]
 MARKOWITZ = TAB_LABELS[3]
 BLACK_LITTERMAN = TAB_LABELS[4]
 
@@ -88,7 +89,7 @@ def _housekeeping():
     return True
 
 
-st.set_page_config(page_title="Portfolio Optimizer", page_icon="📊",
+st.set_page_config(page_title="Portfolio Optimizer", page_icon="📊", layout="wide",
                    menu_items={"About": ABOUT})
 _T = {"imports_ms": _IMPORT_S * 1000}
 with al.Timer() as _t:
@@ -117,25 +118,18 @@ if "_ws_restore_settings" in st.session_state:          # a workspace backup was
 import ui
 
 ui.apply_styles()
-st.title("📊 Portfolio Optimizer")
-st.markdown(
-    "Efficient portfolios from real market data: **Markowitz** and **Black-Litterman** "
-    "frontiers, the maximum-Sharpe portfolio for your risk-free rate, whole-share "
-    "allocations and the risk you would actually run.\n\n"
-    ":blue-badge[:material/show_chart: Exact critical-line frontier] "
-    ":green-badge[:material/verified: KKT-certified optima] "
-    ":violet-badge[:material/blur_on: Ledoit-Wolf & index-model covariance] "
-    ":orange-badge[:material/currency_exchange: Multi-currency, FX-adjusted] "
-    ":red-badge[:material/shield: VaR / CVaR with out-of-sample check]"
-)
-st.caption("Prices from Yahoo Finance or your own CSV files, kept in a local cache and "
-           "refreshed only when a new trading day is available. Formulas and sources: "
-           "README tab.")
+st.title("Portfolio Optimizer")
+st.caption("Markowitz and Black-Litterman portfolios from real market data: Yahoo Finance prices or "
+           "your own CSV files.")
 
 _T["setup_ms"] = (time.perf_counter() - _RUN_T0) * 1000
 _goto = st.session_state.pop("_goto_tab", None)          # e.g. after "Load" in Saved portfolios
 if _goto in TAB_LABELS:
     st.session_state["main_tab"] = _goto
+_open = st.session_state.get("main_tab")
+if _open is not None and _open not in TAB_LABELS:        # a page opened before the labels changed
+    st.session_state["main_tab"] = next(
+        (t for t in TAB_LABELS if t.split(": ")[1] in _open), TAB_LABELS[0])
 tabs = st.tabs(TAB_LABELS, key="main_tab", on_change="rerun")
 
 # Only the open tab runs (tab.open is True for it, False for the others). The run

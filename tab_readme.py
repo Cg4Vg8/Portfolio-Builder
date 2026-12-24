@@ -11,7 +11,7 @@ GITHUB = "https://github.com/Cg4Vg8/Portfolio-Builder/blob/main/"
 APP_MAP = """\
 PORTFOLIO OPTIMIZER
 │
-├── 🔎 CATALOG
+├── CATALOG
 │   ├── Asset catalog (metadata only, nothing downloaded to browse it)
 │   │   ├── Search · filters (empty = all; OR within, AND
 │   │   │   between): index (S&P 100, DAX 40, FTSE MIB,
@@ -27,9 +27,9 @@ PORTFOLIO OPTIMIZER
 │   │   ├── Historical coverage: 1 · 3 · 5 · 10 (default) · 20 years
 │   │   │   · Full history
 │   │   │   · Custom date range (start and end)
-│   │   ├── ☐ Show charts and detailed information after download/import
+│   │   ├── Show charts and detailed information after download/import
 │   │   │   (off by default)
-│   │   └── Add to my cache · ⭐ Add to watchlist
+│   │   └── Add to my cache · Add to watchlist
 │   ├── Add custom ticker(s): typed and/or from a file (CSV or text) · Load
 │   │   ├── Off: progress bar, then downloaded · already available
 │   │   │   · failed · time
@@ -38,96 +38,97 @@ PORTFOLIO OPTIMIZER
 │   ├── Name, type, currency, sector (checked vs Yahoo)
 │   └── Not on Yahoo Finance? Import CSV histories (private to you)
 │
-├── 🗂️ CACHE (my cache: Core · Personal · Imported)
+├── CACHE (my cache: Core · Personal · Imported)
 │   ├── Metrics: assets · core / personal / imported · not up to date · auto-updated
 │   │   · storage (mine) · storage (on the server)
 │   ├── Search · Reset · Sort (several levels) · Show only · Filter by column
 │   ├── Table (tick rows · Select all filtered · Clear selection)
 │   │   · category, coverage, stored range, freshness, last update,
 │   │     auto update
-│   ├── ⬇️ Ticker list: CSV, one column (tickers shown)
-│   ├── ✏️ My labels: name, type, currency, country, sector and industry
+│   ├── Ticker list: CSV, one column (tickers shown)
+│   ├── My labels: name, type, currency, country, sector and industry
 │   ├── Actions on the selected rows
-│   │   ├── 🔄 Update selected · 📜 Download full history · 📏 Extend history
-│   │   ├── 🗑️ Remove from my cache · ⭐ Add to watchlist
+│   │   ├── Update selected · Download full history · Extend history
+│   │   ├── Remove from my cache · Add to watchlist
 │   │   ├── Enable / disable auto update
-│   │   ├── ⬇️ Download Close · Adj Close · OHLCV + Adj + Div (wide CSV or ZIP)
-│   │   ├── 🛠️ Fetch / repair Adj Close
-│   │   └── ⚙️ Update options
+│   │   ├── Download Close · Adj Close · OHLCV + Adj + Div (wide CSV or ZIP)
+│   │   ├── Fetch / repair Adj Close
+│   │   └── Update options
 │   ├── Market data updates: last run, outcome per asset
-│   ├── 💾 Workspace Backup & Restore (JSON configuration · ZIP with my data)
-│   └── 🧨 Clear my cache (core data protected)
+│   ├── Workspace Backup & Restore (JSON configuration · ZIP with my data)
+│   └── Clear my cache (core data protected)
 │
-├── ⭐ WATCHLISTS
-│   ├── A. Select a watchlist (or ➕ New watchlist…)
+├── WATCHLISTS
+│   ├── A. Select a watchlist (or + New watchlist…)
 │   ├── B. Assets: one table of the catalog
 │   │   (ticker · name · currency · cache)
-│   ├── C. 💾 Save · ✏️ Rename · 🗑️ Delete · ⬇️ Download missing data
-│   │   · 📊 Open in Markowitz or Black-Litterman
-│   └── ⇅ Import / export (JSON · CSV)
+│   ├── C. Save · Rename · Delete · Download missing data
+│   │   · Open in Markowitz or Black-Litterman
+│   └── Import / export (JSON · CSV)
 │
-├── 📊 MARKOWITZ OPTIMIZATION
+├── MARKOWITZ OPTIMIZATION
 │   ├── Data
 │   │   ├── Start date · end date · analysis currency
 │   │   ├── Investment Universe (empty by default)
 │   │   │   ├── Asset selection: Manual · Saved watchlist
 │   │   │   │   · Saved portfolio
-│   │   │   ├── Missing data: ⬇️ Download missing data
+│   │   │   ├── Missing data: Download missing data
 │   │   │   │   · Use the available ones only
 │   │   │   ├── Table of the cached assets (filters keep the selection)
 │   │   │   ├── Save as watchlist
 │   │   │   └── Available · selected · missing · eligible
 │   │   │       · excluded (with the reason)
 │   │   ├── Risk-free rate: cached series (default for the currency) or Custom
-│   │   └── ▶ Calculate frontier (disabled, with the reason, until it can run)
+│   │   └── Calculate frontier (disabled, with the reason, until it can run)
 │   ├── Data and method (collapsible)
 │   │   ├── Effective period · common returns · r_f
 │   │   ├── Estimated return, volatility, Sharpe per asset
 │   │   └── Annualised covariance matrix
 │   ├── Efficient frontier
-│   │   ├── Zoom: volatility range · return range
 │   │   ├── Risk–return chart: assets · efficient branch · r_f
 │   │   │   · capital market line · global minimum variance
 │   │   │   · max Sharpe (optimal) · selected portfolio
+│   │   └── Zoom: volatility range · return range
+│   ├── Selected portfolio (beside the chart)
+│   │   ├── Estimated annual return · volatility · Sharpe ratio
 │   │   ├── Target annual return: bar + typed value
 │   │   │   (on the CML, starts at max Sharpe)
 │   │   ├── Target annual volatility: bar + typed value (all four in step)
-│   │   └── ↺ Optimal portfolio (max Sharpe)
-│   ├── Selected portfolio
-│   │   ├── Estimated annual return · volatility · Sharpe ratio
+│   │   └── Optimal portfolio (max Sharpe)
+│   ├── Allocation
 │   │   ├── Capital (default 10,000) · whole / fractional shares
 │   │   ├── Table: asset | weight | amount | price | shares
 │   │   │   | actual amount | actual weight (assets held only, total)
-│   │   └── ⬇️ Download this table (CSV)
+│   │   └── Download this table (CSV)
 │   ├── Portfolio analytics (built when opened): risk split
 │   │   · correlations · track record
 │   ├── VaR and CVaR of the selected portfolio
 │   │   ├── Historical / parametric normal · confidence · horizon (days)
 │   │   └── In % and in the analysis currency · loss distribution
-│   └── Save portfolio (name · 💾 Save) → Saved portfolios
+│   └── Save portfolio (name · Save) → Saved portfolios
 │
-├── 📈 BLACK-LITTERMAN OPTIMIZATION
+├── BLACK-LITTERMAN OPTIMIZATION
 │   ├── Select assets, dates, currency and risk-free rate
-│   │   · missing data: ⬇️ Download missing data
+│   │   · missing data: Download missing data
 │   │   · Use the available ones only
 │   ├── Market capitalizations · Model settings (δ, τ, covariance)
-│   ├── ▶ Calculate market-implied returns
+│   ├── Calculate market-implied returns
 │   ├── Absolute and relative views → What your views change (strength of each)
 │   ├── Constraints · objective: the portfolio follows the views as you type
 │   ├── Returns and weights: market against yours (table and chart)
 │   └── Frontier, amounts and shares, analytics, VaR / CVaR, save
 │
-├── 💼 SAVED PORTFOLIOS
+├── SAVED PORTFOLIOS
 │   ├── For each saved portfolio (read only when its panel is opened)
 │   │   ├── Original saved results: return · volatility · Sharpe
 │   │   │   · period · table
-│   │   ├── ⬇️ Table (CSV) · ⬇️ Portfolio (JSON)
-│   │   ├── 🔁 Recalculate using current data (opens the Markowitz tab)
-│   │   └── 🗑️ Delete
-│   └── ⇅ Import / export: all portfolios (JSON)
+│   │   ├── Table (CSV) · Portfolio (JSON)
+│   │   ├── Recalculate using current data (opens the Markowitz tab)
+│   │   └── Delete
+│   └── Import / export: all portfolios (JSON)
 │       · import one or more JSON files
 │
-└── 📖 README
+└── README
     ├── 1. Map of the app (this tree)
     ├── 2. Catalog — how it works
     ├── 3. Adj Close — backward adjustment
@@ -149,41 +150,46 @@ def _doc(name: str) -> str:
 
 
 def render():
-    st.write("## 📖 README")
+    st.write("## README")
     st.info(
         """**Start here**
 1. **Catalog** — every asset shown starts selected: filter the table, or press *Clear selection* and tick
    the ones you want, then *Add to my cache*.
-2. **Markowitz optimization** — select them and press *Calculate frontier*: the best portfolio on past data.
-3. **Black-Litterman optimization** — start from the market instead, and write only what you disagree with.
+2. **Markowitz** — select them and press *Calculate frontier*: the best portfolio on past data.
+3. **Black-Litterman** — start from the market instead, and write only what you disagree with.
 4. **Save** the portfolio, and keep a copy of your work with **Cache → Workspace Backup & Restore**: on the
    published app a restart can delete private data."""
     )
+    st.markdown(":blue-badge[:material/show_chart: Exact critical-line frontier] "
+                ":green-badge[:material/verified: KKT-certified optima] "
+                ":violet-badge[:material/blur_on: Ledoit-Wolf & index-model covariance] "
+                ":orange-badge[:material/currency_exchange: Multi-currency, FX-adjusted] "
+                ":red-badge[:material/shield: VaR / CVaR with out-of-sample check]")
     st.markdown(
         """
 **Contents**
-1. [🗺️ Map of the app](#readme-map) — every tab and its sections, as a tree
-2. [🔎 Catalog — how it works](#readme-download) — downloading one or
+1. [Map of the app](#readme-map) — every tab and its sections, as a tree
+2. [Catalog — how it works](#readme-download) — downloading one or
    more tickers, what you see, columns, euro-area tickers, CSV import
-3. [🧮 Adj Close — backward adjustment](#readme-adj-close) — notation, construction,
+3. [Adj Close — backward adjustment](#readme-adj-close) — notation, construction,
    returns, data check
-4. [🗂️ Cache — how it works](#readme-cache) — storage, when data is downloaded again,
+4. [Cache — how it works](#readme-cache) — storage, when data is downloaded again,
    the Cache tab (filters, update, download, delete, editing name / type / currency /
    sector)
-5. [⭐ Watchlists — how it works](#readme-watchlists) — universes, storage,
+5. [Watchlists — how it works](#readme-watchlists) — universes, storage,
    what survives a restart
-6. [📊 Markowitz optimization — how it works](#readme-markowitz) — the seven
+6. [Markowitz optimization — how it works](#readme-markowitz) — the seven
    blocks, returns and currency, estimates, the long-only frontier, checks, caveats
-7. [📈 Black-Litterman — how it works](#readme-bl) — the steps, how much a view counts,
+7. [Black-Litterman — how it works](#readme-bl) — the steps, how much a view counts,
    market capitalizations, the model
 """
     )
-    st.subheader("🗺️ Map of the app", anchor="readme-map")
+    st.subheader("Map of the app", anchor="readme-map")
     st.caption("Every tab and its sections, top to bottom. Details in the sections below.")
     st.code(APP_MAP, language=None, wrap_lines=True)   # narrow screens: wrapped
     st.divider()
 
-    st.subheader("🔎 Catalog — how it works", anchor="readme-download")
+    st.subheader("Catalog — how it works", anchor="readme-download")
     st.markdown(
         """
 **The catalog.** The app knows 294 instruments (`catalog/assets.csv`: ticker,
@@ -277,14 +283,14 @@ matter**. Names are case-insensitive:
 - **A single price column**, whatever its name, is treated as Close.
 - **Adj Close / Dividends ticks** in the import table: pre-ticked when the header contains
   one of the names above. Ticked but missing → error; unticked → the column is ignored.
-- ⚠️ **Mixed headers**: if some columns have recognised names but Close does not
+- **Mixed headers**: if some columns have recognised names but Close does not
   (e.g. `Date,Close_EUR,Adj Close`), the order is **not** used as a fallback and the
   import fails with *"Could not find a 'Close' column"*: rename that column to `Close`.
 - An Excel workbook (`.xlsx`) is not a CSV: save the sheet as CSV first.
 """
     )
 
-    st.subheader("🧮 Adj Close — backward adjustment", anchor="readme-adj-close")
+    st.subheader("Adj Close — backward adjustment", anchor="readme-adj-close")
     st.markdown(
         "Notation: $P_t$ is the **closing price** (the *Close* column), $D_t$ the "
         "**dividend** paid to the holder of one share at $t$ (the *Dividends* "
@@ -329,7 +335,7 @@ matter**. Names are case-insensitive:
     )
 
     st.divider()
-    st.subheader("🗂️ Cache — how it works", anchor="readme-cache")
+    st.subheader("Cache — how it works", anchor="readme-cache")
     st.markdown(
         """
 **Storage**
@@ -398,55 +404,55 @@ matter**. Names are case-insensitive:
   (Not up to date, No Adj Close, Errors, Imported) and Excel-style column filters;
   **Reset** restores the defaults.
 - Tick rows (or *Select all filtered*), then:
-  - **🔄 Update selected** — missing sessions only; CSV imports are skipped. The
+  - **Update selected** — missing sessions only; CSV imports are skipped. The
     message says which ones were updated, which were up to date already, which
     have no price yet at the source and which failed, with the reason.
-  - **📜 Download full history** / **📏 Extend history** — download the history
+  - **Download full history** / **Extend history** — download the history
     again from an earlier start (never truncates).
-  - **🗑️ Remove from my cache** — the instrument leaves *your* cache; the public
+  - **Remove from my cache** — the instrument leaves *your* cache; the public
     history is deleted from the server only when no other user has it in theirs;
     your CSV imports are deleted for good, and the dialog names them. Core data cannot
     be removed.
-  - **⭐ Add to watchlist**, **Enable / Disable auto update**.
-  - **⬇️ Download Close / Adj Close / OHLCV + Adj + Div** — the file is built when
+  - **Add to watchlist**, **Enable / Disable auto update**.
+  - **Download Close / Adj Close / OHLCV + Adj + Div** — the file is built when
     you press the button: a wide CSV (Date + one column per ticker) or a ZIP with
     one CSV each (OHLCV + Adj + Div: always one CSV each). Adj Close is never
     replaced by Close: tickers without a stored Adj Close are left out and listed.
     A prepared file disappears when the selection, the format or the data change.
-  - **🛠️ Fetch / repair Adj Close** — downloads Adj Close & Dividends from Yahoo
+  - **Fetch / repair Adj Close** — downloads Adj Close & Dividends from Yahoo
     for the selected histories that lack them; CSV imports are never touched;
     exchange and risk-free rates have no adjusted series (not applicable).
-- **✏️ My labels: name, type, currency, country, sector and industry** (expander below the table, for the
-  rows shown by the filters; save with *💾 Save changes*, or tick *Save
+- **My labels: name, type, currency, country, sector and industry** (expander below the table, for the
+  rows shown by the filters; save with *Save changes*, or tick *Save
   automatically*, off by default): your values override Yahoo's and are kept when the
   ticker is updated and are private to you; clear a cell to go back to Yahoo's value. Use it e.g. to give
   `^892400-USD-STRD` a name, or to set the currency of an imported fund (needed for
   the currency conversion). Only labels: the ticker does not change, so the history
   keeps updating from Yahoo. **My index groups**: your own memberships (shipped
-  indices or your groups, created in *🏷️ Manage my index groups* with an optional
+  indices or your groups, created in *Manage my index groups* with an optional
   CAPM benchmark); shown as "(mine)" in the Index column and filter; official
   membership (*Index (official)*) cannot be removed. Private, in the backup.
 - Name, type, currency and sector are downloaded from Yahoo with the history
   (sector and industry for stocks); **Update** downloads them again. Labels are
   set after loading, never before: in the Catalog tab below the summary of a
   download or of a CSV import, and here at any time.
-- **🧨 Clear my cache** removes every personal and imported history from your
+- **Clear my cache** removes every personal and imported history from your
   cache (asks for confirmation); core data are kept.
 - A note names the euro-area histories that start on 2002-01-01 because of the euro.
 """
     )
 
     st.divider()
-    st.subheader("⭐ Watchlists — how it works", anchor="readme-watchlists")
+    st.subheader("Watchlists — how it works", anchor="readme-watchlists")
     st.markdown(
         """
 A **watchlist** is a named list of instruments (an id, a name, the tickers,
 created and modified dates): references only, never prices, so it may list
 instruments not downloaded yet. Select one (or create a new one), tick its
 assets in the catalog table (the *Cache* column says which ones you have),
-then **💾 Save**, **✏️ Rename**, **🗑️ Delete**, **⬇️ Download missing data**
-(only the missing ones, 10 years) or **📊 Open in Markowitz** (the missing
-ones are listed there, to download or leave out). *⭐ Add to watchlist* in the
+then **Save**, **Rename**, **Delete**, **Download missing data**
+(only the missing ones, 10 years) or **Open in Markowitz** (the missing
+ones are listed there, to download or leave out). *Add to watchlist* in the
 Catalog and Cache tabs adds the selected rows. A **saved portfolio** is
 different: the result of an optimisation (*Saved portfolios* tab).
 
@@ -462,7 +468,7 @@ folder for the browser session only (kept for an hour if the connection is lost)
 deleted 3 days after its last change.
 
 **Streamlit Community Cloud.** Its file system is not persistent: a restart or
-a redeploy empties `cache/` and `users/`. Keep your work with **💾 Workspace
+a redeploy empties `cache/` and `users/`. Keep your work with **Workspace
 Backup & Restore** (Cache tab): a JSON configuration (cache list, labels,
 preferences, watchlists, saved portfolios, Markowitz settings) or a ZIP that
 also holds your CSV imports; public prices are not included. Restoring shows
@@ -483,7 +489,7 @@ For a single-user local install set `OHLCV_USER_SPACE` (e.g. `local`) so your
 data stay in one folder across sessions. No paid storage is used.
 """
     )
-    st.subheader("📊 Markowitz optimization — how it works", anchor="readme-markowitz")
+    st.subheader("Markowitz optimization — how it works", anchor="readme-markowitz")
     st.markdown("""**Expected returns estimation.** Historical arithmetic mean remains the default.
 CAPM and Hybrid Historical–CAPM change only the expected-return vector. Covariance estimation is independently selectable, in Markowitz and Black–Litterman (historical sample, Ledoit–Wolf shrinkage, or the index model with a global or local indices), and so is the return frequency of Σ (daily ×252 or weekly ×52; Automatic = weekly when the assets close at different times).
 Global benchmark (default ACWI, the iShares MSCI ACWI ETF in USD) or local benchmarks, each an ETF on the home market of its index in local currency (OEF for the S&P 100 in USD, EXS1.DE for the DAX and MIBA.MI for the FTSE MIB in EUR, CUKX.L for the FTSE 100 in GBp), may be selected and customised. In Local mode each asset takes, in order: its manual override; itself if it is a configured benchmark (e.g. MIBA.MI: beta = 1); the benchmark of its index groups (shipped or yours; different benchmarks need a choice); otherwise a benchmark must be entered. A table shows each asset's benchmark and how it was assigned. CAPM betas use adjusted prices converted to the analysis currency before matching price endpoints; the beta period and frequency are independently configurable. Betas are slopes of excess returns over the risk-free rate of each period. A manual annual arithmetic market premium is an assumption; historical premiums are estimated per benchmark from its own daily sample as mean(R_m − r_f) ×252, with r_f the rate of the same dates (the chosen rate series), not today's rate; the CAPM line starts at today's r_f. Local premiums are in the same analysis currency and represent a multi-market heuristic. The hybrid combines the historical and CAPM estimates. No benchmark download is automatic; explicit fetch only. Model estimates are not guaranteed forecasts.""")
@@ -537,18 +543,18 @@ for a higher estimated return?
    y = estimated annual return, both in %): the single assets (name on hover),
    the efficient branch, $r_f$ and the **capital market line**, the global
    minimum-variance portfolio, the **optimal (maximum Sharpe ratio)** portfolio
-   and the selected one. Two bars move the selected portfolio **along the
+   and the selected one. Beside the chart, two bars move the selected portfolio **along the
    capital market line** — **target annual return** and **target annual
    volatility** — and next to each a box takes an exact value (4 decimals); the
    four stay in step, and the point for a typed value is exact. They start at the
-   optimal portfolio (↺ goes back to it);
+   optimal portfolio (*Optimal portfolio (max Sharpe)* goes back to it);
    to its left part of the capital is lent at $r_f$, to its right it is borrowed
    at $r_f$. An asset with an estimated
    volatility below 1% (e.g. a money-market ETF) is flagged: it behaves almost
    like a risk-free asset, so the low end of the frontier looks like a straight
    line from it rather than a curve.
-4. **Selected portfolio** — estimated annual return, volatility and Sharpe
-   ratio; table of the assets held (zero weights are not listed) and of the
+4. **Selected portfolio** — beside the chart: estimated annual return, volatility and Sharpe
+   ratio; under it, the **allocation**: table of the assets held (zero weights are not listed) and of the
    part at $r_f$, largest first, with the total: weight, amount for the capital
    (default 10,000 in the analysis currency), end-date price, shares (whole by
    default) and the actual amounts and weights they give; download it as CSV.
@@ -831,7 +837,7 @@ borrow cost — 10: 0.03 / 0.01 s, 50: 0.32 / 0.04 s, 100: 2.0 / 0.2 s,
     )
 
     st.divider()
-    st.subheader("📈 Black-Litterman — how it works", anchor="readme-bl")
+    st.subheader("Black-Litterman — how it works", anchor="readme-bl")
     st.markdown(_doc("BLACK_LITTERMAN.md"))
     st.latex(r"\Pi=\delta\Sigma w_{mkt},\quad \mu_0=\Pi+r_f\mathbf{1}")
     st.latex(r"\mu_{BL}=\mu_0+CP^T(PCP^T+\Omega)^{-1}(Q-P\Pi)")

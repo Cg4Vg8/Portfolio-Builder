@@ -1,7 +1,7 @@
 """
 Charts of the portfolio optimizer (Altair): the VaR histogram, the analytics and
-the white background with visible axes shared by every chart, independent of the
-Streamlit theme.
+the background with visible axes shared by every chart. They are drawn for the light
+theme; on the dark one the same drawing changes its colours (dark_spec).
 
 A chart whose values follow the selected portfolio is made of two functions:
 *_chart draws it on tables it only knows by name (alt.NamedData) and *_data gives
@@ -17,6 +17,19 @@ import pandas as pd
 import streamlit as st
 
 AXIS_COLOR = "#222222"
+# colour on the light theme -> on the dark one, where "white" is the page
+DARK = {"white": "#171614", AXIS_COLOR: "#d9d9d6", "#e9e9e9": "#383836", "#1f5fbf": "#5b8def",
+        "#264653": "#8fb8c9", "#2a9d8f": "#3dbdac", "#d1495b": "#ee7485", "#7b2cbf": "#bd93f5",
+        "#d62728": "#f2605f"}
+
+
+def dark_spec(part):
+    """A Vega-Lite spec (or a part of it) in the colours of the dark theme."""
+    if isinstance(part, dict):
+        return {k: v if k == "datasets" else dark_spec(v) for k, v in part.items()}
+    if isinstance(part, list):
+        return [dark_spec(v) for v in part]
+    return DARK.get(part, part) if isinstance(part, str) else part
 
 
 def var_chart(label: str, height: int = 320):
@@ -67,10 +80,11 @@ def show_remembered(key: str, inputs: tuple, build, data: dict | None = None):
     few hundred milliseconds for the frontier chart. `inputs` must identify
     everything the chart shows, except `data`: the tables {name: DataFrame} it
     takes by name, sent as they are now."""
-    slot = f"_chart_spec_{key}"
+    slot, dark = f"_chart_spec_{key}", st.context.theme.type == "dark"
     kept = st.session_state.get(slot)
-    if kept is None or kept[0] != inputs:
-        kept = (inputs, build().to_dict())
+    if kept is None or kept[0] != (inputs, dark):
+        spec = build().to_dict()
+        kept = ((inputs, dark), dark_spec(spec) if dark else spec)
         st.session_state[slot] = kept
     spec = kept[1]
     if data:
@@ -152,8 +166,8 @@ def correlation_heatmap(corr: pd.DataFrame, names: dict):
     if n <= 14:
         layers.append(base.mark_text(fontSize=11 if n <= 9 else 9).encode(
             text=alt.Text("rho:Q", format=".2f"),
-            color=alt.condition("abs(datum.rho) > 0.6", alt.value("white"),
-                                alt.value(AXIS_COLOR))))
+            color=alt.condition("abs(datum.rho) > 0.6", alt.value("#ffffff"),   # on the colour
+                                alt.value("#1f1f1f"))))                         # of the cell
     # the names of the columns and the margins take about 95 px: 13 or more for a row
     side = max(220, min(36 * n, 640), 95 + 13 * n)
     return _white(alt.layer(*layers).properties(height=side))

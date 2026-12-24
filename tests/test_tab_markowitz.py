@@ -482,7 +482,7 @@ def test_selected_table_amounts_shares_csv_and_save(app, private_space):
     open_tab(app, "Saved")
     app.button(key=f"btn_load_{saved_portfolios.find('cml point')}").click().run()
     assert not app.exception
-    assert app.session_state["main_tab"] == "📊 Markowitz optimization"   # tab switched
+    assert app.session_state["main_tab"] == ":material/show_chart: Markowitz"   # tab switched
     assert sorted(app.session_state["mk_assets"]) == sorted(saved["settings"]["mk_assets"])
     assert "mk_frontier" in app.session_state                             # recalculated
     assert selected(app).alpha == pytest.approx(saved["alpha"], abs=1e-12)  # same point

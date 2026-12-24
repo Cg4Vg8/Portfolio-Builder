@@ -83,13 +83,13 @@ def _show(stem: str, markowitz_label: str, bl_label=None):
                "computes the frontier again on the current data — the numbers can differ "
                "if prices were updated or corrected (exact reproduction is not guaranteed).")
     c = flow_row()
-    c.download_button("⬇️ Table (CSV)", data=table.to_csv(index=False).encode("utf-8"),
+    c.download_button(":material/download: Table (CSV)", data=table.to_csv(index=False).encode("utf-8"),
                          file_name=f"{fname}.csv", mime="text/csv", key=f"dl_{stem}",
                          width="content")
-    c.download_button("⬇️ Portfolio (JSON)", data=saved_portfolios.export_json([stem]),
+    c.download_button(":material/download: Portfolio (JSON)", data=saved_portfolios.export_json([stem]),
                          file_name=f"{fname}.json", mime="application/json",
                          key=f"dl_json_{stem}", width="content")
-    if c.button("Open in Black-Litterman" if is_bl else "🔁 Recalculate using current data", key=f"btn_load_{stem}",
+    if c.button("Open in Black-Litterman" if is_bl else ":material/refresh: Recalculate using current data", key=f"btn_load_{stem}",
                    disabled=not data.get("settings"), width="content",
                    help="Opens the market-cap model with the saved universe and compatible settings." if is_bl else
                         "Opens the Markowitz tab with the saved assets, period, currency, "
@@ -106,7 +106,7 @@ def _show(stem: str, markowitz_label: str, bl_label=None):
                        if data.get("kind") == "frontier" else {})}
         st.session_state["_goto_tab"] = markowitz_label
         st.rerun()
-    with c.popover("🗑️ Delete", width="content"):
+    with c.popover(":material/delete: Delete", width="content"):
         st.write(f"Delete '{title}'?")
         if st.button("Delete", key=f"btn_del_{stem}", type="primary"):
             saved_portfolios.delete_allocation(stem)
@@ -117,7 +117,7 @@ def _import_export(stems: list):
     ss = st.session_state
     # with a key the section stays as it is (open, with its messages) when the
     # list above it changes
-    with st.expander("⇅ Import / export portfolios (JSON)", key="pf_io_open",
+    with st.expander(":material/import_export: Import / export portfolios (JSON)", key="pf_io_open",
                      on_change="rerun"):
         # the prepared file goes as soon as a portfolio is saved, imported or deleted
         now = tuple((x, saved_portfolios.summary(x).get("saved_at")) for x in stems)
@@ -126,7 +126,7 @@ def _import_export(stems: list):
         if ss.get("_pf_all") and ss["_pf_all"][0] != now:
             ss.pop("_pf_all")
         if ss.get("_pf_all"):
-            st.download_button(f"⬇️ All portfolios (JSON, {len(stems)})", ss["_pf_all"][1],
+            st.download_button(f":material/download: All portfolios (JSON, {len(stems)})", ss["_pf_all"][1],
                                "portfolios.json", "application/json", key="dl_pf_all")
         ups = st.file_uploader("Import portfolios (JSON files exported here)", type=["json"],
                                accept_multiple_files=True,
@@ -152,7 +152,7 @@ def _import_export(stems: list):
 
 
 def render(markowitz_label: str, bl_label=None):
-    st.write("### Saved portfolios")
+    st.write("## Saved portfolios")
     stems = saved_portfolios.list_allocations()
     if not stems:
         st.info("No saved portfolio: save one at the end of an optimization tab, "
@@ -164,7 +164,7 @@ def render(markowitz_label: str, bl_label=None):
     for stem in stems:
         s = saved_portfolios.summary(stem)
         # the date first: a long name wraps after it, never inside it
-        exp = st.expander(f"💼 {fmt_time(s.get('saved_at'))} · {s['name']} — "
+        exp = st.expander(f":material/work: {fmt_time(s.get('saved_at'))} · {s['name']} — "
                           f"{s.get('objective') or '-'}", key=f"pf_open_{stem}",
                           on_change="rerun")
         if exp.open:                       # the file is read only when opened

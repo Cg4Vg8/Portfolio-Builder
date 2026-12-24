@@ -5,7 +5,7 @@ Question: given these titles, which portfolio has the lowest risk, how much
 more risk must be accepted for a higher estimated return, and - with the
 risk-free rate - which portfolio is optimal (maximum Sharpe ratio)?
 
-One page, four blocks: Data · Efficient frontier · Selected portfolio ·
+One page, four blocks: Data · Efficient frontier and selected portfolio · Allocation ·
 Data and method (collapsible). Returns and calculations live in frontier.py
 (no Streamlit); this module only reads the inputs, calls it once per
 "Calculate frontier" and shows the stored result. Moving the target only
@@ -284,7 +284,7 @@ def missing_block(prefix: str, titles: list) -> list:
                f"{'are' if len(t) != 1 else 'is'} not in your cache: {', '.join(t)}."
                + (f" Not downloaded: {failed}." if failed else ""))
     c1, c2, _ = st.columns([1.3, 1.3, 1.4])
-    if c1.button(f"⬇️ Download missing data ({len(t)})", key=f"btn_{prefix}_missing",
+    if c1.button(f":material/download: Download missing data ({len(t)})", key=f"btn_{prefix}_missing",
                  type="primary", width="stretch"):
         import market_update as mu
         bar = st.progress(0.0, text="Downloading...")
@@ -627,12 +627,18 @@ def _local_benchmarks(selected, local):
     return r, overrides, local
 
 
+@cs.cached_table
+def _rf_choices(base: str, end) -> list:
+    """frontier.rf_choices, remembered until the stored data change."""
+    return fr.rf_choices(base, end)
+
+
 def _rf_block(base: str, end, prefix="mk"):
     """Risk-free rate: a series available locally (default: the one of the base
     currency, re-selected when the currency changes) or a custom rate. Nothing
     is downloaded here. Returns (RiskFree or None, text, selection, custom %)."""
     ss = st.session_state
-    choices = {c["key"]: c for c in fr.rf_choices(base, end)}
+    choices = {c["key"]: c for c in _rf_choices(base, end)}
     default = next((k for k, c in choices.items() if c["default"]), None)
     options = list(choices) + [fr.CUSTOM_RF]
     if ss.get(f"{prefix}_rf_base") != base or ss.get(f"{prefix}_rf_sel") not in options + [None]:
@@ -947,7 +953,7 @@ def frontier_chart(front: fr.Frontier, names: dict, x_dom=None, y_dom=None):
           else alt.Scale(zero=True, nice=True))
     ys = alt.Scale(domain=list(y_dom), nice=False) if y_dom else alt.Scale(zero=False, nice=True)
     x = alt.X("Volatility:Q", title="Estimated annual volatility",
-              axis=alt.Axis(format=".0%"), scale=xs)
+              axis=alt.Axis(format=".0%", tickCount=10), scale=xs)
     y = alt.Y("Return:Q", title="Estimated annual return", axis=alt.Axis(format=".0%"),
               scale=ys)
     pct = {"format": ".2%"}
@@ -1268,7 +1274,8 @@ def _results():
     sp = _space(front)
     on_cml = sp["cml"]
     st.subheader("Efficient frontier")
-    chart_area = st.container()
+    chart_area, side = st.columns([2, 1], gap="large")
+    summary = side.container()                           # filled once the targets are known
     sel = st.session_state.get("mk_sel")
     pick = st.session_state.pop("_mk_pick", None)      # a loaded portfolio: its point again
     if sel is None or sel["tag"] != front.tag or pick:
@@ -1289,38 +1296,40 @@ def _results():
         (r0, r1), (v0, v1) = sp["ret"], sp["vol"]
         fl = lambda v: np.floor(v * 1e4) / 100
         ce = lambda v: np.ceil(v * 1e4) / 100
-        b1, b2 = st.columns([4, 1.3], vertical_alignment="bottom")
-        b1.slider("Target annual return (estimated, %)", float(fl(r0)), float(ce(r1)),
+        b1, b2 = side.columns([2, 1], vertical_alignment="bottom")
+        b1.slider("Target annual return (%)", float(fl(r0)), float(ce(r1)),
                   step=0.01, key="mk_ret_bar", on_change=_on_target, args=("mk_ret_bar",),
                   help=f"Choose a target expected return {where}. Volatility updates with the selected portfolio.")
         b2.number_input("Type it (%)", min_value=r0 * 100, max_value=r1 * 100, step=0.01,
                         format="%.4f", key="mk_ret_num", on_change=_on_target,
                         args=("mk_ret_num",), help="Target expected annual return, in percent.")
-        b3, b4 = st.columns([4, 1.3], vertical_alignment="bottom")
-        b3.slider("Target annual volatility (estimated, %)", float(fl(v0)), float(ce(v1)),
+        b3, b4 = side.columns([2, 1], vertical_alignment="bottom")
+        b3.slider("Target annual volatility (%)", float(fl(v0)), float(ce(v1)),
                   step=0.01, key="mk_vol_bar", on_change=_on_target, args=("mk_vol_bar",),
                   help=f"The same portfolios chosen by their estimated volatility ({where}). "
                        "Moves the return too.")
         b4.number_input("Type it (%) ", min_value=v0 * 100, max_value=v1 * 100, step=0.01,
                         format="%.4f", key="mk_vol_num", on_change=_on_target,
                         args=("mk_vol_num",), help="Target annual volatility, in percent.")
-        st.button("↺ Optimal portfolio (max Sharpe)" if front.tangency is not None
-                  else "↺ Global minimum variance", key="btn_to_optimal", on_click=_to_optimal)
+        side.button(":material/restart_alt: Optimal portfolio (max Sharpe)" if front.tangency is not None
+                  else ":material/restart_alt: Global minimum variance", key="btn_to_optimal", on_click=_to_optimal)
     else:
-        st.info(front.single_note)
+        side.info(front.single_note)
     kind = _kind(front, sp, p)
     with chart_area:
         (x0, x1), (y0, y1) = chart_extent(front, names)
-        z1, z2 = st.columns(2)             # a new result (tag): zoom back to the full chart
-        zx = z1.slider("Zoom: estimated annual volatility (%)", 0.0, round(x1 * 100, 1),
-                       (0.0, round(x1 * 100, 1)), step=0.1, key=f"mk_zoom_x_{front.tag}",
-                       help="Range of the x axis; drag both ends to zoom in. Volatility "
-                            "never goes below 0.")
-        zy = z2.slider("Zoom: estimated annual return (%)", round(y0 * 100, 1),
-                       round(y1 * 100, 1), (round(y0 * 100, 1), round(y1 * 100, 1)),
-                       step=0.1, key=f"mk_zoom_y_{front.tag}", help="Range of the y axis.")
-        show_frontier("mk_frontier", front, names, p, x_dom=(zx[0] / 100, zx[1] / 100),
-                      y_dom=(zy[0] / 100, zy[1] / 100))
+        plot = st.container()
+        with st.popover(":material/zoom_in: Zoom"):      # a new result (tag): the full chart again
+            zx = st.slider("Zoom: estimated annual volatility (%)", 0.0, round(x1 * 100, 1),
+                           (0.0, round(x1 * 100, 1)), step=0.1, key=f"mk_zoom_x_{front.tag}",
+                           help="Range of the x axis; drag both ends to zoom in. Volatility "
+                                "never goes below 0.")
+            zy = st.slider("Zoom: estimated annual return (%)", round(y0 * 100, 1),
+                           round(y1 * 100, 1), (round(y0 * 100, 1), round(y1 * 100, 1)),
+                           step=0.1, key=f"mk_zoom_y_{front.tag}", help="Range of the y axis.")
+        with plot:
+            show_frontier("mk_frontier", front, names, p, x_dom=(zx[0] / 100, zx[1] / 100),
+                          y_dom=(zy[0] / 100, zy[1] / 100))
         flat = fr.near_riskless(front.mu, front.sigma)
         if flat:
             st.info("Almost riskless asset(s): " + ", ".join(
@@ -1365,7 +1374,6 @@ def _results():
                 "Expected return (own model)":pct_col(), "Volatility":pct_col()})
     elif res.get("capm_comparison_error"):
         st.warning("Historical comparison unavailable: " + res["capm_comparison_error"])
-    st.subheader("Selected portfolio")
     if on_cml:
         a = p.alpha
         if kind == "rf":
@@ -1385,15 +1393,18 @@ def _results():
         what = {"ms": "Optimal portfolio: the maximum Sharpe ratio.",
                 "gmv": "Global minimum-variance portfolio."}.get(
             kind, f"Minimum-variance portfolio with an estimated annual return of {p.ret:.4%}.")
-    st.caption(what)
     sr = p.sharpe(rf) if rf is not None else float("nan")
-    metric_row([("Estimated annual return", f"{p.ret:.2%}"),
-                ("Estimated annual volatility", f"{p.vol:.2%}",
-                 f"Estimated annual variance σ² = {p.vol ** 2:.6f}."),
-                ("Sharpe ratio", f"{sr:.2f}" if np.isfinite(sr) else "—",
-                 f"(μp − r_f) / σp with r_f = {rf:.2%} p.a." if rf is not None else None)])
+    with summary:
+        st.write("#### Selected portfolio")
+        st.caption(what)
+        metric_row([("Estimated annual return", f"{p.ret:.2%}"),
+                    ("Estimated annual volatility", f"{p.vol:.2%}",
+                     f"Estimated annual variance σ² = {p.vol ** 2:.6f}."),
+                    ("Sharpe ratio", f"{sr:.2f}" if np.isfinite(sr) else "—",
+                     f"(μp − r_f) / σp with r_f = {rf:.2%} p.a." if rf is not None else None)])
     base = res["panel"].base
-    a1, a2 = st.columns([1, 1])
+    st.subheader("Allocation")
+    a1, a2, _ = st.columns([1, 1, 2], vertical_alignment="bottom")
     capital = a1.number_input(f"Capital ({base})", min_value=1.0, value=10_000.0,
                               step=1_000.0, key="mk_capital",
                               help="Amount to invest, in the analysis currency.")
@@ -1404,7 +1415,7 @@ def _results():
     tab, alloc, alloc_note = weights_table(p, names, capital, res.get("prices"), whole, base)
     show_df(tab, hide_index=True, width="stretch",
                 column_config=table_config(tab, whole))
-    st.download_button("⬇️ Download this table (CSV)", tab.to_csv(index=False).encode("utf-8"),
+    st.download_button(":material/download: Download this table (CSV)", tab.to_csv(index=False).encode("utf-8"),
                        file_name="selected_portfolio.csv", mime="text/csv",
                        key="mk_dl_selected")
     notes = ["Assets with zero weight are not listed. Weights rounded to 0.01% for display "
@@ -1444,7 +1455,7 @@ def _results():
     st.subheader("Save portfolio")
     s1, s2 = st.columns([3, 1], vertical_alignment="bottom")
     name = s1.text_input("Portfolio name", key="mk_save_name", placeholder="e.g. max_sharpe_5y")
-    if s2.button("💾 Save portfolio", key="btn_save_portfolio", width="stretch"):
+    if s2.button(":material/save: Save portfolio", key="btn_save_portfolio", width="stretch"):
         import saved_portfolios
         if not name.strip():
             st.warning("Enter a name first.")
@@ -1570,7 +1581,7 @@ def analytics_block(res: dict, p, names: dict, prefix="mk"):
     """Analytics of the selected portfolio, built only when opened: how its
     volatility splits among the titles, the correlations of the covariance the
     optimiser used, and its growth and drawdown over the sample next to 1/n."""
-    exp = st.expander("📐 Portfolio analytics — risk split, correlations, track record",
+    exp = st.expander(":material/analytics: Portfolio analytics — risk split, correlations, track record",
                       key=f"{prefix}_analytics_open", on_change="rerun")
     if not exp.open:
         return
@@ -1682,14 +1693,17 @@ def _var_block(res: dict, p, capital: float, prefix="mk", oos=None):
     lbl = "1-day" if h == 1 else f"{h}-day"
     st.caption("**In-sample**: the weights were chosen on these same returns, so these "
                "figures tend to understate the risk the portfolio will run on new data.")
-    metric_row([(f"VaR ({conf}, {lbl})", f"{v.var:.2%}"),
-                (f"CVaR ({conf}, {lbl})", f"{v.cvar:.2%}")])
-    metric_row([(f"VaR amount ({base})", f"{v.var * capital:,.2f}"),
-                (f"CVaR amount ({base})", f"{v.cvar * capital:,.2f}")])
-    for n in v.notes:
-        st.warning(n)
-    show_remembered(f"{prefix}_var", (lbl,), lambda: var_chart(lbl),
-                    var_data(v.returns, v.threshold))
+    figures, plot = st.columns([1, 2], gap="large", vertical_alignment="center")
+    with figures:
+        metric_row([(f"VaR ({conf}, {lbl})", f"{v.var:.2%}"),
+                    (f"CVaR ({conf}, {lbl})", f"{v.cvar:.2%}")])
+        metric_row([(f"VaR amount ({base})", f"{v.var * capital:,.2f}"),
+                    (f"CVaR amount ({base})", f"{v.cvar * capital:,.2f}")])
+        for n in v.notes:
+            st.warning(n)
+    with plot:
+        show_remembered(f"{prefix}_var", (lbl,), lambda: var_chart(lbl),
+                        var_data(v.returns, v.threshold))
     st.caption(f"{method} on {v.n_obs} {lbl} returns"
                + (f" (≈{v.n_independent} non-overlapping)" if h > 1 and hm == "overlapping"
                   else "")
@@ -1812,7 +1826,7 @@ def cached_titles() -> list:
 
 
 def render():
-    st.write(f"### 📊 {TAB_TITLE}")
+    st.write(f"## {TAB_TITLE}")
     st.caption("Compare portfolios by expected return and volatility. Find the portfolio with the lowest "
                "volatility or the highest Sharpe ratio at your chosen risk-free rate. "
                "See the formulas in *Data and method* below "

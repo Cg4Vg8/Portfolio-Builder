@@ -133,16 +133,29 @@ def with_status(df: pd.DataFrame | None = None, start=None, end=None, also=()) -
 WHOLE_HISTORY = ("Not downloaded", "Partially available", "More history needed")
 
 
-def needs_download(ticker: str, status: str) -> bool:
+@cs.cached_table
+def _shared_behind() -> list:
+    """Histories of the shared storage without the last session."""
+    return [t for t in cs.shared_tickers()
+            if cs.freshness(t, cs._read_meta_ro(t)) != "Up to date"]
+
+
+def to_download(tickers, state: dict) -> list:
+    """The tickers that need a network request (needs_download); `state`: ticker -> its
+    Cache column."""
+    behind = set(_shared_behind())
+    return [t for t in tickers if needs_download(t, state[t], behind)]
+
+
+def needs_download(ticker: str, status: str, shared_behind=None) -> bool:
     """A network request is needed to add the instrument to my cache (or bring
     it up to date): not on the server, shorter than requested (WHOLE_HISTORY:
     the whole requested range is downloaded), or without the last session
     (latest sessions only)."""
     if status in (*WHOLE_HISTORY, *cs.NOT_CURRENT):
         return True
-    if status == "Available (shared)":
-        return cs.freshness(ticker, cs._read_meta_ro(ticker)) != "Up to date"
-    return False
+    return status == "Available (shared)" and ticker in (
+        _shared_behind() if shared_behind is None else shared_behind)
 
 
 GROUP_LABEL = "Index"                 # the market-group filter, as its column

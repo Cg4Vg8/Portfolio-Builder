@@ -593,7 +593,7 @@ def render():
         ss["_bk_file"] = ("workspace.zip", export_zip(ss), "application/zip")
     f = ss.get("_bk_file")
     if f:                                           # built on request, not on every rerun
-        st.download_button(f"⬇️ Download {f[0]} ({len(f[1]) / 1024:.0f} KB)", f[1], f[0], f[2],
+        st.download_button(f":material/download: Download {f[0]} ({len(f[1]) / 1024:.0f} KB)", f[1], f[0], f[2],
                            key="dl_bk_file")
     up = st.file_uploader("Restore a workspace backup (.json or .zip)", type=["json", "zip"],
                           key="imp_ws")
@@ -627,13 +627,13 @@ def render():
             st.warning(f"To download ({len(rep['missing'])}): " + ", ".join(rep["missing"])
                        + (". Not downloaded: " + failed_text(rep["failed"]) + "."
                           if rep.get("failed") else ""))
-            if st.button(f"⬇️ Download missing data ({len(rep['missing'])})",
+            if st.button(f":material/download: Download missing data ({len(rep['missing'])})",
                          key="btn_bk_missing"):
                 bar = st.progress(0.0, text="Downloading...")
                 stt = mu.update(rep["missing"], start=cs.history_start(cs.DEFAULT_PERIOD),
                                 progress=lambda q, t: bar.progress(q, text=f"Downloading {t}"))
                 rep["missing"], rep["failed"] = sorted(stt["failed"]), stt["failed"]
                 st.rerun()
-        if st.button("✕ Close this report", key="btn_bk_close"):
+        if st.button("Close this report", key="btn_bk_close"):
             ss.pop("_bk_report", None)
             st.rerun()

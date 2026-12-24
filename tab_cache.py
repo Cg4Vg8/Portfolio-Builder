@@ -70,9 +70,9 @@ def cache_base_mask(overview: pd.DataFrame) -> pd.Series:
 
 
 EXPORT_KINDS = {
-    "close": ("Close", "⬇️ Download Close"),
-    "adj": ("Adj Close", "⬇️ Download Adj Close"),
-    "full": ("OHLCV + Adj Close + Dividends", "⬇️ Download OHLCV + Adj + Div"),
+    "close": ("Close", ":material/download: Download Close"),
+    "adj": ("Adj Close", ":material/download: Download Adj Close"),
+    "full": ("OHLCV + Adj Close + Dividends", ":material/download: Download OHLCV + Adj + Div"),
 }
 EXPORT_FORMATS = ("Wide CSV (one column per ticker)", "ZIP (one CSV per ticker)")
 
@@ -121,20 +121,20 @@ def export_payload(selected: list, kind: str, fmt: str, today=None) -> dict:
     if len(series) == 1:
         tk = next(iter(series))
         out.update(data=frame(tk).to_csv(date_format="%Y-%m-%d").encode("utf-8"),
-                   name=f"{tk}_{slug}_{stamp}.csv", mime="text/csv", label=f"💾 {tk} CSV")
+                   name=f"{tk}_{slug}_{stamp}.csv", mime="text/csv", label=f":material/save: {tk} CSV")
     elif kind == "full" or fmt == EXPORT_FORMATS[1]:
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for tk in series:         # one instrument in memory at a time
                 zf.writestr(f"{tk}_{slug}.csv", frame(tk).to_csv(date_format="%Y-%m-%d"))
         out.update(data=buf.getvalue(), name=f"{slug}_{len(series)}_tickers_{stamp}.zip",
-                   mime="application/zip", label=f"💾 ZIP ({count(len(series), 'file')})")
+                   mime="application/zip", label=f":material/save: ZIP ({count(len(series), 'file')})")
     else:
         wide = pd.DataFrame(series).sort_index()
         wide.index.name = "Date"
         out.update(data=wide.to_csv(date_format="%Y-%m-%d").encode("utf-8"),
                    name=f"{slug}_{len(series)}_tickers_{stamp}.csv", mime="text/csv",
-                   label=f"💾 Wide CSV ({count(len(series), 'ticker')})")
+                   label=f":material/save: Wide CSV ({count(len(series), 'ticker')})")
     return out
 
 
@@ -208,7 +208,7 @@ def _export_block(selected: list, overview: pd.DataFrame):
                     width="content", help=f"Prepare a file with {what} of the selection."):
             clicked = kind
     no_adj = repair_plan(selected, overview)["fetch"] if n_sel else []
-    if x.button(f"🛠️ Fetch / repair Adj Close ({len(no_adj)})", key="btn_cache_repair_adj",
+    if x.button(f":material/build: Fetch / repair Adj Close ({len(no_adj)})", key="btn_cache_repair_adj",
                 disabled=not no_adj, width="content",
                 help="Downloads Adj Close & Dividends from Yahoo for the selected histories "
                      "without them. CSV imports are never touched; exchange and risk-free "
@@ -229,7 +229,7 @@ def _export_block(selected: list, overview: pd.DataFrame):
     if p["missing"]:
         what = "Adj Close" if kind != "close" else "a history"
         st.warning(f"Left out — no stored {what}: {', '.join(p['missing'])}. "
-                   + ("Use 🛠️ Fetch / repair Adj Close (CSV imports and rates excepted)."
+                   + ("Use *Fetch / repair Adj Close* (CSV imports and rates excepted)."
                       if kind != "close" else "")
                    + ("" if p["data"] is not None else " Nothing to export."))
     if p["data"] is not None:
@@ -321,7 +321,7 @@ def confirm_delete_dialog(tickers: list):
     )
     st.code(", ".join(tickers), language=None)
     c1, c2 = st.columns(2)
-    if c1.button("🗑️ Remove", type="primary", width="stretch", key="btn_cache_del_ok"):
+    if c1.button(":material/delete: Remove", type="primary", width="stretch", key="btn_cache_del_ok"):
         for tk in tickers:
             cs.delete_cached_ticker(tk)
         ui.set_selection("cache", [])
@@ -336,7 +336,7 @@ def _market_data_monitor(overview):
     """Automatic daily update (GitHub Actions, 18:15 and 22:45 Europe/Rome) of the core
     data: last run, next run, outcome, freshness; and "Update my cache now"."""
     import market_update as mu
-    exp = st.expander("🕓 Market data updates", key="cache_mon_open", on_change="rerun")
+    exp = st.expander(":material/schedule: Market data updates", key="cache_mon_open", on_change="rerun")
     if not exp.open:                    # built only when opened
         return
     with exp:
@@ -377,7 +377,7 @@ def _market_data_monitor(overview):
                    "with *Auto update* ticked) or *Update* on a selection. On your own "
                    "computer, `tools/update_cache.py` can do it every day with the system "
                    "scheduler. Opening the app never downloads anything.")
-        if st.button("🔄 Update my cache now", key="btn_market_update",
+        if st.button(":material/sync: Update my cache now", key="btn_market_update",
                      help="Downloads the missing sessions of the core data and of your "
                           "instruments with Auto update ticked (incremental; today's "
                           "incomplete session is never stored; CSV imports are skipped)."):
@@ -397,7 +397,7 @@ def _metrics(overview: pd.DataFrame):
     cat = overview["Category"]
     personal = overview[cat != "Core"]
     fresh = overview["Freshness"].value_counts()
-    ui.metric_row([                                    # counts
+    ui.metric_row([
         ("Active assets", len(personal),
          (f"Personal {int((cat == 'Personal').sum())} · imported "
           f"{int((cat == 'Imported').sum())}; plus {int((cat == 'Core').sum())} "
@@ -412,8 +412,7 @@ def _metrics(overview: pd.DataFrame):
         ("Auto update", f"{int(personal['Auto update'].sum())} of {len(personal)}",
          ("Your instruments included in *Update my cache now* (and in "
           "tools/update_cache.py where a scheduler runs it). Not updated in the "
-          "background on Streamlit Community Cloud."))])
-    ui.metric_row([                                    # dates and storage
+          "background on Streamlit Community Cloud.")),
         ("Last observation",
          pd.Timestamp(overview["To"].max()).strftime(ui.DATE_FMT) if len(overview) else "—"),
         ("Last update",
@@ -427,11 +426,11 @@ def _metrics(overview: pd.DataFrame):
           "(imports, watchlists, portfolios, settings).")),
         ("Server storage", f"{cs.shared_bytes() / 2**20:.1f} MB",
          ("Physical size of the shared public histories, all users together "
-          "(one copy per instrument)."))])
+          "(one copy per instrument)."))], width=230)
 
 
 def render():
-    st.write("### My cache")
+    st.write("## My cache")
     cache_msg = st.session_state.pop("cache_msg", None)
     overview = cs.cache_overview()
     if cache_msg and overview.empty:
@@ -449,8 +448,8 @@ def render():
     with st.container(border=True):
         t1, t2 = st.columns([4, 1], vertical_alignment="bottom")
         t1.text_input("Search", key="cache_search", label_visibility="collapsed",
-                      placeholder="🔍 Search ticker or name…")
-        t2.button("↺ Reset", key="btn_cache_reset", on_click=_reset_cache_filters,
+                      placeholder="Search ticker or name…")
+        t2.button(":material/restart_alt: Reset", key="btn_cache_reset", on_click=_reset_cache_filters,
                   width="stretch", help="Clear search, filters and sort.")
         levels = tt.sort_widget("cache", CACHE_SORT_FIELDS, CACHE_SORT_DEFAULT)
         counts = {"stale": int(overview["Freshness"].isin(cs.NOT_CURRENT).sum()),
@@ -464,7 +463,7 @@ def render():
                       "(Freshness: Update due, No data yet, Stale or Update failed).")
         n_cf = tt.n_active("cache")
         filt_cols = CACHE_FILTER_COLUMNS + [c for c in IF_ANY if (overview[c] != "").any()]
-        with st.expander("🔽 Filter by column (as in Excel)"
+        with st.expander(":material/filter_alt: Filter by column (as in Excel)"
                          + (f" — {n_cf} active" if n_cf else ""),
                          key="cache_filters_open", on_change="rerun") as section:
             if section.open:
@@ -489,7 +488,7 @@ def render():
         + (" · filters: " + ", ".join(active) if active else "")
         + " · sorted by " + ", then ".join(f"{c} {'↑' if a else '↓'}" for c, a in levels))
     list_col.download_button(
-        f"⬇️ Ticker list ({len(view)})", data=ticker_list_csv(view["Ticker"]),
+        f":material/download: Ticker list ({len(view)})", data=ticker_list_csv(view["Ticker"]),
         file_name="cache_tickers.csv", mime="text/csv", key="dl_ticker_list",
         width="stretch", disabled=view.empty,
         help="CSV with one column: 'Ticker' on the first row, then one ticker per row — "
@@ -530,7 +529,7 @@ def render():
         "Market cap date": st.column_config.DateColumn(help="Date of the last Close used"),
         "Rows": st.column_config.NumberColumn(format="%d")})
 
-    with st.expander("✏️ My labels: name, type, currency, country, sector and industry",
+    with st.expander(":material/edit: My labels: name, type, currency, country, sector and industry",
                      key="cache_labels_open", on_change="rerun") as section:
         if section.open:
             st.caption("Your values override Yahoo's for you only (other users keep Yahoo's) and "
@@ -549,7 +548,7 @@ def render():
     _market_data_monitor(overview)
     _backup_block()
     _, c_clear = st.columns([3, 1])
-    if c_clear.button("🧨 Clear my cache", width="stretch", key="btn_cache_wipe",
+    if c_clear.button(":material/delete_sweep: Clear my cache", width="stretch", key="btn_cache_wipe",
                       help="Remove every personal and imported history from your cache "
                            "(asks for confirmation); core data are kept."):
         confirm_delete_dialog(list(overview.loc[overview["Category"] != "Core", "Ticker"]))
@@ -566,15 +565,15 @@ def _actions(selected: list, overview: pd.DataFrame):
         st.markdown(f"**Selected ({n_sel}):** " + ", ".join(selected) if has_sel else
                     "**No asset selected** — tick the rows in the table.")
         r = ui.flow_row()
-        upd = r.button(f"🔄 Update selected ({n_sel})", disabled=not has_sel,
+        upd = r.button(f":material/sync: Update selected ({n_sel})", disabled=not has_sel,
                           width="content", key="btn_cache_update",
                           help="Missing sessions only (incremental); CSV imports skipped.")
-        full_hist = r.button(f"📜 Download full history ({len(personal)})",
+        full_hist = r.button(f":material/history: Download full history ({len(personal)})",
                                 disabled=not personal, width="content",
                                 key="btn_cache_full",
                                 help="Extends the selected personal histories to everything "
                                      "the provider has (euro-area stocks: from 2002).")
-        if r.button(f"🗑️ Remove from my cache ({n_sel})", disabled=not has_sel,
+        if r.button(f":material/delete: Remove from my cache ({n_sel})", disabled=not has_sel,
                        width="content", key="btn_cache_del_sel"):
             confirm_delete_dialog(selected)
         with r:
@@ -592,7 +591,7 @@ def _actions(selected: list, overview: pd.DataFrame):
                               help="Downloads the history again from the earlier start "
                                    "(Adjusted Close stays on one adjustment basis); never "
                                    "truncates. Core data and CSV imports are skipped.")
-        ext = e.button(f"📏 Extend history ({len(personal)})", key="btn_cache_extend",
+        ext = e.button(f":material/date_range: Extend history ({len(personal)})", key="btn_cache_extend",
                        disabled=not personal, width="content")
         for on, label in ((True, "Enable auto update"), (False, "Disable auto update")):
             if e.button(f"{label} ({len(personal)})", key=f"btn_cache_auto_{on}",
@@ -616,7 +615,7 @@ def _actions(selected: list, overview: pd.DataFrame):
             st.rerun()
 
         _export_block(selected, overview)
-        with st.expander("⚙️ Update options"):
+        with st.expander(":material/settings: Update options"):
             full = st.checkbox("Full re-download on Update", key="cache_upd_full",
                                help="Ignore the stored history and download it again.")
         if upd:
@@ -626,7 +625,7 @@ def _actions(selected: list, overview: pd.DataFrame):
 
 def _backup_block():
     import backup
-    exp = st.expander("💾 Workspace Backup & Restore", key="cache_bk_open", on_change="rerun")
+    exp = st.expander(":material/save: Workspace Backup & Restore", key="cache_bk_open", on_change="rerun")
     if exp.open:
         with exp:
             backup.render()

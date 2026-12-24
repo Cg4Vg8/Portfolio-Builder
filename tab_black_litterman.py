@@ -512,7 +512,7 @@ def _objective_input(ss,obj,label,tag,lower,upper,default,result_sig):
 
 def render():
     ss=st.session_state
-    st.subheader('Black-Litterman optimization')
+    st.write('## Black-Litterman optimization')
     st.caption('Start from the returns the market implies, say where you disagree, and see how the portfolio changes.')
     titles=mk.cached_titles()
     if len(titles)<2:
@@ -677,7 +677,8 @@ def render():
     if ss.get('bl_objective') not in available and ss.get('bl_objective') is not None:
         st.warning('The previous objective is not available on this frontier. Choose another objective.')
         ss['bl_objective']=None
-    obj=st.selectbox('Portfolio objective',available,key='bl_objective',index=0)
+    choice, figures = st.columns([1, 2], gap='large')
+    obj=choice.selectbox('Portfolio objective',available,key='bl_objective',index=0)
     if obj is None:
         return
     requested=None
@@ -694,7 +695,8 @@ def render():
             lower,upper=0.,fr.cml_bounds(front)[0]*100
             label,tag='Risky allocation (%)','alpha'
         default=100. if tag=='alpha' else lower
-        objective_value=_objective_input(ss,obj,label,tag,float(lower),float(upper),float(default),result_sig)
+        with choice:
+            objective_value=_objective_input(ss,obj,label,tag,float(lower),float(upper),float(default),result_sig)
         if objective_value is None:
             return
         requested=objective_value/100
@@ -705,7 +707,8 @@ def render():
     if hasattr(p,'certified') and not p.certified:
         st.warning('Solver did not certify optimality: '+(p.message or 'see solver diagnostics')); return
     sr=p.sharpe(rf.rate)
-    ui.metric_row([('Expected return',f'{p.ret:.2%}'),('Volatility',f'{p.vol:.2%}'),('Sharpe',f'{sr:.3f}' if np.isfinite(sr) else 'Undefined')])
+    with figures:
+        ui.metric_row([('Expected return',f'{p.ret:.2%}'),('Volatility',f'{p.vol:.2%}'),('Sharpe',f'{sr:.3f}' if np.isfinite(sr) else 'Undefined')])
     market_return = float(w @ front.mu.to_numpy())
     market_vol = float(np.sqrt(max(0.0, w @ front.sigma.to_numpy() @ w)))
     market_sharpe = f'{(market_return - rf.rate) / market_vol:.3f}' if market_vol > 1e-12 else 'Undefined'
@@ -738,14 +741,17 @@ def render():
         if section.open:
             mk.show_frontier('bl_frontier', front, names, p)
 
-    cap=st.number_input(f'Capital ({base})',min_value=1.,value=10000.,key='bl_capital')
+    st.markdown('### 5. Allocation')
+    cap=st.columns([1,3])[0].number_input(f'Capital ({base})',min_value=1.,value=10000.,key='bl_capital')
     table,alloc,note=mk.weights_table(p,names,cap,fr.end_prices(selected,panel.prices.index[-1],base),base=base)
     ui.show_df(table,hide_index=True,column_config=mk.table_config(table))
     if note: st.caption(note)
     mk.analytics_block({'panel':panel,'frontier':front},p,names,prefix='bl')
     mk._var_block({'panel':panel,'frontier':front},p,cap,prefix='bl')
-    name=st.text_input('Save portfolio as',key='bl_save_name')
-    if st.button('Save Black-Litterman portfolio',disabled=not name.strip(),key='btn_bl_save'):
+    st.subheader('Save portfolio')
+    s1,s2=st.columns([3,1],vertical_alignment='bottom')
+    name=s1.text_input('Portfolio name',key='bl_save_name',placeholder='e.g. bl_max_sharpe')
+    if s2.button(':material/save: Save portfolio',disabled=not name.strip(),key='btn_bl_save',width='stretch'):
         if len(name.strip())>120: st.error('Use a name of at most 120 characters.'); return
         estimates = r['estimates']
         rep = {

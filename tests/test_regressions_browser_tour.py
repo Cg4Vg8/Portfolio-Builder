@@ -280,7 +280,7 @@ def test_saved_portfolios_are_listed_from_the_latest(app):
     order.insert(7, "a twin of p7")
     assert [sp.summary(s)["name"] for s in sp.list_allocations()] == order
     open_tab(app, "Saved")
-    labels = [e.label for e in app.expander if e.label.startswith("💼")]
+    labels = [e.label for e in app.expander if e.label.startswith(":material/work:")]
     assert [re.search(r" · (.+) — ", x)[1] for x in labels] == order
 
 
@@ -1114,7 +1114,7 @@ def test_the_message_of_an_update_says_what_happened(app, yahoo, monkeypatch):
     open_tab(app, "Cache")
     app.session_state["cache_sel"] = {"MSFT", "GME", "VOO"}
     app.run()
-    next(b for b in app.button if b.label.startswith("🔄 Update selected")).click().run()
+    next(b for b in app.button if b.label.startswith(":material/sync: Update selected")).click().run()
     said = next(w.value for w in app.warning if "Updated" in w.value)
     assert "Updated: MSFT" in said and "no price yet for the last session: GME" in said
     assert re.search(r"Failed \(download error: .*connection refused.*\): VOO", said)
@@ -1279,3 +1279,62 @@ def test_both_optimizations_start_with_the_same_coverage(bl_app):  # noqa: F811
     open_tab(at, "Markowitz")
     assert bl_shown == at.multiselect(key="mk_uni_f_Coverage").value == list(mk.MIN_5Y)
     assert (bl_start, bl_end) == tuple(at.date_input(key=k).value for k in ("mk_start", "mk_end"))
+
+
+def test_the_state_of_the_histories_changes_only_with_the_sessions_due():
+    """The remembered tables are built again when _sessions_due changes: with the same
+    answer from it, every history must be in the same state."""
+    tickers = ("AAPL", "ENI.MI", "SAP.DE", "MC.PA", "HSBA.L", "^FTSE", "7203.T", "0700.HK", "BHP.AX",
+               "RY.TO", "EURUSD=X", "ESTR", "SONIA")
+    seen, times = {}, pd.date_range("2026-12-22 00:03", "2026-12-29 00:00", freq="17min", tz="UTC")
+    for now in times:
+        ends = [(now - pd.Timedelta(days=d)).tz_localize(None).normalize() for d in range(9)]
+        states = tuple(cs.behind(t, to, asked, now) for t in tickers for to in ends
+                       for asked in (None, ends[0], ends[2]))
+        due = cs._sessions_due(now)
+        assert seen.setdefault(due, states) == states, now
+    assert 20 < len(seen) < len(times) / 4                            # a few times a day
+
+
+def test_a_click_in_the_catalog_reads_no_metadata(app, monkeypatch):
+    open_tab(app, "Catalog")
+    app.run()
+    reads, real = [], cs._read_meta_now
+    monkeypatch.setattr(cs, "_read_meta_now", lambda t: reads.append(t) or real(t))
+    app.multiselect(key="cat_f_Index").set_value(["DAX 40"]).run()
+    assert not reads and not app.exception
+
+
+def test_a_page_opened_before_the_labels_changed_keeps_its_tab(app):
+    app.session_state["main_tab"] = "\U0001F4CA Markowitz optimization"
+    app.run()
+    assert app.session_state["main_tab"] == ":material/show_chart: Markowitz" and not app.exception
+
+
+def test_one_style_of_icons():
+    """Material symbols in the labels, no emoji anywhere in the interface."""
+    emoji = re.compile("[\U0001F300-\U0001FAFF\u2B00-\u2BFF\uFE0F]")
+    root = Path(ui.__file__).parent
+    found = {f.name: emoji.findall(f.read_text(encoding="utf-8")) for f in root.glob("*.py")}
+    assert {k: v for k, v in found.items() if v} == {"ohlcv_app.py": ["\U0001F4CA"]}   # browser tab
+
+
+def test_charts_follow_the_dark_theme(monkeypatch):
+    """The same drawing in other colours; the light one when the theme is unknown."""
+    import types
+
+    import streamlit as st
+
+    import charts
+    shown = []
+    monkeypatch.setattr(charts.st, "session_state", {})
+    monkeypatch.setattr(charts.st, "vega_lite_chart", lambda spec, **k: shown.append(spec))
+    data = charts.var_data(pd.Series([-0.02, 0.01, 0.0]), -0.015)
+    for kind in ("light", None, "dark"):
+        monkeypatch.setattr(st, "context", types.SimpleNamespace(theme=types.SimpleNamespace(type=kind)))
+        charts.show_remembered("k", (1,), lambda: charts.var_chart("1-day"), data)
+    light, unknown, dark = shown
+    assert light == unknown and light["background"] == "white"
+    assert dark["background"] == charts.DARK["white"] and dark["layer"][1]["mark"]["color"] == "#f2605f"
+    assert charts.AXIS_COLOR not in json.dumps({k: v for k, v in dark.items() if k != "datasets"})
+    assert dark["datasets"]["returns"] is data["returns"]

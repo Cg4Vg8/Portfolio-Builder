@@ -331,6 +331,27 @@ def _behind(ticker: str, to, asked, exp, now) -> str:
             else "Stale")
 
 
+# one ticker per calendar: the known exchanges, those with holidays of their own, any other
+_CALENDARS = ("X", *(f"X.{m}" for m in (*_EXCHANGES, "DE", "MI", "PA") if m != "US"), *CB_SERIES)
+_DUE_MEMO: dict = {}
+
+
+def _sessions_due(now=None) -> tuple:
+    """All that the state of the stored histories (see behind) takes from the time: the
+    day, the last session due on every calendar and whether it closed less than
+    AWAIT_HOURS ago. It changes a few times a day; worked out once a minute."""
+    now = _utc(now)
+    minute = now.value // 60_000_000_000
+    hit = _DUE_MEMO.get(minute)
+    if hit is None:
+        before = now - pd.Timedelta(hours=AWAIT_HOURS)
+        hit = (now.date(), datetime.date.today(),
+               *(expected_last_session(t, at).value for t in _CALENDARS for at in (now, before)))
+        _DUE_MEMO.clear()
+        _DUE_MEMO[minute] = hit
+    return hit
+
+
 GAP_DAYS = 30
 
 
@@ -465,9 +486,9 @@ def storage_stamp() -> tuple:
     writes made by this process (workspace.write_count), the folders of the
     shared cache, the seed, my workspace and my imports (every write is an
     atomic replace or a delete, which changes the folder: writes of other
-    processes), my workspace file, the user space and the current minute
-    (freshness depends on the clock)."""
-    out = [ws.space(), ws.write_count(), pd.Timestamp.now(tz="UTC").floor("min").value]
+    processes), my workspace file, the user space and what the freshness
+    depends on (_sessions_due)."""
+    out = [ws.space(), ws.write_count(), _sessions_due()]
     for p in (CACHE_DIR, _seed_dir(), ws.root(), ws.folder(), ws.folder("imported"),
               ws.folder() / ws.WORKSPACE):
         try:
@@ -1122,6 +1143,7 @@ def seed_tickers() -> set:
     return set() if d is None else {ticker_of(s) for s in _stems(d, ("parquet",))}
 
 
+@cached_table
 def shared_bytes() -> int:
     """Size of the shared histories on this server, all users together."""
     total = 0
@@ -1472,13 +1494,18 @@ def rename_refs(obj, mapping: dict, keep=("name",)):
     return mapping.get(obj, obj) if isinstance(obj, str) else obj
 
 
+@cached_table
+def _core_imports() -> list:
+    """My CSV imports whose symbol is now a core series (asked at every run of the app)."""
+    return [t for t in private_tickers() if is_core(t)]
+
+
 def migrate_core_imports() -> dict:
     """Rename the current user's private imports whose symbol is now a core
-    series; returns {old: new} (empty, after one directory listing, when there
-    is nothing to do). Idempotent and safe to rerun after a crash: references
+    series; returns {old: new} (empty when there is nothing to do). Idempotent and safe to rerun after a crash: references
     are rewritten first, the Parquet file (which defines the import) moves last."""
     import workspace as ws
-    if not any(is_core(t) for t in private_tickers()):
+    if not _core_imports():
         return {}
     import saved_portfolios
     import watchlists as wl

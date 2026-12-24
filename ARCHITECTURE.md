@@ -467,8 +467,21 @@ First page of a new server process: 2.83 → 2.90 s (medians of 8), because it n
 loads the holiday calendars (`rates`), once. First opening of the Markowitz tab: 480
 → 469 ms. The other pages: no difference beyond the spread between the rounds.
 
+### What the tables remember, and until when
+
+`cache_store.cached_table` keeps a table until `storage_stamp()` changes: a file of the
+storage, or `_sessions_due`, the last session due on each calendar (now and
+`AWAIT_HOURS` ago). It was the current minute, so every table was built again once a
+minute; `test_the_state_of_the_histories_changes_only_with_the_sessions_due` checks,
+every 17 minutes over a week with Christmas in it, that the same answer means the same
+state of every history. `catalog.to_download` asks once which shared histories are
+behind, not once per asset.
+
 ### Extension points
 
+- A colour in a chart: write the one of the light theme and add its dark counterpart to
+  `charts.DARK`; `show_remembered` changes the colours of the finished drawing. The CSS
+  of the page is all in `ui.STYLE`.
 - A chart that follows the selected portfolio: `*_chart` (the drawing) and `*_data`
   (its tables) in `charts.py`, shown by `show_remembered`, whose `inputs` must
   identify everything the drawing shows. What is remembered of a result goes under

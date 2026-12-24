@@ -338,7 +338,7 @@ def test_cache_tab_export_buttons_and_repair(yahoo):
     assert any("Left out" in w.value and "MSFT" in w.value for w in at.warning)
     assert at.session_state["_cache_export"][2]["included"] == ["AAPL"]
     repair = at.button(key="btn_cache_repair_adj")
-    assert repair.label.startswith("🛠️ Fetch / repair Adj Close (1)")
+    assert repair.label.startswith(":material/build: Fetch / repair Adj Close (1)")
     repair.click().run()
     assert not at.exception
     assert "_cache_export" not in at.session_state                  # data changed

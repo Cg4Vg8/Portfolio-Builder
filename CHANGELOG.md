@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-23 — A clearer page, and a Catalog five times faster
+
+- **Faster**: with every asset selected, each click in the Catalog read again from the
+  disk the data of every shared history. They are now remembered until a file
+  changes or a trading session falls due. Same computer, both versions one after the
+  other, 8 assets in the cache and 273 shared histories: a click in the Catalog 395 →
+  86 ms, opening it again 479 → 87, opening the Cache 423 → 315, a rerun of
+  Black-Litterman 84 → 68. The other tabs: no difference beyond the spread.
+- **The page uses the width of the screen** (up to 1320 px), with a shorter header and
+  seven short tab names that fit on one line. Titles have three clear sizes, long texts
+  a readable width, and one style of icons replaces the emoji.
+- **Markowitz**: the selected portfolio is beside the frontier, with its figures and the
+  two targets, so the chart moves under your eyes; the zoom is in a button under the
+  chart; *Allocation* has its own section; VaR figures and chart are side by side.
+- **Charts follow the dark theme**: they were white boxes on a dark page.
+- The estimates, the portfolios and the saved files do not change.
+
 ## 2026-12-23 — A new version no longer needs a restart
 
 - A version published while no page was connected stayed on the server unused: Streamlit

@@ -58,7 +58,7 @@ def _catalog_block(start, end, period: str, search_text=None):
     need = []
     if picked:
         state = dict(zip(cat["Ticker"], cat["Cache"]))
-        need = [t for t in picked if catalog.needs_download(t, state[t])]
+        need = catalog.to_download(picked, state)
         asked = set(need)
         mine = [t for t in picked if state[t] in catalog.MINE]
         more = [t for t in picked if state[t] == "More history needed"]
@@ -87,7 +87,7 @@ def _catalog_block(start, end, period: str, search_text=None):
 
 def render():
     from ui import add_to_watchlist, coverage_input
-    with st.expander("📚 Asset catalog — browse, select, add to my cache", expanded=True):
+    with st.expander(":material/list_alt: Asset catalog — browse, select, add to my cache", expanded=True):
         c1, c2 = st.columns([1, 1])
         search = c1.text_input("Search ticker or name", key="cat_text")
         with c2:
@@ -184,7 +184,7 @@ def render():
                 if bar is None and tickers_in else contextlib.nullcontext())
         with spin:
             fetched, job = cs.fetch_many(
-                tickers_in, progress=step, status=lambda text: status.caption(f"⏳ {text}"),
+                tickers_in, progress=step, status=lambda text: status.caption(f":material/hourglass_top: {text}"),
                 info_hints=catalog.bulk_download_info(tickers_in),
                 force=force, extras=want_ext, start=start, end=end)
         for r in fetched:
@@ -265,7 +265,7 @@ def _labels_after_load(tickers: list):
     before (also editable later in the Cache tab)."""
     if not tickers:
         return
-    with st.expander("✏️ My labels of the loaded instruments: name, type, currency, "
+    with st.expander(":material/edit: My labels of the loaded instruments: name, type, currency, "
                      "country, sector, industry (optional)", key="dl_labels_open",
                      on_change="rerun") as section:
         if section.open:
@@ -302,7 +302,7 @@ def _how_read(tickers: list):
 
 def _render_csv_import(want_ext: bool):
     """Fallback: import histories from CSV for instruments not on Yahoo Finance."""
-    with st.expander("📥 Instrument not on Yahoo Finance? Import CSV histories",
+    with st.expander(":material/upload_file: Instrument not on Yahoo Finance? Import CSV histories",
                      key="dl_import_open", on_change="rerun"):
         st.caption(
             "Upload one or more CSV histories: a date column plus OHLCV columns or "

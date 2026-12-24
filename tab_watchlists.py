@@ -38,8 +38,8 @@ def _select_block() -> str | None:
             st.rerun()
         except ValueError as e:
             st.error(str(e))
-    st.caption("Or select instruments in the Catalog or Cache tab and press ⭐ Add to "
-               "watchlist.")
+    st.caption("Or select instruments in the Catalog or Cache tab and press "
+               "*Add to watchlist*.")
     return None
 
 
@@ -59,7 +59,7 @@ def _import_export(name: str | None):
     ss = st.session_state
     # with a key the section stays as it is (open, with its messages) when the
     # page around it changes
-    with st.expander("⇅ Import / export", key="wl_io_open", on_change="rerun"):
+    with st.expander(":material/import_export: Import / export", key="wl_io_open", on_change="rerun"):
         if name:
             e1, e2 = st.columns(2)
             e1.download_button("Export JSON", wl.export_json(name), f"{name}.json",
@@ -87,7 +87,7 @@ def _import_export(name: str | None):
 
 
 def render(markowitz_label: str, bl_label=None):
-    st.write("### Watchlists")
+    st.write("## Watchlists")
     st.caption("A watchlist is a named group of instruments (references only: no prices, "
                "so it can list instruments not downloaded yet). It is the universe you "
                "optimise; a saved portfolio is a result. Private to you; on Streamlit "
@@ -110,7 +110,7 @@ def render(markowitz_label: str, bl_label=None):
     key = f"wl_ed_{data.get('id', name)}"
     ss = st.session_state
     base = (data.get("modified"), tuple(tickers))
-    if ss.get(key + "_base") != base:                   # changed elsewhere (e.g. ⭐ Add to
+    if ss.get(key + "_base") != base:                   # changed elsewhere (e.g. Add to
         set_selection(key, tickers)                     # watchlist): the editor follows it
         ss[key + "_base"] = base
     # every instrument of the list has its row, also one that is neither in the
@@ -126,13 +126,13 @@ def render(markowitz_label: str, bl_label=None):
 
     # C. actions
     a = flow_row()
-    if a.button("💾 Save", key="btn_wl_save", type="primary", disabled=not changed,
+    if a.button(":material/save: Save", key="btn_wl_save", type="primary", disabled=not changed,
                    width="content"):
         keep = set(sel)
         wl.save(name, [t for t in tickers if t in keep] + [t for t in sel if t not in tickers])
         st.session_state["wl_msg"] = f"'{name}' saved ({count(len(sel), 'asset')})."
         st.rerun()
-    with a.popover("✏️ Rename", width="content"):
+    with a.popover(":material/edit: Rename", width="content"):
         other = st.text_input("New name", key="wl_other")
         if st.button("Rename", key="btn_wl_rename", disabled=not other.strip()):
             try:
@@ -140,18 +140,18 @@ def render(markowitz_label: str, bl_label=None):
                 st.rerun()
             except ValueError as e:
                 st.error(str(e))
-    with a.popover("🗑️ Delete", width="content"):
+    with a.popover(":material/delete: Delete", width="content"):
         st.write(f"Delete '{name}'? No price history is removed.")
         if st.button("Delete", key="btn_wl_del", type="primary"):
             wl.delete(name)
             _goto(None)
             st.rerun()
-    if a.button(f"⬇️ Download missing data ({len(missing)})", key="btn_wl_missing",
+    if a.button(f":material/download: Download missing data ({len(missing)})", key="btn_wl_missing",
                    disabled=not missing, width="content",
                    help=f"Downloads only the assets not in your cache ({cs.DEFAULT_PERIOD})."):
         _download_missing(missing)
         st.rerun()
-    if a.button(f"📊 Open in Markowitz ({len(sel)})", key="btn_wl_to_mk",
+    if a.button(f":material/show_chart: Open in Markowitz ({len(sel)})", key="btn_wl_to_mk",
                    disabled=not sel, width="content",
                    help="Sets the Investment Universe to these assets (missing ones are "
                         "listed there, to download or leave out). The watchlist is not "
@@ -166,5 +166,5 @@ def render(markowitz_label: str, bl_label=None):
         st.session_state["_goto_tab"] = bl_label
         st.rerun()
     if changed:
-        st.caption("Unsaved changes: press 💾 Save to keep them.")
+        st.caption("Unsaved changes: press *Save* to keep them.")
     _import_export(name)
