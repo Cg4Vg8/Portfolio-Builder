@@ -6,13 +6,13 @@
   "exchange": "CGI"
  },
  "schema": 3,
- "last_checked": "2026-12-29 02:19:17",
+ "last_checked": "2026-12-29 22:50:45",
  "last_full_download": "2026-11-30 16:53:59",
  "full_download_reason": "new ticker",
- "rows": 16732,
+ "rows": 16733,
  "from": "1960-01-04",
- "to": "2026-12-28",
- "last_close": 4.309999942779541,
+ "to": "2026-12-29",
+ "last_close": 4.324999809265137,
  "columns": [
   "Open",
   "High",
@@ -22,8 +22,8 @@
   "Volume",
   "Dividends"
  ],
- "digest": "031e99b1b82d9603",
- "saved": "2026-12-29T02:19:17.920521Z",
+ "digest": "d387d8cbaea7eb1e",
+ "saved": "2026-12-29T22:50:45.249472Z",
  "market_cap": null,
  "gaps": []
 }
