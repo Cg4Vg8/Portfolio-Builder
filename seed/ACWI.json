@@ -16,13 +16,13 @@
   "source": "Yahoo Finance total assets"
  },
  "schema": 3,
- "last_checked": "2026-12-29 02:19:18",
+ "last_checked": "2026-12-29 17:35:52",
  "last_full_download": "2026-12-16 23:06:57",
  "full_download_reason": "split/dividend adjustment",
- "rows": 4717,
+ "rows": 4718,
  "from": "2008-03-28",
- "to": "2026-12-24",
- "last_close": 151.9499969482422,
+ "to": "2026-12-28",
+ "last_close": 151.27999877929688,
  "columns": [
   "Open",
   "High",
@@ -32,18 +32,14 @@
   "Volume",
   "Dividends"
  ],
- "digest": "5889fd484b84f793",
- "saved": "2026-12-24T23:49:07.551622Z",
+ "digest": "67c00269d7a38e36",
+ "saved": "2026-12-29T17:35:52.550976Z",
  "market_cap": {
-  "value": 33765403849.19576,
+  "value": 33616520932.40066,
   "currency": "USD",
-  "date": "2026-12-24",
-  "basis": "Fund size 2026-12-13 (Yahoo Finance total assets) \u00d7 Close 2026-12-24 / Close 2026-12-11, flows ignored",
+  "date": "2026-12-28",
+  "basis": "Fund size 2026-12-13 (Yahoo Finance total assets) \u00d7 Close 2026-12-28 / Close 2026-12-11, flows ignored",
   "v": 2
  },
- "gaps": [],
- "empty_check": {
-  "session": "2026-12-28",
-  "at": "2026-12-29 02:19:17.194741+00:00"
- }
+ "gaps": []
 }

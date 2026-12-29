@@ -7,13 +7,13 @@
   "country": "Italy"
  },
  "schema": 3,
- "last_checked": "2026-12-28 18:53:37",
+ "last_checked": "2026-12-29 17:35:52",
  "last_full_download": "2026-12-28 18:53:37",
  "full_download_reason": "split/dividend adjustment",
- "rows": 1449,
+ "rows": 1450,
  "from": "2021-04-19",
- "to": "2026-12-28",
- "last_close": 26.684999465942383,
+ "to": "2026-12-29",
+ "last_close": 26.799999237060547,
  "gaps": [
   "2026-12-18"
  ],
@@ -26,13 +26,13 @@
   "Volume",
   "Dividends"
  ],
- "digest": "4da5f69ad167609e",
- "saved": "2026-12-28T18:53:37.491666Z",
+ "digest": "4e104da16d277078",
+ "saved": "2026-12-29T17:35:52.678916Z",
  "market_cap": {
-  "value": 747497273.0149395,
+  "value": 750718633.9678555,
   "currency": "EUR",
-  "date": "2026-12-28",
-  "basis": "Fund size 2026-12-26 (Yahoo Finance total assets) \u00d7 Close 2026-12-28 / Close 2026-12-23, flows ignored",
+  "date": "2026-12-29",
+  "basis": "Fund size 2026-12-26 (Yahoo Finance total assets) \u00d7 Close 2026-12-29 / Close 2026-12-23, flows ignored",
   "v": 2
  }
 }
