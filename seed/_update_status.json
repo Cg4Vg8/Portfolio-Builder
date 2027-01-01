@@ -1,22 +1,22 @@
 {
-  "started": "2027-01-01T01:20:08+01:00",
-  "finished": "2027-01-01T01:20:11+01:00",
-  "duration_s": 3.0,
+  "started": "2027-01-01T23:07:05+01:00",
+  "finished": "2027-01-01T23:07:07+01:00",
+  "duration_s": 1.5,
   "status": "ok",
   "updated": [
+    "SONIA"
+  ],
+  "up_to_date": [],
+  "market_closed": [
     "EURUSD=X",
     "GBPUSD=X",
     "GBPEUR=X",
     "GBPCHF=X",
     "GBPJPY=X",
+    "ESTR",
     "^IRX",
     "ACWI",
-    "OEF"
-  ],
-  "up_to_date": [],
-  "market_closed": [
-    "ESTR",
-    "SONIA",
+    "OEF",
     "EXS1.DE",
     "MIBA.MI",
     "CUKX.L"
@@ -25,13 +25,20 @@
   "stale": [],
   "failed": {},
   "unchanged": [
+    "EURUSD=X",
+    "GBPUSD=X",
+    "GBPEUR=X",
+    "GBPCHF=X",
+    "GBPJPY=X",
     "ESTR",
-    "SONIA",
+    "^IRX",
+    "ACWI",
+    "OEF",
     "EXS1.DE",
     "MIBA.MI",
     "CUKX.L"
   ],
-  "next_scheduled": "2027-01-01T18:15+01:00",
-  "last_success": "2027-01-01T01:20:11+01:00",
-  "last_attempt": "2027-01-01T01:20:11+01:00"
+  "next_scheduled": "2027-01-02T18:15+01:00",
+  "last_success": "2027-01-01T23:07:07+01:00",
+  "last_attempt": "2027-01-01T23:07:07+01:00"
 }
